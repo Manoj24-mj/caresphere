@@ -401,6 +401,45 @@
       return { success: true };
     }
 
+    /* =================================================================
+     * 9. PATIENT PROFILE & ACCOUNT SETTINGS
+     * ================================================================= */
+    async getMyProfile() {
+      const res = await this.request("/users/me");
+      if (res.success && res.data) {
+        this.setUser(res.data);
+      }
+      return res;
+    }
+
+    async updateMyProfile(updates) {
+      const {
+        id: _ignoredId,
+        userId: _ignoredUserId,
+        role: _ignoredRole,
+        isVerified: _ignoredVerified,
+        passwordHash: _ignoredHash,
+        createdAt: _ignoredCreated,
+        updatedAt: _ignoredUpdated,
+        ...safeUpdates
+      } = updates || {};
+      const res = await this.request("/users/me", {
+        method: "PATCH",
+        body: JSON.stringify(safeUpdates)
+      });
+      if (res.success && res.data) {
+        this.setUser(res.data);
+      }
+      return res;
+    }
+
+    async changePassword(currentPassword, newPassword) {
+      return this.request("/users/me/password", {
+        method: "PATCH",
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+    }
+
     async getCities() {
       return this.request("/cities");
     }

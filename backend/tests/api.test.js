@@ -1030,3 +1030,304 @@ test("PHASE 11 DOCUMENT STORAGE: Secure binary upload, signature validation, own
   const afterDelRow = await prisma.medicalDocument.findUnique({ where: { id: uploaded.id } });
   assert.equal(afterDelRow, null);
 });
+
+test("PHASE 13 PROFILE & SETTINGS: Authenticated profile management, validation, preferences, and password change", async () => {
+  const randA = crypto.randomInt(10000, 99999);
+  const randB = crypto.randomInt(10000, 99999);
+  const mobileA = `+91 96333 ${randA}`;
+  const emailA = `phase13.a.${randA}@caresphere.test`;
+  const mobileB = `+91 96444 ${randB}`;
+  const emailB = `phase13.b.${randB}@caresphere.test`;
+  const initialPassword = "InitialPass123!";
+  const updatedPassword = "UpdatedPass456!";
+
+  // 1. Unauthenticated requests to profile & password endpoints return 401
+  const unauthGet = await fetch(`${baseUrl}/api/users/me`);
+  assert.equal(unauthGet.status, 401);
+
+  const unauthPatch = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fullName: "Unauthorized User" })
+  });
+  assert.equal(unauthPatch.status, 401);
+
+  const unauthPass = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword: "x", newPassword: updatedPassword })
+  });
+  assert.equal(unauthPass.status, 401);
+
+  // 2. Register two independent patient accounts
+  const regA = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Patient Thirteen Alpha",
+      mobile: mobileA,
+      email: emailA,
+      password: initialPassword,
+      address: "100 Feet Road, Indiranagar",
+      pinCode: "560038",
+      cityId: "bengaluru"
+    })
+  });
+  assert.equal(regA.status, 201);
+  const patA = (await regA.json()).data;
+  createdUserIds.push(patA.user.id);
+
+  const regB = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Patient Thirteen Beta",
+      mobile: mobileB,
+      email: emailB,
+      password: initialPassword,
+      address: "MG Road, Bengaluru",
+      pinCode: "560001",
+      cityId: "bengaluru"
+    })
+  });
+  assert.equal(regB.status, 201);
+  const patB = (await regB.json()).data;
+  createdUserIds.push(patB.user.id);
+
+  // 3. GET /api/users/me returns real PostgreSQL fields without passwordHash
+  const meRes = await fetch(`${baseUrl}/api/users/me`, {
+    headers: { Authorization: `Bearer ${patA.token}` }
+  });
+  assert.equal(meRes.status, 200);
+  const mePayload = (await meRes.json()).data;
+  assert.equal(mePayload.id, patA.user.id);
+  assert.equal(mePayload.email, emailA);
+  assert.equal(mePayload.mobile, mobileA);
+  assert.equal(mePayload.role, "PATIENT");
+  assert.ok(mePayload.createdAt);
+  assert.equal(mePayload.passwordHash, undefined);
+  assert.equal(mePayload.profile.fullName, "Patient Thirteen Alpha");
+  assert.equal(mePayload.profile.preferredLanguage, "en");
+
+  // 4. PATCH /api/users/me updates supported fields and rejects cross-user / role tamper
+  const newEmailA = `phase13.a.updated.${randA}@caresphere.test`;
+  const updateRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${patA.token}`
+    },
+    body: JSON.stringify({
+      fullName: "Patient Thirteen Alpha Updated",
+      email: newEmailA,
+      dateOfBirth: "1994-06-15",
+      gender: "Female",
+      address: "221B Koramangala 4th Block",
+      pinCode: "560034",
+      preferredLanguage: "kn",
+      role: "ADMINISTRATOR",
+      id: patB.user.id,
+      userId: patB.user.id,
+      isVerified: false
+    })
+  });
+  assert.equal(updateRes.status, 200);
+  const updatedA = (await updateRes.json()).data;
+  assert.equal(updatedA.id, patA.user.id);
+  assert.equal(updatedA.role, "PATIENT", "Role escalation via profile update must be blocked");
+  assert.equal(updatedA.isVerified, true);
+  assert.equal(updatedA.passwordHash, undefined);
+  assert.equal(updatedA.email, newEmailA);
+  assert.equal(updatedA.profile.fullName, "Patient Thirteen Alpha Updated");
+  assert.equal(updatedA.profile.dateOfBirth, "1994-06-15");
+  assert.equal(updatedA.profile.gender, "Female");
+  assert.equal(updatedA.profile.address, "221B Koramangala 4th Block");
+  assert.equal(updatedA.profile.pinCode, "560034");
+  assert.equal(updatedA.profile.preferredLanguage, "kn");
+
+  // Confirm Patient B profile was NOT modified by patA's tamper payload
+  const patBMe = await fetch(`${baseUrl}/api/users/me`, {
+    headers: { Authorization: `Bearer ${patB.token}` }
+  });
+  const patBData = (await patBMe.json()).data;
+  assert.equal(patBData.profile.fullName, "Patient Thirteen Beta");
+  assert.equal(patBData.email, emailB);
+
+  // 5. Validation failures return 400 and duplicate email returns 409
+  const badEmailRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ email: "invalid-email" })
+  });
+  assert.equal(badEmailRes.status, 400);
+
+  const badDobRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ dateOfBirth: "2999-01-01" })
+  });
+  assert.equal(badDobRes.status, 400);
+
+  const badPinRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ pinCode: "123" })
+  });
+  assert.equal(badPinRes.status, 400);
+
+  const badLangRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ preferredLanguage: "fr" })
+  });
+  assert.equal(badLangRes.status, 400);
+
+  const dupEmailRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ email: emailB })
+  });
+  assert.equal(dupEmailRes.status, 409);
+
+  // 6. Password change validation and login persistence
+  const wrongCurPassRes = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ currentPassword: "WrongPassword99!", newPassword: updatedPassword })
+  });
+  assert.equal(wrongCurPassRes.status, 400);
+
+  const weakNewPassRes = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ currentPassword: initialPassword, newPassword: "abc" })
+  });
+  assert.equal(weakNewPassRes.status, 400);
+
+  const changePassRes = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patA.token}` },
+    body: JSON.stringify({ currentPassword: initialPassword, newPassword: updatedPassword })
+  });
+  assert.equal(changePassRes.status, 200);
+  const changePassJson = await changePassRes.json();
+  assert.equal(changePassJson.data.passwordUpdated, true);
+  assert.equal(changePassJson.data.passwordHash, undefined);
+
+  // Old password rejected, new password succeeds and retains persisted language & profile
+  const oldLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: newEmailA, password: initialPassword })
+  });
+  assert.equal(oldLoginRes.status, 401);
+
+  const newLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: newEmailA, password: updatedPassword })
+  });
+  assert.equal(newLoginRes.status, 200);
+  const newLoginUser = (await newLoginRes.json()).data.user;
+  assert.equal(newLoginUser.profile.fullName, "Patient Thirteen Alpha Updated");
+  assert.equal(newLoginUser.profile.preferredLanguage, "kn");
+});
+
+test("APPLICATION SETTINGS: Persists theme, accessibility, and notification preferences with stale-timestamp guard", async () => {
+  const rand = crypto.randomInt(10000, 99999);
+  const mobile = `+91 96555 ${rand}`;
+  const password = "AppSettings123!";
+
+  const reg = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Settings Test Patient",
+      mobile,
+      email: `settings.${rand}@caresphere.test`,
+      password,
+      address: "Jayanagar, Bengaluru",
+      pinCode: "560011",
+      cityId: "bengaluru"
+    })
+  });
+  assert.equal(reg.status, 201);
+  const { token, user } = (await reg.json()).data;
+  createdUserIds.push(user.id);
+
+  // Reject invalid preference enums or types with 400
+  const invalidThemeRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ appPreferences: { theme: "neon-pink" } })
+  });
+  assert.equal(invalidThemeRes.status, 400);
+
+  const invalidBoolRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ appPreferences: { highContrast: "yes" } })
+  });
+  assert.equal(invalidBoolRes.status, 400);
+
+  // Persist valid full appPreferences payload
+  const newerTs = Date.now() + 10000;
+  const saveRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      preferredLanguage: "hi",
+      appPreferences: {
+        theme: "dark",
+        fontSize: "large",
+        highContrast: true,
+        reducedMotion: true,
+        layoutDensity: "compact",
+        notificationPreferences: {
+          appointmentReminders: false,
+          medicalRecordUpdates: true,
+          accountSecurityAlerts: true
+        },
+        updatedAt: newerTs
+      }
+    })
+  });
+  assert.equal(saveRes.status, 200);
+  const savedProfile = (await saveRes.json()).data.profile;
+  assert.equal(savedProfile.preferredLanguage, "hi");
+  assert.equal(savedProfile.appPreferences.theme, "dark");
+  assert.equal(savedProfile.appPreferences.fontSize, "large");
+  assert.equal(savedProfile.appPreferences.highContrast, true);
+  assert.equal(savedProfile.appPreferences.reducedMotion, true);
+  assert.equal(savedProfile.appPreferences.layoutDensity, "compact");
+  assert.equal(savedProfile.appPreferences.notificationPreferences.appointmentReminders, false);
+
+  // Stale timestamp payload must NOT overwrite newer saved preferences
+  const staleRes = await fetch(`${baseUrl}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      appPreferences: {
+        theme: "light",
+        fontSize: "small",
+        updatedAt: newerTs - 5000
+      }
+    })
+  });
+  assert.equal(staleRes.status, 200);
+  const afterStale = (await staleRes.json()).data.profile;
+  assert.equal(afterStale.appPreferences.theme, "dark", "Stale update must not overwrite newer saved theme");
+  assert.equal(afterStale.appPreferences.fontSize, "large");
+
+  // Preferences persist cleanly across fresh login
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: mobile, password })
+  });
+  assert.equal(loginRes.status, 200);
+  const loginUser = (await loginRes.json()).data.user;
+  assert.equal(loginUser.profile.preferredLanguage, "hi");
+  assert.equal(loginUser.profile.appPreferences.theme, "dark");
+  assert.equal(loginUser.profile.appPreferences.layoutDensity, "compact");
+});

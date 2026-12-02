@@ -56,6 +56,8 @@ async function register(req, res, next) {
         mobile: newUser.mobile,
         role: newUser.role,
         cityId: newUser.cityId,
+        isVerified: newUser.isVerified,
+        createdAt: newUser.createdAt,
         profile: newUser.profile
       }
     }, "Account successfully created.", 201);
@@ -104,6 +106,8 @@ async function login(req, res, next) {
         mobile: user.mobile,
         role: user.role,
         cityId: user.cityId,
+        isVerified: user.isVerified,
+        createdAt: user.createdAt,
         profile: user.profile
       }
     }, "Login successful.");
@@ -129,6 +133,8 @@ async function me(req, res, next) {
       mobile: user.mobile,
       role: user.role,
       cityId: user.cityId,
+      isVerified: user.isVerified,
+      createdAt: user.createdAt,
       profile: user.profile
     });
   } catch (err) {

@@ -162,6 +162,7 @@ model UserProfile {
   pinCode            String              @db.VarChar(10)
   profilePhotoUrl    String?             @db.VarChar(500)
   preferredLanguage  String              @default("en") @db.VarChar(20) // "en", "kn", "hi"
+  appPreferences     Json?               // Non-sensitive UI & accessibility preferences
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 

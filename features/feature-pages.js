@@ -51,7 +51,7 @@
   function shell(title, subtitle, content) {
     return `<header class="site-header">
       <a class="brand" href="../index.html"><img src="../assets/caresphere-symbol.svg" alt=""><span>Care<span>Sphere</span></span></a>
-      <nav aria-label="Main navigation"><a href="../index.html">Dashboard</a><a class="emergency-link" href="../index.html?dashboard=1&amp;emergency=1">Emergency SOS</a></nav>
+      <nav aria-label="Main navigation"><a href="../index.html?dashboard=1">Dashboard</a><a class="emergency-link" href="../index.html?dashboard=1&amp;emergency=1">Emergency SOS</a></nav>
     </header>
     <main class="feature-main">
       <div class="breadcrumbs">CareSphere / ${escapeHtml(title)}</div>
@@ -60,7 +60,7 @@
       <p class="prototype-note"><strong>Prototype sample data.</strong> Availability is illustrative, not live. Confirm directly with providers before making care decisions.</p>
       ${content}
     </main>
-    <footer class="site-footer"><span>CareSphere · Right Care, Right Place, Right Time.</span><a href="../index.html">Back to dashboard →</a></footer>`;
+    <footer class="site-footer"><span>CareSphere · Right Care, Right Place, Right Time.</span><a href="../index.html?dashboard=1">Back to dashboard →</a></footer>`;
   }
 
   function bedData(hospital, type) {

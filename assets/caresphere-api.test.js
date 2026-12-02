@@ -1310,4 +1310,91 @@ describe("CareSphere Frontend API Client", () => {
     assert.equal(api.getToken(), null);
     assert.equal(api.getUser(), null);
   });
+
+  test("GET /api/users/me, PATCH /api/users/me, and PATCH /api/users/me/password manage profile and settings", async () => {
+    api.setToken("jwt-profile-123");
+    api.setUser({ id: "usr-patient-1", role: "PATIENT", profile: { fullName: "Old Name", preferredLanguage: "en" } });
+
+    let getCalled = false;
+    global.fetch = async (url, options) => {
+      if (url.endsWith("/api/users/me") && (!options.method || options.method === "GET")) {
+        getCalled = true;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              id: "usr-patient-1",
+              role: "PATIENT",
+              email: "patient@caresphere.gov.in",
+              profile: { fullName: "Aarav Mehta", preferredLanguage: "hi" }
+            }
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({ success: false }) };
+    };
+
+    const getRes = await api.getMyProfile();
+    assert.equal(getCalled, true);
+    assert.equal(getRes.success, true);
+    assert.equal(api.getUser().profile.fullName, "Aarav Mehta");
+
+    let capturedUpdateBody = null;
+    global.fetch = async (url, options) => {
+      assert.ok(url.endsWith("/api/users/me"));
+      assert.equal(options.method, "PATCH");
+      capturedUpdateBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            id: "usr-patient-1",
+            role: "PATIENT",
+            email: capturedUpdateBody.email,
+            profile: { fullName: capturedUpdateBody.fullName, preferredLanguage: capturedUpdateBody.preferredLanguage }
+          }
+        })
+      };
+    };
+
+    const updRes = await api.updateMyProfile({
+      fullName: "Aarav Updated",
+      email: "updated@caresphere.gov.in",
+      preferredLanguage: "kn",
+      role: "ADMINISTRATOR",
+      userId: "usr-other",
+      id: "usr-other"
+    });
+    assert.equal(updRes.success, true);
+    assert.equal(capturedUpdateBody.role, undefined);
+    assert.equal(capturedUpdateBody.userId, undefined);
+    assert.equal(capturedUpdateBody.id, undefined);
+    assert.equal(api.getUser().profile.fullName, "Aarav Updated");
+    assert.equal(api.getUser().profile.preferredLanguage, "kn");
+
+    let capturedPassUrl = "";
+    let capturedPassBody = null;
+    global.fetch = async (url, options) => {
+      capturedPassUrl = url;
+      assert.equal(options.method, "PATCH");
+      capturedPassBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { passwordUpdated: true } })
+      };
+    };
+
+    const passRes = await api.changePassword("OldPass123!", "NewPass456!");
+    assert.ok(capturedPassUrl.endsWith("/api/users/me/password"));
+    assert.equal(capturedPassBody.currentPassword, "OldPass123!");
+    assert.equal(capturedPassBody.newPassword, "NewPass456!");
+    assert.equal(passRes.success, true);
+
+    api.clearSession();
+  });
 });
