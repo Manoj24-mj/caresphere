@@ -3,17 +3,18 @@ const assert = require("node:assert/strict");
 
 describe("CareSphere Frontend API Client", () => {
   // Mock browser window environment
-  const mockStorage = new Map();
+  const mockSessionStorage = new Map();
+  const mockLocalStorage = new Map();
   global.window = {};
   global.sessionStorage = {
-    getItem: (k) => mockStorage.get(k) || null,
-    setItem: (k, v) => mockStorage.set(k, String(v)),
-    removeItem: (k) => mockStorage.delete(k)
+    getItem: (k) => mockSessionStorage.get(k) || null,
+    setItem: (k, v) => mockSessionStorage.set(k, String(v)),
+    removeItem: (k) => mockSessionStorage.delete(k)
   };
   global.localStorage = {
-    getItem: (k) => mockStorage.get(k) || null,
-    setItem: (k, v) => mockStorage.set(k, String(v)),
-    removeItem: (k) => mockStorage.delete(k)
+    getItem: (k) => mockLocalStorage.get(k) || null,
+    setItem: (k, v) => mockLocalStorage.set(k, String(v)),
+    removeItem: (k) => mockLocalStorage.delete(k)
   };
   global.CustomEvent = class {
     constructor(name, opts) {
@@ -63,7 +64,10 @@ describe("CareSphere Frontend API Client", () => {
     assert.equal(typeof api.getMyMedicalRecords, "function");
     assert.equal(typeof api.generateDoctorAccessPass, "function");
     assert.equal(typeof api.revokeDoctorAccessPass, "function");
+    assert.equal(typeof api.listMedicalDocuments, "function");
     assert.equal(typeof api.uploadMedicalDocument, "function");
+    assert.equal(typeof api.downloadMedicalDocument, "function");
+    assert.equal(typeof api.deleteMedicalDocument, "function");
   });
 
   test("Token session storage management functions correctly", () => {
@@ -1013,64 +1017,93 @@ describe("CareSphere Frontend API Client", () => {
     assert.ok(res.error.includes("vault decryption failure"));
   });
 
-  test("POST /api/medical-records/documents registers document metadata with title, category, and fileSize", async () => {
+  test("POST /api/medical-records/documents uploads multipart FormData binary file without forcing JSON content-type", async () => {
     api.setToken("pat-vault-token-xyz");
     let capturedMethod = "";
     let capturedBody = null;
+    let capturedHeaders = null;
 
     global.fetch = async (url, options) => {
       assert.ok(url.includes("/api/medical-records/documents"));
       capturedMethod = options.method;
-      capturedBody = JSON.parse(options.body);
+      capturedBody = options.body;
+      capturedHeaders = options.headers;
 
       return {
         ok: true,
         status: 201,
         json: async () => ({
           success: true,
-          message: "Medical document metadata registered successfully.",
+          message: "Medical document uploaded and registered in your health vault.",
           data: {
             id: "doc-1795123456789",
-            name: capturedBody.title,
-            category: capturedBody.category,
-            date: "19 Nov 2026",
-            size: capturedBody.fileSize,
-            access: "Encrypted"
+            name: capturedBody.get("title"),
+            category: capturedBody.get("category"),
+            date: "02 Dec 2026",
+            size: "1 KB",
+            access: "Protected"
           }
         })
       };
     };
 
-    const res = await api.uploadMedicalDocument("Blood Report Nov 2026.pdf", "Lab Report", "420 KB");
+    const samplePdfBlob = new Blob(["%PDF-1.4\n%CareSphere test"], { type: "application/pdf" });
+    const res = await api.uploadMedicalDocument(samplePdfBlob, "Blood Report Dec 2026.pdf", "Lab Report");
     assert.equal(capturedMethod, "POST");
-    assert.equal(capturedBody.title, "Blood Report Nov 2026.pdf");
-    assert.equal(capturedBody.category, "Lab Report");
-    assert.equal(capturedBody.fileSize, "420 KB");
+    assert.ok(capturedBody instanceof FormData);
+    assert.equal(capturedHeaders["Content-Type"], undefined);
+    assert.equal(capturedBody.get("title"), "Blood Report Dec 2026.pdf");
+    assert.equal(capturedBody.get("category"), "Lab Report");
     assert.equal(res.success, true);
     assert.equal(res.status, 201);
-    assert.equal(res.data.name, "Blood Report Nov 2026.pdf");
+    assert.equal(res.data.name, "Blood Report Dec 2026.pdf");
     assert.equal(res.data.category, "Lab Report");
-    assert.equal(res.data.size, "420 KB");
   });
 
-  test("POST /api/medical-records/documents handles validation failure (400) when title is missing", async () => {
+  test("POST /api/medical-records/documents rejects upload cleanly when file is missing", async () => {
     api.setToken("pat-vault-token-xyz");
 
-    global.fetch = async () => {
+    const res = await api.uploadMedicalDocument(null, "Missing File Report.pdf", "Lab Report");
+    assert.equal(res.success, false);
+    assert.equal(res.status, 400);
+    assert.match(res.error, /valid file/i);
+  });
+
+  test("GET /api/medical-records/documents/:id/download and DELETE /api/medical-records/documents/:id work with Bearer token", async () => {
+    api.setToken("pat-vault-token-xyz");
+
+    global.fetch = async (url, options) => {
+      assert.ok(url.includes("/api/medical-records/documents/doc-999/download"));
+      assert.equal(options.headers["Authorization"], "Bearer pat-vault-token-xyz");
       return {
-        ok: false,
-        status: 400,
-        json: async () => ({
-          success: false,
-          error: "Document title is required."
-        })
+        ok: true,
+        status: 200,
+        headers: new Map([
+          ["content-type", "application/pdf"],
+          ["content-disposition", 'attachment; filename="report.pdf"']
+        ]),
+        blob: async () => new Blob(["%PDF-1.4\n"], { type: "application/pdf" })
       };
     };
 
-    const res = await api.uploadMedicalDocument("", "Lab Report");
-    assert.equal(res.success, false);
-    assert.equal(res.status, 400);
-    assert.equal(res.error, "Document title is required.");
+    const dlRes = await api.downloadMedicalDocument("doc-999");
+    assert.equal(dlRes.success, true);
+    assert.equal(dlRes.filename, "report.pdf");
+    assert.ok(dlRes.blob);
+
+    global.fetch = async (url, options) => {
+      assert.ok(url.includes("/api/medical-records/documents/doc-999"));
+      assert.equal(options.method, "DELETE");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { id: "doc-999" } })
+      };
+    };
+
+    const delRes = await api.deleteMedicalDocument("doc-999");
+    assert.equal(delRes.success, true);
+    assert.equal(delRes.data.id, "doc-999");
   });
 
   test("POST /api/medical-records/access-pass/generate generates temporary doctor access pass", async () => {
@@ -1138,8 +1171,143 @@ describe("CareSphere Frontend API Client", () => {
   test("Session storage clearSession() wipes authentication token preventing unauthorized access or leakage", () => {
     api.setToken("test-bearer-token-vault-999");
     assert.equal(api.getToken(), "test-bearer-token-vault-999");
+    assert.equal(global.localStorage.getItem("caresphere_jwt_token"), null, "Token must never be stored in long-term localStorage");
 
     api.clearSession();
     assert.equal(api.getToken(), null);
+  });
+
+  /* =================================================================
+   * 8. PATIENT AUTHENTICATION & LOGOUT CLIENT TESTS (PHASE 12)
+   * ================================================================= */
+  test("POST /api/auth/login stores token and user strictly in sessionStorage and handles invalid 401", async () => {
+    api.clearSession();
+    let capturedBody = null;
+
+    global.fetch = async (url, options) => {
+      assert.ok(url.includes("/api/auth/login"));
+      capturedBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          message: "Login successful.",
+          data: {
+            token: "jwt-patient-session-123",
+            user: {
+              id: "usr-patient-1",
+              mobile: "+91 98450 12345",
+              role: "PATIENT",
+              profile: { fullName: "Aarav Mehta" }
+            }
+          }
+        })
+      };
+    };
+
+    const res = await api.login("patient@caresphere.gov.in", "CareSphere@2026");
+    assert.equal(capturedBody.identifier, "patient@caresphere.gov.in");
+    assert.equal(res.success, true);
+    assert.equal(api.getToken(), "jwt-patient-session-123");
+    assert.equal(api.getUser().role, "PATIENT");
+    assert.equal(global.localStorage.getItem("caresphere_jwt_token"), null);
+
+    // Invalid credentials must not store any token
+    api.clearSession();
+    global.fetch = async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ success: false, message: "Invalid credentials." })
+    });
+
+    const badRes = await api.login("patient@caresphere.gov.in", "wrong");
+    assert.equal(badRes.success, false);
+    assert.equal(badRes.status, 401);
+    assert.equal(api.getToken(), null);
+  });
+
+  test("POST /api/auth/register strips privileged role fields and handles duplicate 409 safely", async () => {
+    api.clearSession();
+    let capturedBody = null;
+
+    global.fetch = async (url, options) => {
+      assert.ok(url.includes("/api/auth/register"));
+      capturedBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          message: "Account successfully created.",
+          data: {
+            token: "jwt-new-patient-456",
+            user: { id: "usr-new", role: "PATIENT", profile: { fullName: "Citizen User" } }
+          }
+        })
+      };
+    };
+
+    const res = await api.register({
+      fullName: "Citizen User",
+      mobile: "+91 99000 11111",
+      password: "Password123!",
+      address: "Bengaluru",
+      role: "ADMINISTRATOR"
+    });
+    assert.equal(res.success, true);
+    assert.equal(capturedBody.role, undefined, "Client must never forward role during public registration");
+    assert.equal(api.getUser().role, "PATIENT");
+
+    // Duplicate registration 409 must not issue token
+    api.clearSession();
+    global.fetch = async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ success: false, message: "A user with this mobile number or email already exists." })
+    });
+
+    const dupRes = await api.register({
+      fullName: "Dup User",
+      mobile: "+91 99000 11111",
+      password: "Password123!",
+      address: "Bengaluru"
+    });
+    assert.equal(dupRes.success, false);
+    assert.equal(dupRes.status, 409);
+    assert.equal(api.getToken(), null);
+  });
+
+  test("POST /api/auth/logout and GET /api/auth/me manage session verification and cleanup", async () => {
+    api.setToken("jwt-verify-789");
+    api.setUser({ id: "usr-patient-1", role: "PATIENT" });
+
+    let calledUrl = "";
+    global.fetch = async (url, options) => {
+      calledUrl = url;
+      assert.equal(options.headers["Authorization"], "Bearer jwt-verify-789");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { id: "usr-patient-1", role: "PATIENT" } })
+      };
+    };
+
+    const meRes = await api.getMe();
+    assert.ok(calledUrl.includes("/api/auth/me"));
+    assert.equal(meRes.success, true);
+
+    let logoutCalled = false;
+    global.fetch = async (url, options) => {
+      if (url.includes("/api/auth/logout")) {
+        logoutCalled = options.method === "POST";
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true }) };
+    };
+
+    await api.logout();
+    assert.equal(logoutCalled, true);
+    assert.equal(api.getToken(), null);
+    assert.equal(api.getUser(), null);
   });
 });

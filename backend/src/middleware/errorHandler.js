@@ -1,4 +1,5 @@
 const { error } = require("../utils/response");
+const { DatabaseUnavailableError } = require("../utils/errors");
 
 /**
  * 404 Not Found Route Handler
@@ -11,10 +12,19 @@ function notFoundHandler(req, res) {
  * Global Error Handling Middleware
  */
 function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars
-  console.error("💥 [CareSphere Error]:", err);
+  if (process.env.NODE_ENV !== "production") {
+    console.error("💥 [CareSphere Error]:", err.message);
+  }
+
+  if (err instanceof DatabaseUnavailableError || err?.name === "PrismaClientInitializationError") {
+    return error(res, "Database service is temporarily unavailable. Please try again later.", 503);
+  }
 
   // Prisma Known Request Error handling
   if (err.code && err.code.startsWith("P")) {
+    if (/^P1\d{3}$/.test(err.code)) {
+      return error(res, "Database service is temporarily unavailable. Please try again later.", 503);
+    }
     if (err.code === "P2002") {
       const target = err.meta?.target || "Field";
       return error(res, `Unique constraint violation on: ${target}`, 409);

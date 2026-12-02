@@ -1,10 +1,12 @@
 require("dotenv").config();
+const { validateJwtConfig } = require("./config/jwt");
 const app = require("./app");
 const { connectDatabase, disconnectDatabase } = require("./config/database");
 
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
+  validateJwtConfig();
   console.log("==================================================");
   console.log("  🏥 CARESPHERE HEALTHCARE PLATFORM BACKEND");
   console.log("  AI-Powered, City-Based Government Healthcare Resource System");

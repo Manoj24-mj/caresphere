@@ -1,7 +1,9 @@
 /**
  * CareSphere Database Connection Configuration
- * Handles Prisma Client connection with resilient fallback and status diagnostics.
+ * Handles Prisma Client initialization, connectivity checks, and safe status diagnostics.
  */
+
+const { DatabaseUnavailableError } = require("../utils/errors");
 
 let prismaInstance = null;
 let isConnected = false;
@@ -16,7 +18,7 @@ try {
 }
 
 /**
- * Verifies active database connection
+ * Verifies active database connection without exposing connection credentials.
  */
 async function connectDatabase() {
   if (!prismaInstance) {
@@ -25,7 +27,6 @@ async function connectDatabase() {
   }
 
   try {
-    // Attempt a lightweight probe query
     await prismaInstance.$queryRaw`SELECT 1`;
     isConnected = true;
     console.log("✅ [CareSphere Database] Successfully connected to PostgreSQL via Prisma ORM.");
@@ -33,8 +34,24 @@ async function connectDatabase() {
   } catch (error) {
     isConnected = false;
     console.warn("⚠️ [CareSphere Database] PostgreSQL database connection unavailable.");
-    console.warn("   Details:", error.message.split("\n")[0]);
-    console.warn("   CareSphere will run in API fallback mode. Configure DATABASE_URL in .env to enable persistence.");
+    return false;
+  }
+}
+
+/**
+ * Probes active database connectivity for health diagnostics.
+ */
+async function checkDatabaseHealth() {
+  if (!prismaInstance) {
+    isConnected = false;
+    return false;
+  }
+  try {
+    await prismaInstance.$queryRaw`SELECT 1`;
+    isConnected = true;
+    return true;
+  } catch {
+    isConnected = false;
     return false;
   }
 }
@@ -51,6 +68,9 @@ async function disconnectDatabase() {
 }
 
 function getPrisma() {
+  if (!prismaInstance) {
+    throw new DatabaseUnavailableError();
+  }
   return prismaInstance;
 }
 
@@ -62,6 +82,7 @@ module.exports = {
   prisma: prismaInstance,
   getPrisma,
   connectDatabase,
+  checkDatabaseHealth,
   disconnectDatabase,
   isDbConnected
 };

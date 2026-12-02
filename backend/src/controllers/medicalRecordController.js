@@ -1,6 +1,9 @@
+const crypto = require("node:crypto");
+const path = require("node:path");
 const { success, error } = require("../utils/response");
 const { recordAudit } = require("../middleware/audit");
-const store = require("../services/store");
+const medicalRecordRepository = require("../repositories/medicalRecordRepository");
+const documentStorage = require("../services/documentStorage");
 
 /**
  * Get Patient Private Medical Vault (Private by default)
@@ -9,26 +12,7 @@ const store = require("../services/store");
 async function getMyRecords(req, res, next) {
   try {
     const userId = req.user.id;
-    let records = store.medicalRecords[userId];
-
-    if (!records) {
-      // Initialize empty private vault for new user
-      records = {
-        profile: {
-          bloodGroup: "O+",
-          allergies: "None reported",
-          chronicConditions: "None reported",
-          emergencyContactName: "Not assigned",
-          emergencyContactPhone: req.user.mobile
-        },
-        diagnoses: [],
-        prescriptions: [],
-        labReports: [],
-        documents: [],
-        accessPass: { code: null, expiresAt: null, active: false }
-      };
-      store.medicalRecords[userId] = records;
-    }
+    const records = await medicalRecordRepository.getOrCreatePatientVault(userId, req.user.mobile || "");
 
     await recordAudit(userId, "VIEW_OWN_MEDICAL_RECORDS", "MEDICAL_VAULT", userId, req);
 
@@ -39,39 +23,143 @@ async function getMyRecords(req, res, next) {
 }
 
 /**
- * Upload Medical Document Metadata
+ * List Authenticated Patient's Uploaded Documents
+ * GET /api/medical-records/documents
+ */
+async function listDocuments(req, res, next) {
+  try {
+    const userId = req.user.id;
+    const docs = await medicalRecordRepository.listMedicalDocumentsForPatient(userId);
+    return success(res, docs, `Retrieved ${docs.length} medical documents.`);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Upload Real Medical Document Bytes + Register PostgreSQL Metadata Atomically
  * POST /api/medical-records/documents
  */
 async function uploadDocument(req, res, next) {
+  let savedStorage = null;
+
   try {
     const userId = req.user.id;
-    const { title, category = "Lab Report", fileSize = "350 KB" } = req.body;
+    const fields = req.uploadFields || {};
+    const uploadedFile = req.uploadedFile;
 
-    if (!title) {
+    if (!uploadedFile || !Buffer.isBuffer(uploadedFile.buffer)) {
+      return error(res, "A valid document file (PDF, PNG, or JPEG) is required.", 400);
+    }
+
+    const rawTitle = typeof fields.title === "string" && fields.title.trim()
+      ? fields.title.trim()
+      : path.basename(uploadedFile.originalName || "Medical_Document").trim();
+
+    if (!rawTitle) {
       return error(res, "title is required.", 400);
     }
 
-    if (!store.medicalRecords[userId]) {
-      store.medicalRecords[userId] = { documents: [] };
-    }
+    const category = typeof fields.category === "string" && fields.category.trim()
+      ? fields.category.trim().slice(0, 100)
+      : "Lab Report";
 
-    const doc = {
-      id: `doc-${Date.now()}`,
-      name: title,
+    // Store validated file bytes outside public web root using safe generated filename
+    savedStorage = await documentStorage.savePrivateDocument({
+      buffer: uploadedFile.buffer,
+      mimeType: uploadedFile.mimeType,
+      originalName: uploadedFile.originalName
+    });
+
+    const { formatted } = await medicalRecordRepository.createMedicalDocumentRecord({
+      patientId: userId,
+      title: rawTitle.slice(0, 255),
       category,
-      date: new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-      size: fileSize,
-      access: "Protected"
-    };
+      storagePath: savedStorage.storageKey,
+      fileSize: savedStorage.fileSize,
+      mimeType: savedStorage.mimeType,
+      accessLevel: "PROTECTED"
+    });
 
-    if (!store.medicalRecords[userId].documents) {
-      store.medicalRecords[userId].documents = [];
+    await recordAudit(userId, "UPLOAD_MEDICAL_DOCUMENT", "DOCUMENT", formatted.id, req, {
+      category,
+      mimeType: savedStorage.mimeType
+    });
+
+    return success(res, formatted, "Medical document uploaded and registered in your health vault.", 201);
+  } catch (err) {
+    // Compensating cleanup so failed DB persistence never leaves orphan files in storage
+    if (savedStorage?.storageKey) {
+      await documentStorage.deletePrivateDocument(savedStorage.storageKey).catch(() => {});
     }
-    store.medicalRecords[userId].documents.unshift(doc);
+    next(err);
+  }
+}
 
-    await recordAudit(userId, "UPLOAD_MEDICAL_DOCUMENT", "DOCUMENT", doc.id, req, { title, category });
+/**
+ * Download Private Medical Document
+ * GET /api/medical-records/documents/:id/download
+ */
+async function downloadDocument(req, res, next) {
+  try {
+    const docId = req.params.id;
+    const doc = await medicalRecordRepository.findMedicalDocumentById(docId);
 
-    return success(res, doc, "Document registered in encrypted health vault.", 201);
+    if (!doc) {
+      return error(res, "Requested medical document not found.", 404);
+    }
+
+    const authorized = await medicalRecordRepository.canAccessMedicalDocument(doc, req.user);
+    if (!authorized) {
+      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DOWNLOAD", "DOCUMENT", doc.id, req);
+      return error(res, "Access denied. You are not authorized to download this medical document.", 403);
+    }
+
+    const fileBuffer = await documentStorage.readPrivateDocument(doc.storagePath);
+    await recordAudit(req.user.id, "DOWNLOAD_MEDICAL_DOCUMENT", "DOCUMENT", doc.id, req, {
+      mimeType: doc.mimeType
+    });
+
+    const safeExt = doc.mimeType === "image/png" ? "png" : doc.mimeType === "image/jpeg" ? "jpg" : "pdf";
+    const safeDownloadName = `${String(doc.title || "medical-document").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80)}.${safeExt}`;
+
+    res.setHeader("Content-Type", doc.mimeType || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeDownloadName}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store, private");
+    return res.status(200).send(fileBuffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Delete Private Medical Document (Owner or Admin)
+ * DELETE /api/medical-records/documents/:id
+ */
+async function deleteDocument(req, res, next) {
+  try {
+    const docId = req.params.id;
+    const doc = await medicalRecordRepository.findMedicalDocumentById(docId);
+
+    if (!doc) {
+      return error(res, "Requested medical document not found.", 404);
+    }
+
+    const isAdmin = String(req.user?.role || "").toUpperCase() === "ADMINISTRATOR";
+    if (!isAdmin && doc.patientId !== req.user?.id) {
+      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DELETE", "DOCUMENT", doc.id, req);
+      return error(res, "Access denied. Only the document owner can delete this record.", 403);
+    }
+
+    await medicalRecordRepository.deleteMedicalDocumentById(doc.id);
+    await documentStorage.deletePrivateDocument(doc.storagePath).catch(() => {});
+
+    await recordAudit(req.user.id, "DELETE_MEDICAL_DOCUMENT", "DOCUMENT", doc.id, req, {
+      category: doc.category
+    });
+
+    return success(res, { id: doc.id }, "Medical document deleted from health vault.");
   } catch (err) {
     next(err);
   }
@@ -84,20 +172,14 @@ async function uploadDocument(req, res, next) {
 async function generateAccessPass(req, res, next) {
   try {
     const userId = req.user.id;
-    const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString(); // 15 minutes
+    const code = `CS-${crypto.randomInt(100000, 1000000)}`;
+    const expiresAtDate = new Date(Date.now() + 15 * 60 * 1000);
+    const expiresAt = expiresAtDate.toISOString();
 
-    if (!store.medicalRecords[userId]) {
-      store.medicalRecords[userId] = {};
-    }
+    await medicalRecordRepository.createAccessPass(userId, code, expiresAtDate);
 
-    store.medicalRecords[userId].accessPass = {
-      code,
-      expiresAt,
-      active: true
-    };
-
-    await recordAudit(userId, "GENERATE_DOCTOR_ACCESS_PASS", "ACCESS_PASS", code, req, { expiresAt });
+    // Never log access-pass codes in audit logs or console output
+    await recordAudit(userId, "GENERATE_DOCTOR_ACCESS_PASS", "ACCESS_PASS", userId, req, { expiresAt });
 
     return success(res, {
       passCode: code,
@@ -115,42 +197,26 @@ async function generateAccessPass(req, res, next) {
  */
 async function verifyAccessPass(req, res, next) {
   try {
-    const { passCode } = req.body;
+    const { passCode } = req.body || {};
 
-    if (!passCode) {
+    if (typeof passCode !== "string" || !passCode.trim()) {
       return error(res, "passCode is required.", 400);
     }
 
-    // Find the patient whose access pass matches
-    let matchedPatientId = null;
-    let matchedRecords = null;
-
-    Object.entries(store.medicalRecords).forEach(([patientId, recs]) => {
-      if (recs.accessPass && recs.accessPass.code === passCode && recs.accessPass.active) {
-        if (new Date(recs.accessPass.expiresAt) > new Date()) {
-          matchedPatientId = patientId;
-          matchedRecords = recs;
-        }
-      }
+    const result = await medicalRecordRepository.verifyAndRedeemAccessPass({
+      passCode: passCode.trim(),
+      doctorUserId: req.user?.id || null
     });
 
-    if (!matchedPatientId) {
+    if (!result) {
+      await recordAudit(req.user?.id, "DENIED_DOCTOR_ACCESS_PASS", "ACCESS_PASS", req.user?.id || "UNKNOWN", req);
       return error(res, "Invalid or expired clinician access pass.", 403);
     }
 
-    const patientUser = store.users.find(u => u.id === matchedPatientId);
+    // Never log access-pass codes in audit logs
+    await recordAudit(req.user?.id, "DOCTOR_REDEEM_ACCESS_PASS", "MEDICAL_VAULT", result.patient.id, req);
 
-    await recordAudit(req.user?.id, "DOCTOR_REDEEM_ACCESS_PASS", "MEDICAL_VAULT", matchedPatientId, req, { passCode });
-
-    return success(res, {
-      patient: {
-        id: matchedPatientId,
-        name: patientUser?.profile?.fullName || "Verified Patient",
-        gender: patientUser?.profile?.gender,
-        age: patientUser?.profile?.dateOfBirth
-      },
-      records: matchedRecords
-    }, "Clinician access pass verified. Patient health vault unlocked.");
+    return success(res, result, "Clinician access pass verified. Patient health vault unlocked.");
   } catch (err) {
     next(err);
   }
@@ -163,12 +229,7 @@ async function verifyAccessPass(req, res, next) {
 async function revokeAccessPass(req, res, next) {
   try {
     const userId = req.user.id;
-
-    if (store.medicalRecords[userId]?.accessPass) {
-      store.medicalRecords[userId].accessPass.active = false;
-      store.medicalRecords[userId].accessPass.code = null;
-    }
-
+    await medicalRecordRepository.revokeActiveAccessPasses(userId);
     await recordAudit(userId, "REVOKE_DOCTOR_ACCESS_PASS", "ACCESS_PASS", userId, req);
 
     return success(res, null, "Doctor access pass revoked. Vault secured.");
@@ -179,7 +240,10 @@ async function revokeAccessPass(req, res, next) {
 
 module.exports = {
   getMyRecords,
+  listDocuments,
   uploadDocument,
+  downloadDocument,
+  deleteDocument,
   generateAccessPass,
   verifyAccessPass,
   revokeAccessPass

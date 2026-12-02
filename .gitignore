@@ -2,11 +2,12 @@
 node_modules/
 backend/node_modules/
 
-# Local databases
+# Local databases & private dev uploads
 *.db
 *.sqlite
 *.sqlite3
 data/
+backend/storage/
 
 # Editor & IDE files
 .vscode/

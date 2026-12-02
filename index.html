@@ -1111,9 +1111,9 @@
         <p>Our care team is here to help you find your way.</p>
         <button type="button" data-action="help">Contact support&nbsp; →</button>
       </div>
-      <div class="side-profile">
+      <div class="side-profile" id="sideProfileCard" role="button" tabindex="0" title="Account & Sign In" style="cursor:pointer;">
         <div class="avatar">G</div>
-        <div><div class="profile-name">Guest</div><div class="profile-role" id="profileRole">Patient account</div></div>
+        <div><div class="profile-name">Guest</div><div class="profile-role" id="profileRole">Not signed in</div></div>
         <span class="profile-more">···</span>
       </div>
     </aside>
@@ -1153,6 +1153,7 @@
         <select class="language" data-language aria-label="Language"><option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option></select>
         <button class="icon-button" type="button" id="replayIntroBtn" aria-label="Replay intro animation" title="Replay intro animation">🎬</button>
         <button class="icon-button" type="button" aria-label="Notifications" data-action="notifications" title="System Notifications">🔔<span class="notification-dot"></span></button>
+        <button class="button small secondary" type="button" id="authActionBtn" data-action="open-login" style="min-height:36px;padding:0 12px;white-space:nowrap;">Sign In</button>
         <button class="topbar-emergency-btn" type="button" aria-label="Emergency SOS" data-action="sos">🚨&nbsp; <span>Emergency SOS</span></button>
       </header>
 
@@ -2057,6 +2058,55 @@
       };
     }
 
+    function clearAuthenticatedUiState() {
+      if (window.CareSphereAPI) {
+        window.CareSphereAPI.clearSession();
+      }
+      try {
+        sessionStorage.removeItem("caresphere-medical-records");
+        sessionStorage.removeItem("caresphere-profile");
+      } catch (e) {}
+      apiResourceState.records = {
+        loading: false,
+        error: null,
+        source: "baseline",
+        lastFetchTime: null
+      };
+      updateAuthUI();
+    }
+
+    function updateAuthUI() {
+      const api = window.CareSphereAPI;
+      const token = api ? api.getToken() : null;
+      const user = api && token ? api.getUser() : null;
+      const authBtn = document.getElementById("authActionBtn");
+      const profileNameEl = document.querySelector(".profile-name");
+      const avatarEl = document.querySelector(".avatar");
+      const profileRoleEl = document.getElementById("profileRole");
+
+      if (token && user) {
+        const displayName = user.profile?.fullName || user.mobile || "CareSphere Patient";
+        const initials = displayName.split(/\s+/).filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase() || "CP";
+        if (profileNameEl) profileNameEl.textContent = displayName;
+        if (avatarEl) avatarEl.textContent = initials;
+        if (profileRoleEl) {
+          profileRoleEl.textContent = user.role === "PATIENT" ? "Verified Patient Account" : `Verified ${user.role}`;
+        }
+        if (authBtn) {
+          authBtn.textContent = "Sign Out";
+          authBtn.dataset.action = "logout";
+        }
+      } else {
+        if (profileNameEl) profileNameEl.textContent = "Guest";
+        if (avatarEl) avatarEl.textContent = "G";
+        if (profileRoleEl) profileRoleEl.textContent = "Not signed in";
+        if (authBtn) {
+          authBtn.textContent = "Sign In";
+          authBtn.dataset.action = "open-login";
+        }
+      }
+    }
+
     async function fetchMedicalRecordsFromAPI(force = false) {
       if (!window.CareSphereAPI) return;
 
@@ -2088,7 +2138,7 @@
         } else if (res.status === 401) {
           apiResourceState.records.source = "baseline";
           apiResourceState.records.error = "Session expired or authentication required. Please sign in to access your personal health vault.";
-          window.CareSphereAPI.clearSession();
+          clearAuthenticatedUiState();
         } else if (res.status === 403) {
           apiResourceState.records.source = "baseline";
           apiResourceState.records.error = "Access denied. Only registered patients and administrators can access this medical vault.";
@@ -3906,12 +3956,21 @@
         </div>` : "";
 
       const isLiveVault = apiResourceState.records.source === "api";
+      const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
       const vaultTitle = isLiveVault
         ? `🔒 Authenticated Citizen Health Vault · Live Node Synchronized`
-        : `🔒 Private Client-Side Health Vault · Demonstration Baseline`;
+        : `🔒 Citizen Health Vault · Sign In Required for Personal Records`;
       const vaultDescription = isLiveVault
-        ? `Your medical records, prescriptions and lab summaries are securely retrieved from your encrypted municipal health vault. Doctors can only view them when you grant an active access pass.`
-        : `Demonstrating local sample health records (Unauthenticated mode). Production records are private by default and require authorized patient login.`;
+        ? `Your medical records, prescriptions and lab summaries are retrieved from your authenticated CareSphere account. Clinicians can view them only with an active 6-digit access pass.`
+        : `Sign in or create a Patient account to access, upload, and manage your personal health records. Showing sample demonstration baseline data below until signed in.`;
+      const vaultAuthBar = !isSignedIn ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:13px;">
+          <span><strong>Patient Authentication Required:</strong> Sign in to unlock your persistent Health Vault, real file uploads, and clinician access passes.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="button small" type="button" data-action="open-login">Sign In</button>
+            <button class="button small secondary" type="button" data-action="open-register">Create Patient Account</button>
+          </div>
+        </div>` : "";
 
       let tabContent = "";
       if (tab === "profile") {
@@ -4032,6 +4091,7 @@
             `).join("")}
           </div>` : `<p style="color:#64748B;font-size:13px;margin:0 0 16px;">No consultation history on file.</p>`;
 
+        const isAuthenticatedVault = apiResourceState.records.source === "api";
         const docRows = records.documents.length > 0 ? records.documents.map(doc => `
           <tr>
             <td><strong>📄 ${escapeHtml(doc.name)}</strong></td>
@@ -4039,8 +4099,16 @@
             <td>${escapeHtml(doc.date)}</td>
             <td>${escapeHtml(doc.size)}</td>
             <td><span class="med-badge normal">${escapeHtml(doc.access)}</span></td>
+            <td>
+              ${isAuthenticatedVault
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                     <button class="button small secondary" type="button" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-name="${escapeHtml(doc.name)}">Download</button>
+                     <button class="button small secondary" type="button" data-action="delete-doc" data-doc-id="${escapeHtml(doc.id)}">Delete</button>
+                   </div>`
+                : `<span style="color:#64748B;font-size:12px;">Sign in to manage files</span>`}
+            </td>
           </tr>
-        `).join("") : `<tr><td colspan="5" style="text-align:center;color:#64748B;padding:20px;">No medical documents registered yet. Click "＋ Upload Medical Document" above to register reports.</td></tr>`;
+        `).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748B;padding:20px;">No medical documents uploaded yet. Sign in and click "＋ Upload Medical Document" above to upload PDF, PNG, or JPEG reports.</td></tr>`;
 
         tabContent = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
@@ -4052,7 +4120,7 @@
           <h3>Uploaded Health Documents &amp; Certificates</h3>
           <table class="med-docs-table" style="margin-top:12px;">
             <thead>
-              <tr><th>Document Name</th><th>Category</th><th>Upload Date</th><th>File Size</th><th>Access State</th></tr>
+              <tr><th>Document Name</th><th>Category</th><th>Upload Date</th><th>File Size</th><th>Access State</th><th>Actions</th></tr>
             </thead>
             <tbody>
               ${docRows}
@@ -4061,7 +4129,7 @@
         </section>`;
       }
 
-      return `${sectionHeading("Personal Medical Records Management", "Private-by-default citizen health vault: diagnoses, prescriptions, lab reports and clinician access control.")}${serviceBackLink()}${serviceFreshness("records")}${errorNotice}
+      return `${sectionHeading("Personal Medical Records Management", "Private-by-default citizen health vault: diagnoses, prescriptions, lab reports and clinician access control.")}${serviceBackLink()}${serviceFreshness("records")}${errorNotice}${vaultAuthBar}
         <div class="med-records-shell">
           <div class="med-privacy-banner">
             <div class="med-privacy-info">
@@ -4300,15 +4368,82 @@
             <label class="form-field"><span>Document Category <span class="required-star" aria-hidden="true">*</span></span>
               <select name="docCategory" required><option>Lab Report</option><option>Prescription</option><option>Discharge Summary</option><option>Immunization Card</option><option>Insurance / ID</option></select>
             </label>
-            <label class="form-field"><span>Select File (PDF, PNG, JPG) <span class="required-star" aria-hidden="true">*</span></span>
+            <label class="form-field"><span>Select File (PDF, PNG, JPG · Max 5 MB) <span class="required-star" aria-hidden="true">*</span></span>
               <input type="file" name="docFile" accept=".pdf,.png,.jpg,.jpeg" required>
             </label>
-            <p style="font-size:12.5px;color:#64748B;">🔒 Stored locally in your client-side encrypted health vault. Not accessible to clinicians without your explicit 6-digit access pass.</p>
+            <div id="uploadDocError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
+            <p style="font-size:12.5px;color:#64748B;">🔒 Uploaded to private CareSphere server storage outside public web directories. Access requires authentication or your active 6-digit clinician pass.</p>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Upload to Health Vault</button>
+              <button class="button" type="submit" id="uploadDocSubmitBtn">Upload to Health Vault</button>
             </div>
           </form>
+        </section></div>`;
+      } else if (kind === "auth") {
+        const mode = data.mode === "register" ? "register" : "login";
+        const activeCityId = getActiveCity().id || "bengaluru";
+        overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <div class="modal-head">
+            <div>
+              <div class="modal-eyebrow">CARESPHERE CITIZEN ACCESS</div>
+              <h2 id="modalTitle">${mode === "register" ? "Create Patient Account" : "Sign In to CareSphere"}</h2>
+              <p>${mode === "register"
+                ? "Public registration creates a Citizen Patient account. Emergency SOS and public hospital lookups remain accessible without login."
+                : "Sign in with your registered mobile number or email to access your personal Health Vault."}</p>
+            </div>
+            <button class="close-button" type="button" aria-label="Close" data-action="close">×</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="button small ${mode === "login" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="login">Sign In</button>
+            <button class="button small ${mode === "register" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="register">Create Patient Account</button>
+          </div>
+          ${mode === "login" ? `
+          <form id="patientLoginForm">
+            <div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>
+            <label class="form-field"><span>Mobile Number or Email <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="identifier" type="text" placeholder="e.g. +91 98450 12345 or patient@caresphere.gov.in" required autocomplete="username">
+            </label>
+            <label class="form-field"><span>Password <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
+            </label>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <p style="font-size:12px;color:#64748B;">🔒 Session tokens are scoped to this browser tab via <code>sessionStorage</code> and cleared automatically on Sign Out or expiry.</p>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button" type="submit" id="authSubmitBtn">Sign In</button>
+            </div>
+          </form>` : `
+          <form id="patientRegisterForm">
+            <div class="req-legend"><span class="required-star">*</span> Public registration assigns Patient role only</div>
+            <label class="form-field"><span>Full Name <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="fullName" type="text" placeholder="e.g. Aarav Mehta" required autocomplete="name">
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <label class="form-field"><span>Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="mobile" type="tel" placeholder="+91 98450 00000" required autocomplete="tel">
+              </label>
+              <label class="form-field"><span>Email (optional)</span>
+                <input name="email" type="email" placeholder="you@example.com" autocomplete="email">
+              </label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <label class="form-field"><span>Password (min 6 characters) <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="password" type="password" minlength="6" placeholder="At least 6 characters" required autocomplete="new-password">
+              </label>
+              <label class="form-field"><span>PIN Code</span>
+                <input name="pinCode" type="text" pattern="[0-9]{6}" maxlength="6" placeholder="560001">
+              </label>
+            </div>
+            <label class="form-field"><span>Address <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="address" type="text" placeholder="Street, locality, Bengaluru" required autocomplete="street-address">
+            </label>
+            <input type="hidden" name="cityId" value="${escapeHtml(activeCityId)}">
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button" type="submit" id="authSubmitBtn">Create Patient Account</button>
+            </div>
+          </form>`}
         </section></div>`;
       } else if (kind === "sim-beds") {
         const hospital = serviceHospitals.find(h => h.id === data.hospitalId) || serviceHospitals[0];
@@ -4539,12 +4674,70 @@
       else if (target.dataset.action === "sos") openModal("sos");
       else if (target.dataset.action === "view-report") openModal("view-report", { reportId: target.dataset.reportId });
       else if (target.dataset.action === "upload-doc-modal") openModal("upload-doc");
+      else if (target.dataset.action === "download-doc") {
+        const docId = target.dataset.docId;
+        const docName = target.dataset.docName || "medical-document";
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to download private medical documents.");
+          return;
+        }
+        showToast("Downloading private medical document...");
+        window.CareSphereAPI.downloadMedicalDocument(docId).then(res => {
+          if (res.success && res.blob) {
+            const url = URL.createObjectURL(res.blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = res.filename || docName;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`Downloaded "${docName}" securely.`);
+          } else {
+            showToast(res.error || "Unable to download document.");
+          }
+        }).catch(() => {
+          showToast("Failed to download medical document.");
+        });
+      }
+      else if (target.dataset.action === "delete-doc") {
+        const docId = target.dataset.docId;
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to delete private medical documents.");
+          return;
+        }
+        window.CareSphereAPI.deleteMedicalDocument(docId).then(res => {
+          if (res.success) {
+            showToast("Medical document deleted from your health vault.");
+            fetchMedicalRecordsFromAPI(true);
+          } else {
+            showToast(res.error || "Unable to delete medical document.");
+          }
+        }).catch(() => {
+          showToast("Failed to delete medical document.");
+        });
+      }
       else if (target.dataset.action === "sim-beds") openModal("sim-beds", { hospitalId: target.dataset.hospital });
       else if (target.dataset.action === "sim-blood") openModal("sim-blood", { facility: target.dataset.facility, group: target.dataset.group });
       else if (target.dataset.action === "sim-meds") openModal("sim-meds", { medicineId: target.dataset.medicine });
+      else if (target.dataset.action === "open-login") openModal("auth", { mode: "login" });
+      else if (target.dataset.action === "open-register") openModal("auth", { mode: "register" });
+      else if (target.dataset.action === "switch-auth-mode") openModal("auth", { mode: target.dataset.authMode === "register" ? "register" : "login" });
+      else if (target.dataset.action === "logout") {
+        if (window.CareSphereAPI) {
+          window.CareSphereAPI.logout().finally(() => {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Signed out safely. Private health records cleared from this session.");
+          });
+        } else {
+          clearAuthenticatedUiState();
+          render();
+        }
+      }
       else if (target.dataset.action === "grant-doctor-access") {
         if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          showToast("Generating secure clinician access pass on CareSphere node...");
+          showToast("Generating clinician access pass on CareSphere server...");
           window.CareSphereAPI.generateDoctorAccessPass().then(res => {
             if (res.success && res.data) {
               const records = getMedicalRecords();
@@ -4553,28 +4746,16 @@
               render();
               showToast(`Temporary clinician access pass generated: ${res.data.passCode} (Valid 15m)`);
             } else {
-              const records = getMedicalRecords();
-              const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-              records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-              saveMedicalRecords(records);
+              if (res.status === 401) clearAuthenticatedUiState();
               render();
-              showToast(`Temporary clinician access pass generated: ${code}`);
+              showToast(res.error || "Unable to generate clinician access pass.");
             }
           }).catch(() => {
-            const records = getMedicalRecords();
-            const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-            records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-            saveMedicalRecords(records);
-            render();
-            showToast(`Temporary clinician access pass generated: ${code}`);
+            showToast("Network error while generating clinician access pass.");
           });
         } else {
-          const records = getMedicalRecords();
-          const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-          records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-          saveMedicalRecords(records);
-          render();
-          showToast(`Temporary clinician access pass generated: ${code}`);
+          openModal("auth", { mode: "login" });
+          showToast("Please sign in as a patient to generate a verified clinician access pass.");
         }
       } else if (target.dataset.action === "revoke-doctor-access") {
         if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
@@ -4692,33 +4873,177 @@
           apiResourceState.ambulances.dispatchError = "CareSphere API client not loaded. Dial 108 or 112 immediately.";
           render();
         }
+      } else if (event.target.id === "patientLoginForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const identifier = String(values.get("identifier") || "").trim();
+        const password = String(values.get("password") || "");
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+
+        const showAuthError = (msg) => {
+          if (errEl) {
+            errEl.textContent = msg;
+            errEl.style.display = "block";
+          }
+        };
+
+        if (!identifier || !password) {
+          showAuthError("Mobile/email identifier and password are required.");
+          return;
+        }
+        if (!window.CareSphereAPI) {
+          showAuthError("CareSphere API client unavailable.");
+          return;
+        }
+
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Signing in...";
+        }
+
+        window.CareSphereAPI.login(identifier, password).then(res => {
+          if (res.success && res.data?.token) {
+            document.getElementById("overlays").innerHTML = "";
+            updateAuthUI();
+            fetchMedicalRecordsFromAPI(true);
+            render();
+            showToast("Signed in to CareSphere successfully.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Sign In";
+            }
+            showAuthError(res.error || "Invalid credentials. Please verify your mobile/email and password.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Sign In";
+          }
+          showAuthError("Unable to reach CareSphere authentication server.");
+        });
+      } else if (event.target.id === "patientRegisterForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const fullName = String(values.get("fullName") || "").trim();
+        const mobile = String(values.get("mobile") || "").trim();
+        const email = String(values.get("email") || "").trim() || undefined;
+        const password = String(values.get("password") || "");
+        const pinCode = String(values.get("pinCode") || "").trim() || "560001";
+        const address = String(values.get("address") || "").trim();
+        const cityId = String(values.get("cityId") || "bengaluru").trim();
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+
+        const showAuthError = (msg) => {
+          if (errEl) {
+            errEl.textContent = msg;
+            errEl.style.display = "block";
+          }
+        };
+
+        if (!fullName || !mobile || !address || password.length < 6) {
+          showAuthError("Full name, mobile number, address, and password (min 6 characters) are required.");
+          return;
+        }
+        if (!window.CareSphereAPI) {
+          showAuthError("CareSphere API client unavailable.");
+          return;
+        }
+
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Creating account...";
+        }
+
+        // Patient registration never sends or assigns privileged roles
+        window.CareSphereAPI.register({ fullName, mobile, email, password, pinCode, address, cityId }).then(res => {
+          if (res.success && res.data?.token) {
+            document.getElementById("overlays").innerHTML = "";
+            updateAuthUI();
+            fetchMedicalRecordsFromAPI(true);
+            render();
+            showToast("Patient account created and signed in.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Create Patient Account";
+            }
+            showAuthError(res.error || "Registration failed. Please check your details and try again.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Create Patient Account";
+          }
+          showAuthError("Unable to reach CareSphere registration server.");
+        });
       } else if (event.target.id === "uploadDocForm") {
         event.preventDefault();
         const form = event.target;
         const values = new FormData(form);
-        const title = String(values.get("docTitle") || "Uploaded_Report.pdf").trim();
+        const title = String(values.get("docTitle") || "").trim();
         const category = String(values.get("docCategory") || "Lab Report").trim();
         const fileInput = form.querySelector('input[type="file"]');
         const file = fileInput?.files?.[0];
-        const fileSize = file ? (file.size > 1024 * 1024 ? (file.size / (1024 * 1024)).toFixed(1) + " MB" : Math.max(1, Math.round(file.size / 1024)) + " KB") : "350 KB";
+        const errBox = document.getElementById("uploadDocError");
+        const submitBtn = document.getElementById("uploadDocSubmitBtn");
 
-        const records = getMedicalRecords();
-        const newDoc = { id: `doc-${Date.now()}`, name: title, category: category, date: "Today", size: fileSize, access: "Protected" };
-        records.documents.unshift(newDoc);
-        saveMedicalRecords(records);
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast(`Document "${title}" saved to encrypted health vault.`);
+        const showUploadError = (msg) => {
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.style.display = "block";
+          } else {
+            showToast(msg);
+          }
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          window.CareSphereAPI.uploadMedicalDocument(title, category, fileSize).then(res => {
-            if (res.success && res.data) {
-              newDoc.id = res.data.id;
-              saveMedicalRecords(records);
-            }
-          }).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showUploadError("Please sign in with your patient account to upload medical documents.");
+          return;
         }
+        if (!file || file.size === 0) {
+          showUploadError("Please choose a valid non-empty PDF, PNG, or JPEG file.");
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          showUploadError("File exceeds maximum allowed size of 5 MB.");
+          return;
+        }
+
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Uploading...";
+        }
+
+        window.CareSphereAPI.uploadMedicalDocument(file, title || file.name, category).then(res => {
+          if (res.success && res.data) {
+            document.getElementById("overlays").innerHTML = "";
+            showToast(`Document "${res.data.name}" uploaded to CareSphere Health Vault.`);
+            fetchMedicalRecordsFromAPI(true);
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Upload to Health Vault";
+            }
+            if (res.status === 401) {
+              window.CareSphereAPI.clearSession();
+            }
+            showUploadError(res.error || "Upload failed. Please check file type and try again.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Upload to Health Vault";
+          }
+          showUploadError("Network error while uploading document.");
+        });
       } else if (event.target.id === "simBedsForm") {
         event.preventDefault();
         const form = event.target;
@@ -4835,6 +5160,36 @@
         }
         if (online && apiResourceState.records.source !== "api") {
           fetchMedicalRecordsFromAPI();
+        }
+        if (online && window.CareSphereAPI.getToken()) {
+          window.CareSphereAPI.getMe().then(meRes => {
+            if (meRes.success && meRes.data) {
+              window.CareSphereAPI.setUser(meRes.data);
+              updateAuthUI();
+            } else if (meRes.status === 401) {
+              clearAuthenticatedUiState();
+              render();
+              showToast("Your session has expired. Please sign in again.");
+            }
+          }).catch(() => {});
+        } else {
+          updateAuthUI();
+        }
+      });
+      document.getElementById("sideProfileCard")?.addEventListener("click", () => {
+        if (window.CareSphereAPI?.getToken()) {
+          serviceState.page = "records";
+          activeNav = "Medical Records";
+          fetchMedicalRecordsFromAPI();
+          render();
+        } else {
+          openModal("auth", { mode: "login" });
+        }
+      });
+      document.getElementById("sideProfileCard")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          document.getElementById("sideProfileCard")?.click();
         }
       });
       document.getElementById("apiStatusBadge")?.addEventListener("click", () => {
@@ -4972,7 +5327,8 @@
       }
     }
 
-    // Initialize Intelligent 3D User Guide System
+    // Initialize Intelligent 3D User Guide System & Auth UI
+    updateAuthUI();
     if (window.CareSphereGuide) {
       window.CareSphereGuide.init();
       window.CareSphereGuide.updateContext(serviceState.page || activeNav.toLowerCase(), currentRole);

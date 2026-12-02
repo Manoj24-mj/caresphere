@@ -1,6 +1,6 @@
 const { success, error } = require("../utils/response");
 const { recordAudit } = require("../middleware/audit");
-const store = require("../services/store");
+const doctorRepository = require("../repositories/doctorRepository");
 
 /**
  * Request an Appointment
@@ -8,34 +8,25 @@ const store = require("../services/store");
  */
 async function requestAppointment(req, res, next) {
   try {
-    const { doctorId, hospitalId, appointmentDate, timeSlot, reason } = req.body;
+    const { doctorId, hospitalId, appointmentDate, timeSlot, reason } = req.body || {};
 
     if (!doctorId || !appointmentDate || !timeSlot) {
       return error(res, "doctorId, appointmentDate, and timeSlot are required.", 400);
     }
 
-    const doctor = store.doctors.find(d => d.id === doctorId);
-    if (!doctor) {
-      return error(res, `Doctor '${doctorId}' not found.`, 404);
-    }
-
-    const patientId = req.user?.id || "guest-patient";
-
-    const appointment = {
-      id: `apt-${Date.now()}`,
+    const patientId = req.user?.id;
+    const appointment = await doctorRepository.createAppointment({
       patientId,
       doctorId,
-      doctorName: doctor.name,
-      specialty: doctor.specialty,
-      hospitalId: hospitalId || doctor.hospitalId,
+      hospitalId,
       appointmentDate,
       timeSlot,
-      reason: reason || "General Consultation",
-      status: "CONFIRMED",
-      createdAt: new Date().toISOString()
-    };
+      reason
+    });
 
-    store.appointments.push(appointment);
+    if (!appointment) {
+      return error(res, `Doctor '${doctorId}' not found.`, 404);
+    }
 
     await recordAudit(patientId, "REQUEST_APPOINTMENT", "APPOINTMENT", appointment.id, req, { doctorId, timeSlot });
 
@@ -47,12 +38,12 @@ async function requestAppointment(req, res, next) {
 
 /**
  * Get Patient's Appointments
- * GET /api/appointments
+ * GET /api/appointments/my
  */
 async function getMyAppointments(req, res, next) {
   try {
     const patientId = req.user?.id;
-    const list = store.appointments.filter(a => a.patientId === patientId);
+    const list = await doctorRepository.listAppointmentsByPatient(patientId);
     return success(res, list, `Retrieved ${list.length} appointments.`);
   } catch (err) {
     next(err);

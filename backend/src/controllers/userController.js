@@ -1,5 +1,5 @@
 const { success, error } = require("../utils/response");
-const store = require("../services/store");
+const userRepository = require("../repositories/userRepository");
 
 /**
  * Get Current User Profile
@@ -7,7 +7,7 @@ const store = require("../services/store");
  */
 async function getProfile(req, res, next) {
   try {
-    const user = store.users.find(u => u.id === req.user.id);
+    const user = await userRepository.findById(req.user.id);
     if (!user) {
       return error(res, "User not found.", 404);
     }
@@ -31,27 +31,27 @@ async function getProfile(req, res, next) {
  */
 async function updateProfile(req, res, next) {
   try {
-    const user = store.users.find(u => u.id === req.user.id);
-    if (!user) {
+    const { fullName, address, pinCode, preferredLanguage, gender } = req.body || {};
+
+    const updated = await userRepository.updateUserProfile(req.user.id, {
+      fullName,
+      address,
+      pinCode,
+      preferredLanguage,
+      gender
+    });
+
+    if (!updated) {
       return error(res, "User not found.", 404);
     }
 
-    const { fullName, address, pinCode, preferredLanguage, gender } = req.body;
-
-    if (!user.profile) user.profile = {};
-    if (fullName) user.profile.fullName = fullName;
-    if (address) user.profile.address = address;
-    if (pinCode) user.profile.pinCode = pinCode;
-    if (preferredLanguage) user.profile.preferredLanguage = preferredLanguage;
-    if (gender) user.profile.gender = gender;
-
     return success(res, {
-      id: user.id,
-      email: user.email,
-      mobile: user.mobile,
-      role: user.role,
-      cityId: user.cityId,
-      profile: user.profile
+      id: updated.id,
+      email: updated.email,
+      mobile: updated.mobile,
+      role: updated.role,
+      cityId: updated.cityId,
+      profile: updated.profile
     }, "Profile updated successfully.");
   } catch (err) {
     next(err);

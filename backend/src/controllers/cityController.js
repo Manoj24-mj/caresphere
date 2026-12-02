@@ -1,5 +1,5 @@
 const { success, error } = require("../utils/response");
-const store = require("../services/store");
+const cityRepository = require("../repositories/cityRepository");
 
 /**
  * List all cities
@@ -8,29 +8,7 @@ const store = require("../services/store");
 async function getCities(req, res, next) {
   try {
     const { status } = req.query;
-    let list = store.cities;
-    if (status) {
-      list = list.filter(c => c.status.toLowerCase() === status.toLowerCase());
-    }
-
-    // Attach real-time resource summary counts
-    const enriched = list.map(city => {
-      const hospitalCount = store.hospitals.filter(h => h.cityId === city.id).length;
-      const bedCount = store.hospitals
-        .filter(h => h.cityId === city.id)
-        .reduce((sum, h) => sum + Object.values(h.beds || {}).reduce((bSum, b) => bSum + (b[0] || 0), 0), 0);
-      const doctorCount = store.doctors.filter(d => d.cityId === city.id).length;
-      const ambulanceCount = store.ambulances.filter(a => a.cityId === city.id).length;
-
-      return {
-        ...city,
-        hospitalCount,
-        bedCount,
-        doctorCount,
-        ambulanceCount
-      };
-    });
-
+    const enriched = await cityRepository.listCities({ status });
     return success(res, enriched, "Cities retrieved successfully.");
   } catch (err) {
     next(err);
@@ -44,24 +22,11 @@ async function getCities(req, res, next) {
 async function getCityById(req, res, next) {
   try {
     const { cityId } = req.params;
-    const city = store.cities.find(c => c.id.toLowerCase() === cityId.toLowerCase());
+    const city = await cityRepository.getCityById(cityId);
     if (!city) {
       return error(res, `City with ID '${cityId}' is not registered in CareSphere.`, 404);
     }
-
-    const hospitalCount = store.hospitals.filter(h => h.cityId === city.id).length;
-    const doctorCount = store.doctors.filter(d => d.cityId === city.id).length;
-    const ambulanceCount = store.ambulances.filter(a => a.cityId === city.id).length;
-
-    return success(res, {
-      ...city,
-      summary: {
-        hospitalCount,
-        doctorCount,
-        ambulanceCount,
-        activeNode: city.status === "active"
-      }
-    });
+    return success(res, city);
   } catch (err) {
     next(err);
   }

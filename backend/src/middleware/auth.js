@@ -1,7 +1,6 @@
 const jwt = require("jsonwebtoken");
 const { error } = require("../utils/response");
-
-const JWT_SECRET = process.env.JWT_SECRET || "caresphere-dev-secret-key-32chars-min-security-test";
+const { getJwtSecret } = require("../config/jwt");
 
 /**
  * Authentication Middleware: Validates Bearer JWT Token
@@ -14,7 +13,7 @@ function authenticate(req, res, next) {
 
   const token = authHeader.split(" ")[1];
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, getJwtSecret());
     req.user = decoded; // { id, role, email, mobile, cityId }
     next();
   } catch (err) {
@@ -33,7 +32,7 @@ function optionalAuth(req, res, next) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
     try {
-      req.user = jwt.verify(token, JWT_SECRET);
+      req.user = jwt.verify(token, getJwtSecret());
     } catch {
       // Ignore invalid token in optional mode
     }

@@ -4,6 +4,10 @@ const helmet = require("helmet");
 const morgan = require("morgan");
 const routes = require("./routes");
 const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
+const { validateJwtConfig } = require("./config/jwt");
+
+// Fail fast if JWT configuration is missing or weak
+validateJwtConfig();
 
 const app = express();
 
