@@ -1962,3 +1962,174 @@ test("PHASE 15 P1 - STRICT RBAC, CONSENT GRANTS, ACCESS HISTORY, BREAK-GLASS, PO
   });
   assert.notEqual(prodNoKey.status, 0, "Production startup without DOCUMENT_ENCRYPTION_KEY must fail-fast");
 });
+
+test("CHATBOT ASSISTANT: POST /api/chat validates input and returns grounded PostgreSQL registry summaries", async () => {
+  const emptyRes = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  });
+  assert.equal(emptyRes.status, 400);
+
+  for (const [quickAction, expectedRoute] of [
+    ["hospitals", "hospitals"],
+    ["beds", "beds"],
+    ["doctors", "doctors"],
+    ["medicines", "medicines"],
+    ["blood", "blood"],
+    ["ambulances", "ambulances"]
+  ]) {
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quickAction, cityId: "bengaluru" })
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.data.grounded, true);
+    assert.equal(json.data.source, "postgresql_registry");
+    assert.equal(json.data.suggestedRoute, expectedRoute);
+    assert.ok(Array.isArray(json.data.items));
+    assert.ok(json.data.reply.length > 20);
+  }
+
+  const naturalRes = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Need O+ blood units", cityId: "bengaluru" })
+  });
+  assert.equal(naturalRes.status, 200);
+  const naturalJson = await naturalRes.json();
+  assert.equal(naturalJson.data.intent, "blood");
+  assert.equal(naturalJson.data.suggestedRoute, "blood");
+});
+
+test("FINAL INTEGRATION: health transparency, x-powered-by disabled, patient appointments, and exact blood inventory updates", async () => {
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.headers.get("x-powered-by"), null, "X-Powered-By header must be disabled");
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.integrations?.postgresqlPersistence, true);
+  assert.equal(healthJson.integrations?.realTimeHospitalTelemetry, false);
+  assert.equal(healthJson.integrations?.liveEmergency108Dispatch, false);
+  assert.equal(healthJson.integrations?.realAadhaarAbdmVerification, false);
+  assert.equal(healthJson.integrations?.externalSmsPushGateway, false);
+
+  const ts = Date.now();
+  const hash = await bcrypt.hash("CareSphere@2026", 10);
+  const [patient, staff] = await Promise.all([
+    prisma.user.create({
+      data: {
+        mobile: `+91 95111 ${String(ts).slice(-5)}`,
+        email: `final-pat-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Final Patient", address: "Bengaluru", pinCode: "560001" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 95222 ${String(ts).slice(-5)}`,
+        email: `final-stf-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "HOSPITAL_STAFF",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Final Staff", address: "Bengaluru", pinCode: "560001" } }
+      }
+    })
+  ]);
+  createdUserIds.push(patient.id, staff.id);
+
+  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
+  })).json()).data.token;
+
+  const [patTok, stfTok] = await Promise.all([login(patient.email), login(staff.email)]);
+
+  // Appointments require authenticated PATIENT
+  const doctorsJson = (await (await fetch(`${baseUrl}/api/doctors?city=bengaluru`)).json()).data;
+  assert.ok(doctorsJson.length > 0);
+  const targetDoc = doctorsJson[0];
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+
+  assert.equal((await fetch(`${baseUrl}/api/appointments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ doctorId: targetDoc.id, appointmentDate: tomorrow, timeSlot: "10:00 AM - 10:30 AM" })
+  })).status, 401);
+
+  assert.equal((await fetch(`${baseUrl}/api/appointments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${stfTok}` },
+    body: JSON.stringify({ doctorId: targetDoc.id, appointmentDate: tomorrow, timeSlot: "10:00 AM - 10:30 AM" })
+  })).status, 403);
+
+  assert.equal((await fetch(`${baseUrl}/api/appointments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patTok}` },
+    body: JSON.stringify({ doctorId: targetDoc.id, appointmentDate: "2020-01-01", timeSlot: "10:00 AM - 10:30 AM" })
+  })).status, 400);
+
+  const bookRes = await fetch(`${baseUrl}/api/appointments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patTok}` },
+    body: JSON.stringify({ doctorId: targetDoc.id, appointmentDate: tomorrow, timeSlot: "10:00 AM - 10:30 AM", reason: "Final check" })
+  });
+  assert.equal(bookRes.status, 201);
+  const booked = (await bookRes.json()).data;
+
+  try {
+    const dupRes = await fetch(`${baseUrl}/api/appointments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${patTok}` },
+      body: JSON.stringify({ doctorId: targetDoc.id, appointmentDate: tomorrow, timeSlot: "10:00 AM - 10:30 AM" })
+    });
+    assert.equal(dupRes.status, 409);
+
+    const myRes = await fetch(`${baseUrl}/api/appointments/my`, {
+      headers: { Authorization: `Bearer ${patTok}` }
+    });
+    assert.equal(myRes.status, 200);
+    const myList = (await myRes.json()).data;
+    assert.equal(myList.some(a => a.id === booked.id), true);
+  } finally {
+    await prisma.appointmentRequest.deleteMany({ where: { id: booked.id } });
+  }
+
+  // Exact blood inventory ID update + PATIENT forbidden + upper bound cap
+  const bloodRows = (await (await fetch(`${baseUrl}/api/blood-inventory?city=bengaluru`)).json()).data;
+  assert.ok(bloodRows.length > 0);
+  const sampleBlood = bloodRows[0];
+  const originalUnits = sampleBlood.units;
+
+  assert.equal((await fetch(`${baseUrl}/api/blood-inventory/update`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patTok}` },
+    body: JSON.stringify({ id: sampleBlood.id, units: originalUnits + 1 })
+  })).status, 403);
+
+  assert.equal((await fetch(`${baseUrl}/api/blood-inventory/update`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${stfTok}` },
+    body: JSON.stringify({ id: sampleBlood.id, units: 999 })
+  })).status, 400);
+
+  const upBlood = await fetch(`${baseUrl}/api/blood-inventory/update`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${stfTok}` },
+    body: JSON.stringify({ id: sampleBlood.id, units: originalUnits + 2 })
+  });
+  assert.equal(upBlood.status, 200);
+  assert.equal((await upBlood.json()).data.id, sampleBlood.id);
+
+  // Restore original units
+  await fetch(`${baseUrl}/api/blood-inventory/update`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${stfTok}` },
+    body: JSON.stringify({ id: sampleBlood.id, units: originalUnits })
+  });
+});

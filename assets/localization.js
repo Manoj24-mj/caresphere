@@ -13,6 +13,9 @@
     "Replay intro": ["ಅನಿಮೇಶನ್ ಮರುಪ್ಲೇ", "एनिमेशन दोबारा"],
     "User Guide": ["ಬಳಕೆದಾರರ ಮಾರ್ಗದರ್ಶಿ", "उपयोगकर्ता गाइड"],
     "CareGuide": ["ಕೇರ್‌ಗೈಡ್", "केयरगाइड"],
+    "Ask CareSphere": ["CareSphere ಕೇಳಿ", "CareSphere से पूछें"],
+    "CareSphere AI Assistant": ["CareSphere AI ಸಹಾಯಕ", "CareSphere AI सहायक"],
+    "Chat with CareSphere AI": ["CareSphere AI ಜೊತೆ ಚಾಟ್ ಮಾಡಿ", "CareSphere AI से चैट करें"],
     "Start Interactive Walkthrough": ["ಇಂಟರ್ಯಾಕ್ಟಿವ್ ಟೂರ್ ಪ್ರಾರಂಭಿಸಿ", "इंटरेक्टिव टूर शुरू करें"],
     "Let's make healthcare easier.": ["ಆರೋಗ್ಯ ಸೇವೆಯನ್ನು ಸುಲಭಗೊಳಿಸೋಣ.", "स्वास्थ्य सेवा को आसान बनाएं।"],
     "Enter CareSphere Dashboard": ["ಕೇರ್‌ಸ್ಪಿಯರ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಪ್ರವೇಶಿಸಿ", "केयरस्फीयर डैशबोर्ड में प्रवेश करें"],
@@ -107,6 +110,15 @@
     "Email address": ["ಇಮೇಲ್ ವಿಳಾಸ", "ईमेल पता"],
     "Preferred language": ["ಆದ್ಯತೆಯ ಭಾಷೆ", "पसंदीदा भाषा"],
     "Profile & Settings": ["ಪ್ರೊಫೈಲ್ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "प्रोफ़ाइल और सेटिंग्स"],
+    "Settings": ["ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "सेटिंग्स"],
+    "Preview": ["ಪೂರ್ವವೀಕ್ಷಣೆ", "पूर्वावलोकन"],
+    "Update time unavailable": ["ನವೀಕರಣ ಸಮಯ ಲಭ್ಯವಿಲ್ಲ", "अपडेट समय उपलब्ध नहीं"],
+    "About this data:": ["ಈ ಡೇಟಾ ಕುರಿತು:", "इस डेटा के बारे में:"],
+    "My Booked Appointments": ["ನನ್ನ ಬುಕ್ ಮಾಡಿದ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳು", "मेरे बुक किए गए अपॉइंटमेंट"],
+    "No active appointments booked yet.": ["ಇನ್ನೂ ಯಾವುದೇ ಸಕ್ರಿಯ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್‌ಗಳನ್ನು ಬುಕ್ ಮಾಡಲಾಗಿಲ್ಲ.", "अभी तक कोई सक्रिय अपॉइंटमेंट बुक नहीं किया गया है।"],
+    "Appointment consultation request confirmed.": ["ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಸಮಾಲೋಚನೆ ವಿನಂತಿಯನ್ನು ದೃಢೀಕರಿಸಲಾಗಿದೆ.", "अपॉइंटमेंट परामर्श अनुरोध की पुष्टि हो गई है।"],
+    "Please sign in as a patient to request an appointment.": ["ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ವಿನಂತಿಸಲು ದಯವಿಟ್ಟು ರೋಗಿಯಾಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿ.", "अपॉइंटमेंट अनुरोध करने के लिए कृपया मरीज़ के रूप में साइन इन करें।"],
+    "Emergency readiness preview logged locally. No live 108/112 dispatch was triggered — dial 108 or 112 immediately for real emergencies.": ["ತುರ್ತು ಸಿದ್ಧತೆ ಪೂರ್ವವೀಕ್ಷಣೆಯನ್ನು ಸ್ಥಳೀಯವಾಗಿ ದಾಖಲಿಸಲಾಗಿದೆ. ಯಾವುದೇ ನೇರ 108/112 ರವಾನೆ ಪ್ರಾರಂಭವಾಗಿಲ್ಲ — ನಿಜವಾದ ತುರ್ತು ಪರಿಸ್ಥಿತಿಗಾಗಿ ತಕ್ಷಣ 108 ಅಥವಾ 112 ಕ್ಕೆ ಕರೆ ಮಾಡಿ.", "आपातकालीन तैयारी पूर्वावलोकन स्थानीय रूप से दर्ज किया गया। कोई लाइव 108/112 डिस्पैच शुरू नहीं हुआ है — वास्तविक आपात स्थिति में तुरंत 108 या 112 पर कॉल करें।"],
     "Patient Profile & Account Settings": ["ರೋಗಿಯ ಪ್ರೊಫೈಲ್ ಮತ್ತು ಖಾತೆ ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "मरीज़ प्रोफ़ाइल और खाता सेटिंग्स"],
     "Personal Information": ["ವೈಯಕ್ತಿಕ ಮಾಹಿತಿ", "व्यक्तिगत जानकारी"],
     "Account Preferences": ["ಖಾತೆ ಆದ್ಯತೆಗಳು", "खाता प्राथमिकताएँ"],
@@ -1146,18 +1158,7 @@
   window.CareSphereLocalization = { setLanguage };
 
   function addLanguageControl() {
-    let selectors = document.querySelectorAll("[data-language]");
-    if (!selectors.length) {
-      const header = document.querySelector(".site-header, .header, .onboarding-header");
-      if (!header) return;
-      const selector = document.createElement("select");
-      selector.dataset.language = "";
-      selector.className = "caresphere-language";
-      selector.setAttribute("aria-label", "Choose your language");
-      selector.innerHTML = '<option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option>';
-      header.append(selector);
-      selectors = document.querySelectorAll("[data-language]");
-    }
+    const selectors = document.querySelectorAll("[data-language]");
     for (const selector of selectors) {
       selector.value = language;
       selector.addEventListener("change", () => setLanguage(selector.value));

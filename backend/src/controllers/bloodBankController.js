@@ -22,7 +22,7 @@ async function getBloodInventory(req, res, next) {
  */
 async function updateBloodInventory(req, res, next) {
   try {
-    const { id, units, status } = req.body || {};
+    const { id, bloodBankId, units, status } = req.body || {};
 
     if (!id || units === undefined) {
       return error(res, "id and units are required.", 400);
@@ -30,6 +30,7 @@ async function updateBloodInventory(req, res, next) {
 
     const updated = await bloodBankRepository.updateBloodInventory({
       id,
+      bloodBankId,
       units,
       status,
       changedByUserId: req.user?.id || null

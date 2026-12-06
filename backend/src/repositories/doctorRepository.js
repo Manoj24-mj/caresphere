@@ -88,9 +88,14 @@ async function createAppointment({ patientId, doctorId, hospitalId, appointmentD
       throw new AppError("Authentication required to submit an appointment request.", 401);
     }
 
+    const cleanSlot = String(timeSlot || "").trim();
+    if (!cleanSlot) {
+      throw new AppError("A non-empty timeSlot is required.", 400);
+    }
+
     const doctor = await prisma.doctor.findFirst({
       where: { id: { equals: String(doctorId), mode: "insensitive" } },
-      include: { specialization: true }
+      include: { specialization: true, hospital: true }
     });
 
     if (!doctor) {
@@ -102,14 +107,45 @@ async function createAppointment({ patientId, doctorId, hospitalId, appointmentD
       throw new AppError("Valid appointmentDate is required.", 400);
     }
 
+    const todayUtc = new Date();
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const requestedDayUtc = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()));
+    if (requestedDayUtc < todayUtc) {
+      throw new AppError("appointmentDate cannot be in the past.", 400);
+    }
+
+    const resolvedHospitalId = hospitalId ? String(hospitalId).trim() : doctor.hospitalId;
+    let resolvedHospitalName = doctor.hospital?.name || null;
+    if (resolvedHospitalId && resolvedHospitalId !== doctor.hospitalId) {
+      const hospital = await prisma.hospital.findUnique({ where: { id: resolvedHospitalId } });
+      if (!hospital) {
+        throw new AppError(`Hospital '${resolvedHospitalId}' not found.`, 404);
+      }
+      resolvedHospitalName = hospital.name;
+    }
+
+    const dayEndUtc = new Date(requestedDayUtc.getTime() + 24 * 60 * 60 * 1000);
+    const duplicate = await prisma.appointmentRequest.findFirst({
+      where: {
+        patientId,
+        doctorId: doctor.id,
+        timeSlot: { equals: cleanSlot, mode: "insensitive" },
+        appointmentDate: { gte: requestedDayUtc, lt: dayEndUtc },
+        status: { in: ["PENDING", "CONFIRMED"] }
+      }
+    });
+    if (duplicate) {
+      throw new AppError("You already have an active appointment request for this doctor and time slot.", 409);
+    }
+
     const created = await prisma.appointmentRequest.create({
       data: {
         patientId,
         doctorId: doctor.id,
-        hospitalId: hospitalId || doctor.hospitalId,
-        appointmentDate: parsedDate,
-        timeSlot: String(timeSlot),
-        reason: reason || "General Consultation",
+        hospitalId: resolvedHospitalId,
+        appointmentDate: requestedDayUtc,
+        timeSlot: cleanSlot,
+        reason: String(reason || "General Consultation").trim() || "General Consultation",
         status: "CONFIRMED"
       }
     });
@@ -121,6 +157,7 @@ async function createAppointment({ patientId, doctorId, hospitalId, appointmentD
       doctorName: doctor.name,
       specialty: doctor.specialization?.name || "General Medicine",
       hospitalId: created.hospitalId,
+      hospitalName: resolvedHospitalName,
       appointmentDate: created.appointmentDate.toISOString(),
       timeSlot: created.timeSlot,
       reason: created.reason,

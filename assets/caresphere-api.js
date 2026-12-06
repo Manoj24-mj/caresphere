@@ -209,11 +209,22 @@
     }
 
     /* =================================================================
-     * 3. DOCTOR AVAILABILITY
+     * 3. DOCTOR AVAILABILITY & APPOINTMENTS
      * ================================================================= */
     async getDoctors(city = "bengaluru", params = {}) {
       const q = new URLSearchParams({ city, ...params }).toString();
       return this.request(`/doctors?${q}`);
+    }
+
+    async bookAppointment(payload = {}) {
+      return this.request("/appointments", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    }
+
+    async getMyAppointments() {
+      return this.request("/appointments/my");
     }
 
     /* =================================================================
@@ -473,6 +484,13 @@
 
     async getCities() {
       return this.request("/cities");
+    }
+
+    async sendChatQuery(payload) {
+      return this.request("/chat", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
     }
   }
 

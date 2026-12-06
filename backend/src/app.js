@@ -12,12 +12,28 @@ validateJwtConfig();
 validateEncryptionConfig();
 
 const app = express();
+app.disable("x-powered-by");
 
 if (process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production") {
   app.set("trust proxy", 1);
 }
 
 const isProduction = String(process.env.NODE_ENV || "").toLowerCase() === "production";
+
+if (isProduction && String(process.env.ENFORCE_HTTPS || "").toLowerCase() === "true") {
+  app.use((req, res, next) => {
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      return next();
+    }
+    if (req.path.startsWith("/api")) {
+      return res.status(403).json({
+        success: false,
+        message: "HTTPS is required in production."
+      });
+    }
+    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+  });
+}
 
 // Build strict CORS allowlist from CLIENT_URL plus local dev origins only in non-production
 const configuredOrigins = String(process.env.CLIENT_URL || "")
@@ -55,6 +71,7 @@ app.use(helmet({
     }
   },
   frameguard: { action: "deny" },
+  hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
   referrerPolicy: { policy: "strict-origin-when-cross-origin" }
 }));
 
@@ -85,9 +102,10 @@ app.use(cors({
   credentials: true
 }));
 
-// Request Logging
+// Request Logging (redacts query strings to avoid leaking search/tracking tokens in server logs)
 if (process.env.NODE_ENV !== "test") {
-  app.use(morgan("dev"));
+  morgan.token("safe-url", req => String(req.originalUrl || req.url || "").split("?")[0]);
+  app.use(morgan(":method :safe-url :status :res[content-length] - :response-time ms"));
 }
 
 // Body Parsing

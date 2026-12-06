@@ -11,9 +11,11 @@
   <link rel="stylesheet" href="assets/caresphere-theme.css">
   <link rel="stylesheet" href="assets/predictai.css">
   <link rel="stylesheet" href="assets/caresphere-guide.css">
+  <link rel="stylesheet" href="assets/caresphere-chatbot.css">
   <script src="assets/caresphere-preferences.js"></script>
   <script src="assets/caresphere-3d.js"></script>
   <script src="assets/caresphere-guide.js"></script>
+  <script src="assets/caresphere-chatbot.js"></script>
   <script src="assets/caresphere-api.js"></script>
   <script src="assets/predictai-core.js"></script>
   <script src="assets/predictai.js"></script>
@@ -814,11 +816,12 @@
       .welcome-hero-art { display: none; }
       .mobile-nav {
         position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center;
-        justify-content: space-around; height: 64px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(16px);
+        justify-content: flex-start; gap: 4px; overflow-x: auto; scrollbar-width: none; height: 64px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(16px);
         border-top: 1px solid var(--line); padding: 0 8px max(4px, env(safe-area-inset-bottom));
       }
+      .mobile-nav::-webkit-scrollbar { display: none; }
       .mobile-nav .nav-item {
-        flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 6px;
+        flex: 0 0 auto; min-width: 66px; flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 8px;
         font-size: 10.5px; font-weight: 650; color: #64748B; border-radius: 8px; text-align: center;
       }
       .mobile-nav .nav-item.active { background: #EFF6FF; color: var(--blue); box-shadow: none; }
@@ -835,7 +838,7 @@
       .top-spacer { display: none; }
       .role-switch { grid-column: 2; grid-row: 1; }
       .role-switch select, .role-badge { max-width: 115px; overflow: hidden; text-overflow: ellipsis; }
-      .topbar .language { grid-column: 3; grid-row: 1; max-width: 76px; }
+      .topbar #authActionBtn { grid-column: 3; grid-row: 1; justify-self: end; }
       .search { grid-column: 1 / -1; grid-row: 2; width: 100%; }
       .icon-button { display: none; }
       .topbar-emergency-btn { display: none; }
@@ -846,6 +849,7 @@
       .role-grid { grid-template-columns: 1fr; }
       .wizard-layout { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
+      .med-docs-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     }
 
     /* City Selector Badge & Modal */
@@ -1221,13 +1225,8 @@
           <span id="currentCityLabel">Bengaluru, KA</span>
           <span class="city-chevron" aria-hidden="true">▾</span>
         </div>
-        <div id="apiStatusBadge" class="api-status-badge" role="button" tabindex="0" title="CareSphere REST API status (Click to refresh)" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;padding:5px 10px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;color:#64748B;cursor:pointer;transition:all 0.15s ease;">
-          <span id="apiStatusDot" style="width:7px;height:7px;border-radius:50%;background:#94A3B8;display:inline-block;"></span>
-          <span id="apiStatusText">Checking API...</span>
-        </div>
         <div class="top-spacer"></div>
         <div class="role-switch" aria-label="Active role view"><span>Viewing as</span><span class="role-badge" id="roleDisplay">Patient / Citizen</span></div>
-        <select class="language" data-language aria-label="Language"><option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option></select>
         <button class="icon-button" type="button" aria-label="Notifications" data-action="notifications" title="System Notifications">🔔<span class="notification-dot"></span></button>
         <button class="button small secondary" type="button" id="authActionBtn" data-action="open-login" style="min-height:36px;padding:0 12px;white-space:nowrap;">Sign In</button>
         <button class="topbar-emergency-btn" type="button" aria-label="Emergency SOS" data-action="sos">🚨&nbsp; <span>Emergency SOS</span></button>
@@ -1612,6 +1611,12 @@
         lastFetchedCity: null,
         lastFetchTime: null
       },
+      appointments: {
+        loading: false,
+        items: [],
+        error: null,
+        loadedForUserId: null
+      },
       blood: {
         loading: false,
         error: null,
@@ -1672,6 +1677,17 @@
       }
     };
 
+    function formatUpdatedLabel(rawUpdated) {
+      if (!rawUpdated) return "Update time unavailable";
+      const text = String(rawUpdated).trim();
+      if (!text) return "Update time unavailable";
+      const parsed = Date.parse(text);
+      if (!Number.isNaN(parsed) && /^\d{4}-\d{2}-\d{2}T/.test(text)) {
+        return new Date(parsed).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      }
+      return text;
+    }
+
     function normalizeHospitalFromApi(item) {
       return {
         id: item.id,
@@ -1681,7 +1697,7 @@
         location: item.locationArea || item.location || "Central District, Bengaluru",
         address: item.address || "Bengaluru",
         distance: typeof item.distanceKm === "number" ? item.distanceKm : (item.distance || 0),
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         status: item.status || "Available",
         phone: item.phone || "+91 80 2200 0000",
         facilities: Array.isArray(item.facilities) ? item.facilities : ["24x7 Emergency", "Diagnostics"],
@@ -1823,6 +1839,43 @@
       }
 
       render();
+
+      if (window.CareSphereAPI?.getToken() && window.CareSphereAPI?.getUser()?.role === "PATIENT") {
+        fetchMyAppointmentsFromAPI(force);
+      }
+    }
+
+    async function fetchMyAppointmentsFromAPI(force = false) {
+      if (!window.CareSphereAPI) return;
+      const token = window.CareSphereAPI.getToken();
+      const user = window.CareSphereAPI.getUser();
+      if (!token || !user || user.role !== "PATIENT") {
+        apiResourceState.appointments = { loading: false, items: [], error: null, loadedForUserId: null };
+        return;
+      }
+      if (!force && apiResourceState.appointments.loadedForUserId === user.id && !apiResourceState.appointments.error) {
+        return;
+      }
+      apiResourceState.appointments.loading = true;
+      apiResourceState.appointments.error = null;
+      render();
+      try {
+        const res = await window.CareSphereAPI.getMyAppointments();
+        apiResourceState.appointments.loading = false;
+        if (res.success && Array.isArray(res.data)) {
+          apiResourceState.appointments.items = res.data;
+          apiResourceState.appointments.loadedForUserId = user.id;
+          apiResourceState.appointments.error = null;
+        } else if (res.status === 401) {
+          clearAuthenticatedUiState();
+        } else if (!res.offline) {
+          apiResourceState.appointments.error = res.error || "Unable to load booked appointments.";
+        }
+      } catch (err) {
+        apiResourceState.appointments.loading = false;
+        apiResourceState.appointments.error = err.message || "Unable to load booked appointments.";
+      }
+      render();
     }
 
     function normalizeBloodFromApi(item) {
@@ -1844,7 +1897,7 @@
         distance: dist,
         status: item.status || (item.units > 3 ? "Available" : item.units > 0 ? "Limited" : "Unavailable"),
         units: typeof item.units === "number" ? item.units : 0,
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         compatible: Array.isArray(item.compatible) ? item.compatible : [item.group],
         _source: "api"
       };
@@ -1905,6 +1958,7 @@
     function normalizeMedicineFromApi(item) {
       return {
         id: item.id || `med-${item.name.toLowerCase().replace(/\s+/g, "-")}`,
+        inventoryId: item.inventoryId || item.id,
         city: item.cityId || item.city || "bengaluru",
         name: item.name,
         strength: item.strength || "",
@@ -1915,7 +1969,7 @@
         providerType: item.providerType || "Government pharmacy",
         location: item.location || "Central District, Bengaluru",
         distance: typeof item.distanceKm === "number" ? item.distanceKm : (typeof item.distance === "number" ? item.distance : 2.5),
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         _source: "api"
       };
     }
@@ -2119,22 +2173,18 @@
       doctorAccess: { code: null, expiresAt: null, active: false }
     };
 
+    let memoryMedicalRecordsCache = null;
+
     function getMedicalRecords() {
-      try {
-        const stored = sessionStorage.getItem("caresphere-medical-records");
-        if (stored) return JSON.parse(stored);
-      } catch (e) {
-        console.error("Error reading medical records:", e);
-      }
-      return defaultMedicalRecords;
+      return memoryMedicalRecordsCache || defaultMedicalRecords;
     }
 
     function saveMedicalRecords(data) {
+      memoryMedicalRecordsCache = data || null;
       try {
-        sessionStorage.setItem("caresphere-medical-records", JSON.stringify(data));
-      } catch (e) {
-        console.error("Error saving medical records:", e);
-      }
+        sessionStorage.removeItem("caresphere-medical-records");
+        localStorage.removeItem("caresphere-medical-records");
+      } catch (e) {}
     }
 
     function normalizeMedicalRecordsFromApi(data) {
@@ -2274,9 +2324,17 @@
       if (window.CareSphereAPI) {
         window.CareSphereAPI.clearSession();
       }
+      memoryMedicalRecordsCache = null;
+      apiResourceState.appointments = {
+        loading: false,
+        items: [],
+        error: null,
+        loadedForUserId: null
+      };
       try {
         sessionStorage.removeItem("caresphere-medical-records");
         sessionStorage.removeItem("caresphere-profile");
+        localStorage.removeItem("caresphere-medical-records");
       } catch (e) {}
       currentRole = "patient";
       activeNav = roleInfo.patient.nav[0][0];
@@ -2555,6 +2613,8 @@
           experience.hidden = true;
           experience.setAttribute("aria-hidden", "true");
           document.body.classList.remove("has-intro");
+          window.CareSphereGuide?.updateVisibility?.();
+          window.CareSphereChatbot?.updateVisibility?.();
         }, 500);
       }
       document.getElementById("onboarding").setAttribute("aria-hidden", "true");
@@ -2564,6 +2624,7 @@
       document.body.classList.remove("has-intro");
       updateRoleDisplay(currentRole);
       window.CareSphereGuide?.updateVisibility?.();
+      window.CareSphereChatbot?.updateVisibility?.();
     }
 
     function replayIntroAnimation() {
@@ -3185,10 +3246,11 @@
     function navMarkup(mobile = false) {
       let items = roleInfo[currentRole].nav;
       if (mobile && currentRole === "patient") {
-        items = items.filter(([name, , label]) => ["Home", "Hospitals", "Beds", "Doctors", "Blood Bank", "Medicines", "Ambulance", "Medical Records"].includes(label || name));
+        items = items.filter(([name, , label]) => ["Home", "Hospitals", "Beds", "Doctors", "Blood Bank", "Medicines", "Ambulance", "Medical Records", "Profile & Settings"].includes(label || name));
       }
       const markup = items.map(([name, icon, label = name, route, href, action]) => {
         const active = route ? serviceState.page === route : !href && !action && activeNav === name;
+        const displayLabel = mobile && label === "Profile & Settings" ? "Settings" : label;
         const attributes = [
           `class="nav-item${active ? " active" : ""}"`,
           href ? `href="${href}"` : 'type="button"',
@@ -3198,7 +3260,7 @@
           active ? 'aria-current="page"' : ""
         ].filter(Boolean).join(" ");
         const element = href ? "a" : "button";
-        return `<${element} ${attributes}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></${element}>`;
+        return `<${element} ${attributes}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${displayLabel}</span></${element}>`;
       }).join("");
       if (mobile && currentRole === "patient") {
         return `${markup}<button class="nav-item" type="button" data-action="sos" aria-label="Emergency SOS"><span class="nav-icon" aria-hidden="true">✚</span><span>Emergency SOS</span></button>`;
@@ -3219,7 +3281,7 @@
     }
     function statCards(stats) {
       const colors = ["", "teal", "purple", "orange"];
-      return stats.map(([value, label, icon], index) => `<article class="stat-card"><div class="stat-top"><span class="stat-icon ${colors[index]}">${icon}</span><span class="stat-trend">Live</span></div><div class="stat-value">${value}</div><div class="stat-label">${label}</div></article>`).join("");
+      return stats.map(([value, label, icon], index) => `<article class="stat-card"><div class="stat-top"><span class="stat-icon ${colors[index]}">${icon}</span><span class="stat-trend">Preview</span></div><div class="stat-value">${value}</div><div class="stat-label">${label}</div></article>`).join("");
     }
 
     function renderPatientHome() {
@@ -3271,7 +3333,7 @@
         <article class="patient-data-card">
           <div class="patient-data-top">
             <span class="patient-data-icon">${iconSvg}</span>
-            <span class="stat-live-dot" title="Live regional sync active"></span>
+            <span class="stat-live-dot" title="${apiResourceState.hospitals.source === "api" ? "PostgreSQL registry synced" : "Sample offline baseline (not live verified)"}"></span>
           </div>
           <strong>${value}</strong>
           <span>${label}</span>
@@ -3439,22 +3501,28 @@
 
       if (state.source === "api") {
         return `
-          <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
-            <div style="display:flex;align-items:center;gap:7px;">
-              <span style="width:8px;height:8px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;"></span>
-              <span><strong>Live CareSphere ${entityLabel}:</strong> Synchronized with Municipal PostgreSQL Node (${state.lastFetchTime || "Just now"}).</span>
+          <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
+            <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
+              <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;flex-shrink:0;"></span>
+              <div>
+                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")}).</div>
+                <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Local PostgreSQL registry only — external live hospital HMS telemetry, e-RaktKosh, ABDM/Aadhaar, and live 108/112 CAD dispatch remain inactive.</div>
+              </div>
             </div>
-            <button class="button ghost small" type="button" data-action="${refreshAction}" title="Re-fetch live registry data" style="padding:2px 8px;font-size:11px;min-height:24px;border:1px solid #6EE7B7;background:#fff;">↻ Refresh</button>
+            <button class="button ghost small" type="button" data-action="${refreshAction}" title="Re-fetch registry data" style="padding:4px 10px;font-size:11.5px;min-height:30px;border:1px solid #6EE7B7;background:#fff;">↻ Refresh</button>
           </div>`;
       }
 
       return `
-        <div class="service-freshness fallback-freshness" style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;margin:10px 0 16px;">
-          <div style="display:flex;align-items:center;gap:7px;">
-            <span style="width:8px;height:8px;border-radius:50%;background:#F59E0B;display:inline-block;"></span>
-            <span><strong>Local Demonstration Baseline:</strong> Backend API offline. Demonstrating sample baseline figures (Not live verified).</span>
+        <div class="service-freshness fallback-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;margin:10px 0 16px;">
+          <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
+            <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#F59E0B;display:inline-block;flex-shrink:0;"></span>
+            <div>
+              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — demonstrating offline sample figures (Update time unavailable).</div>
+              <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Illustrative offline data only. Start or reconnect the CareSphere backend for PostgreSQL records.</div>
+            </div>
           </div>
-          <button class="button secondary small" type="button" data-action="${retryAction}" style="padding:2px 8px;font-size:11px;min-height:24px;">Connect API</button>
+          <button class="button secondary small" type="button" data-action="${retryAction}" style="padding:4px 10px;font-size:11.5px;min-height:30px;">Retry API</button>
         </div>`;
     }
 
@@ -3475,7 +3543,7 @@
       const city = getActiveCity();
       const services = [
         ["hospitals", "✚", "Hospital Availability", `Search verified hospitals, facilities, addresses and contact numbers in ${city.name}.`],
-        ["beds", "▦", "Bed Availability", "Compare real-time General, ICU and Emergency bed counts with capacity bars."],
+        ["beds", "▦", "Bed Availability", "Compare General, ICU and Emergency bed counts reported in the city registry."],
         ["doctors", "♧", "Doctor Availability", "Specialist and physician directory, OPD working hours, hospital attachments and booking."],
         ["blood", "♡", "Blood Availability", "Live blood bank stock by blood group, compatibility guide and donor units."],
         ["medicines", "＋", "Medicine Availability", "Search medicine inventory across hospital pharmacies, suppliers and Jan Aushadhi Kendras."],
@@ -3823,7 +3891,7 @@
             <span><strong>Data Source:</strong> ${d._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="service-actions">
-            <button class="button small" type="button" data-action="book-doctor" data-doctor-name="${escapeHtml(d.name)}" data-doctor-specialty="${escapeHtml(d.specialty)}" data-doctor-facility="${escapeHtml(d.facility)}">Request Appointment</button>
+            <button class="button small" type="button" data-action="book-doctor" data-doctor-id="${escapeHtml(d.id)}" data-hospital-id="${escapeHtml(d.hospitalId || "")}" data-doctor-name="${escapeHtml(d.name)}" data-doctor-specialty="${escapeHtml(d.specialty)}" data-doctor-facility="${escapeHtml(d.facility)}">Request Appointment</button>
             <button class="button secondary small" type="button" data-service-route="hospital" data-hospital="${d.hospitalId || (d.facility === "District General Hospital" ? "district-general" : d.facility === "City Medical Centre" ? "city-medical" : "community-care")}">Hospital Profile</button>
           </div>
         </article>`;
@@ -3835,7 +3903,31 @@
           <button class="button small secondary" type="button" data-action="clear-doctor-filters">Clear Filters</button>
         </div>`;
 
-      return `${sectionHeading("Doctor Availability", `Specialists and physicians practicing in ${city.name}, ${city.state}`)}${serviceBackLink()}${serviceFreshness("doctors")}${errorNotice}
+      const isSignedInPatient = Boolean(window.CareSphereAPI?.getToken() && window.CareSphereAPI?.getUser()?.role === "PATIENT");
+      const appointmentsMarkup = isSignedInPatient ? `
+        <section class="detail-panel" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:15.5px;">My Booked Appointments</h2>
+            <span class="badge">${apiResourceState.appointments.items.length}</span>
+          </div>
+          ${apiResourceState.appointments.loading
+            ? `<p style="margin:0;font-size:12.5px;color:#64748B;">Loading your appointments...</p>`
+            : apiResourceState.appointments.items.length > 0
+              ? `<div style="display:grid;gap:8px;">
+                  ${apiResourceState.appointments.items.slice(0, 5).map(appt => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;">
+                      <div>
+                        <strong>${escapeHtml(appt.doctorName || "Clinician")}</strong>
+                        <div style="font-size:12px;color:#64748B;">${escapeHtml(appt.hospitalName || appt.specialty || "")} · ${escapeHtml(String(appt.appointmentDate || "").split("T")[0])} · ${escapeHtml(appt.timeSlot || "")}</div>
+                      </div>
+                      <span class="status-pill">${escapeHtml(appt.status || "CONFIRMED")}</span>
+                    </div>
+                  `).join("")}
+                </div>`
+              : `<p style="margin:0;font-size:12.5px;color:#64748B;">No active appointments booked yet.</p>`}
+        </section>` : "";
+
+      return `${sectionHeading("Doctor Availability", `Specialists and physicians practicing in ${city.name}, ${city.state}`)}${serviceBackLink()}${serviceFreshness("doctors")}${errorNotice}${appointmentsMarkup}
         <div class="service-tools">
           <input type="search" value="${escapeHtml(serviceState.doctorQuery || "")}" placeholder="Search doctor by name, specialty, or hospital..." aria-label="Search doctors" data-service-filter="doctorQuery">
           <select aria-label="Specialty filter" data-service-filter="doctorSpecialty">
@@ -3917,7 +4009,7 @@
           </div>
           <div class="service-actions" style="margin-top:12px;">
             <a class="button small" href="tel:${b.phone.replace(/\s+/g,'')}">Call Blood Bank</a>
-            <button class="staff-sim-badge" type="button" data-action="sim-blood" data-facility="${escapeHtml(b.facility)}" data-group="${b.group}">Staff: Update Units</button>
+            <button class="staff-sim-badge" type="button" data-action="sim-blood" data-blood-id="${escapeHtml(b.id)}" data-facility="${escapeHtml(b.facility)}" data-group="${b.group}">Staff: Update Units</button>
           </div>
         </article>`;
       }).join("");
@@ -4009,7 +4101,7 @@
           <div class="service-actions" style="margin-top:12px;">
             <button class="button small" type="button" data-service-route="pharmacy" data-medicine="${m.id}">View Pharmacy Details</button>
             <a class="button secondary small" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.provider}, ${m.location}`)}" target="_blank" rel="noopener noreferrer">Get Directions</a>
-            <button class="staff-sim-badge" type="button" data-action="sim-meds" data-medicine="${m.id}">Staff: Update Stock</button>
+            <button class="staff-sim-badge" type="button" data-action="sim-meds" data-medicine="${m.id}" data-inventory-id="${escapeHtml(m.inventoryId || m.id)}">Staff: Update Stock</button>
           </div>
         </article>`;
       }).join("");
@@ -4198,11 +4290,12 @@
       return `${sectionHeading("Emergency Dispatch Status", `Unit: Ambulance ${escapeHtml(unitDisplay)}`)}${serviceBackLink("Back to ambulances")}
         <section class="detail-panel">
           ${verifiedBadge}
+          <p class="service-notice warning" style="margin:0 0 14px;"><strong>Dispatch Scope Notice:</strong> Request recorded in CareSphere local database. Live 108/112 CAD dispatch &amp; real-time vehicle GPS telemetry are not connected — dial <strong>108</strong> or <strong>112</strong> directly for active emergencies.</p>
           <div class="tracking-status">
             <span class="service-hub-icon">↗</span>
             <div>
-              <strong style="font-size:16px;">Dispatch Request Active</strong>
-              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} assigned · Estimated arrival ${etaDisplay}${lastDispatch?.trackingToken ? " · Scoped dispatch token active" : ""}</p>
+              <strong style="font-size:16px;">Dispatch Request Recorded</strong>
+              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} selected · Estimated baseline travel ${etaDisplay}${lastDispatch?.trackingToken ? " · Scoped dispatch token active" : ""}</p>
             </div>
           </div>
           <div class="detail-facts" style="margin-top:16px;">
@@ -4214,13 +4307,13 @@
             <div class="detail-fact"><span>Emergency Type</span><strong>${escapeHtml(emergencyTypeDisplay)}</strong></div>
           </div>
           <div class="status-timeline" style="margin-top:20px;">
-            <div class="is-done">✓ Incident triage details recorded</div>
-            <div class="is-active">● Response vehicle dispatched (ETA ${etaDisplay})</div>
-            <div>○ Emergency department bed readiness notification sent</div>
+            <div class="is-done">✓ Dispatch request saved to CareSphere database</div>
+            <div class="is-active">● Contact assigned unit or dial 108/112 directly for active dispatch</div>
+            <div>○ Live 108 CAD &amp; vehicle GPS telemetry unavailable in this version</div>
           </div>
-          <div class="service-actions" style="margin-top:20px;display:flex;gap:10px;">
-            <a class="button emergency small" href="tel:${String(lastDispatch?.ambulance?.phone || a.phone).replace(/\s+/g,'')}">📞 Call Assigned Driver</a>
-            <button class="button secondary small" type="button" data-action="refresh-tracking" ${!lastDispatch ? "disabled" : ""}>↻ Refresh Live Status</button>
+          <div class="service-actions" style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="button emergency small" href="tel:${String(lastDispatch?.ambulance?.phone || a.phone).replace(/\s+/g,'')}">📞 Call Assigned Responder</a>
+            <button class="button secondary small" type="button" data-action="refresh-tracking" ${!lastDispatch ? "disabled" : ""}>↻ Refresh Request Status</button>
           </div>
         </section>`;
     }
@@ -4253,12 +4346,18 @@
 
       const isLiveVault = apiResourceState.records.source === "api";
       const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
+      const currentUserRole = window.CareSphereAPI?.getUser()?.role || null;
+      const isRestrictedNonPatient = isSignedIn && !isLiveVault && currentUserRole && currentUserRole !== "PATIENT";
       const vaultTitle = isLiveVault
-        ? `🔒 Authenticated Citizen Health Vault · Live Node Synchronized`
-        : `🔒 Citizen Health Vault · Sign In Required for Personal Records`;
+        ? `🔒 Private Citizen Health Vault · Encrypted & Node Synchronized`
+        : isRestrictedNonPatient
+          ? `🔒 Health Vault Restricted · Patient Ownership Enforced`
+          : `🔒 Private Citizen Health Vault · Sign In Required`;
       const vaultDescription = isLiveVault
-        ? `Only you own your Health Vault. Doctors can view records only when you generate a temporary 6-digit pass, or in a logged emergency break-glass event.`
-        : `Sign in or create a Patient account to access, upload, and manage your personal health records. Showing sample demonstration baseline data below until signed in.`;
+        ? `Your medical records are strictly private, encrypted at rest, and never stored in browser localStorage or sessionStorage. Doctors can view records only when you generate a temporary 6-digit pass, or in a logged emergency break-glass event.`
+        : isRestrictedNonPatient
+          ? `Signed in as ${escapeHtml(currentUserRole)}. For patient privacy, only the owning registered PATIENT can open the personal Health Vault or browse patient records.`
+          : `Medical records are strictly private and never stored in localStorage or sessionStorage. Sign in or create a Patient account to access, upload, and manage your encrypted personal health records. Showing sample demonstration baseline below until signed in.`;
       const vaultAuthBar = !isSignedIn ? `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:13px;">
           <span><strong>Patient Authentication Required:</strong> Sign in to unlock your persistent Health Vault, real file uploads, and clinician access passes.</span>
@@ -5059,7 +5158,7 @@
       else if (serviceState.page === "profile" || activeNav === "Profile & Settings") {
         content.innerHTML = renderProfileAndSettings();
       }
-      else if (currentRole === "patient" && serviceState.page) content.innerHTML = renderServicePage();
+      else if (serviceState.page) content.innerHTML = renderServicePage();
       else if (currentRole === "patient" && activeNav === "Home") {
         content.innerHTML = renderPatientHome();
         if (window.CareSphere3D && window.CareSphere3D.initHeroCanvas) {
@@ -5110,26 +5209,40 @@
           </div>
         </section></div>`;
       } else if (kind === "book") {
-        const doctorName = data.doctorName || "Dr. Priya Sharma · Cardiology";
+        const activeCity = getActiveCity();
+        const cityDoctors = serviceDoctors.filter(d => d.city === activeCity.id);
+        const matchedDoc = data.doctorId
+          ? cityDoctors.find(d => d.id === data.doctorId)
+          : cityDoctors[0];
+        const resolvedDoctorId = data.doctorId || matchedDoc?.id || "";
+        const resolvedHospitalId = data.hospitalId || matchedDoc?.hospitalId || "";
+        const doctorName = data.doctorName || (matchedDoc ? `${matchedDoc.name} · ${matchedDoc.specialty}` : "Select Clinician");
+        const todayIso = new Date().toISOString().split("T")[0];
+        const clinicianField = data.doctorId
+          ? `<input type="hidden" name="doctorId" value="${escapeHtml(resolvedDoctorId)}"><input value="${escapeHtml(doctorName)}" readonly style="background:#F8FAFD;font-weight:700;">`
+          : `<select name="doctorId" required>${cityDoctors.map(d => `<option value="${escapeHtml(d.id)}" data-hospital-id="${escapeHtml(d.hospitalId || "")}" ${d.id === resolvedDoctorId ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.specialty)}</option>`).join("") || `<option value="">No clinicians loaded</option>`}</select>`;
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <div class="modal-head"><div><div class="modal-eyebrow">APPOINTMENT BOOKING</div><h2 id="modalTitle">Request an Appointment</h2><p>Select your consultation date and preferred time slot.</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <div class="req-legend"><span class="required-star">*</span> Indicates required booking fields</div>
-          <label class="form-field"><span>Selected Clinician</span>
-            <input value="${escapeHtml(doctorName)}" readonly style="background:#F8FAFD;font-weight:700;">
-          </label>
-          <label class="form-field"><span>Preferred consultation date <span class="required-star" aria-hidden="true">*</span></span>
-            <input type="date" value="2026-11-20" required>
-          </label>
-          <label class="form-field"><span>Preferred time slot <span class="required-star" aria-hidden="true">*</span></span>
-            <select required><option>10:00 AM – 10:30 AM (Morning OPD)</option><option>11:30 AM – 12:00 PM (Morning OPD)</option><option>02:00 PM – 02:30 PM (Afternoon OPD)</option><option>04:30 PM – 05:00 PM (Evening OPD)</option></select>
-          </label>
-          <label class="form-field"><span>Reason for visit (optional)</span>
-            <input placeholder="e.g. Regular health checkup or blood pressure review" aria-label="Reason for visit">
-          </label>
-          <div class="modal-actions">
-            <button class="button secondary" type="button" data-action="close">Cancel</button>
-            <button class="button" type="button" data-action="confirm-booking">Confirm Booking Request</button>
-          </div>
+          <form id="bookAppointmentForm" data-doctor-id="${escapeHtml(resolvedDoctorId)}" data-hospital-id="${escapeHtml(resolvedHospitalId)}">
+            <div class="req-legend"><span class="required-star">*</span> Indicates required booking fields</div>
+            <label class="form-field"><span>Selected Clinician <span class="required-star" aria-hidden="true">*</span></span>
+              ${clinicianField}
+            </label>
+            <label class="form-field"><span>Preferred consultation date <span class="required-star" aria-hidden="true">*</span></span>
+              <input type="date" name="appointmentDate" min="${todayIso}" value="${todayIso}" required>
+            </label>
+            <label class="form-field"><span>Preferred time slot <span class="required-star" aria-hidden="true">*</span></span>
+              <select name="timeSlot" required><option value="10:00 AM - 10:30 AM">10:00 AM – 10:30 AM (Morning OPD)</option><option value="11:30 AM - 12:00 PM">11:30 AM – 12:00 PM (Morning OPD)</option><option value="02:00 PM - 02:30 PM">02:00 PM – 02:30 PM (Afternoon OPD)</option><option value="04:30 PM - 05:00 PM">04:30 PM – 05:00 PM (Evening OPD)</option></select>
+            </label>
+            <label class="form-field"><span>Reason for visit (optional)</span>
+              <input name="reason" placeholder="e.g. Regular health checkup or blood pressure review" aria-label="Reason for visit">
+            </label>
+            <div id="bookAppointmentError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button id="bookAppointmentSubmitBtn" class="button" type="submit">Confirm Booking Request</button>
+            </div>
+          </form>
         </section></div>`;
       } else if (kind === "view-report") {
         const records = getMedicalRecords();
@@ -5267,44 +5380,49 @@
                 <input type="number" name="emgTotal" value="${hospital.beds.Emergency[1]}" readonly style="background:#F8FAFD;">
               </label>
             </div>
+            <div id="simBedsError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-top:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Publish Bed Updates</button>
+              <button id="simBedsSubmitBtn" class="button" type="submit">Publish Bed Updates</button>
             </div>
           </form>
         </section></div>`;
       } else if (kind === "sim-blood") {
+        const currentBlood = bloodAvailability.find(b => b.id === data.bloodId || (b.group === data.group && b.facility === data.facility));
+        const currentUnits = typeof currentBlood?.units === "number" ? currentBlood.units : 12;
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-          <div class="modal-head"><div><div class="modal-eyebrow">BLOOD BANK STAFF SIMULATION</div><h2 id="modalTitle">Update Blood Stock Units</h2><p>Facility: ${escapeHtml(data.facility || "Blood Bank")}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <form id="simBloodForm" data-group="${data.group}">
+          <div class="modal-head"><div><div class="modal-eyebrow">BLOOD BANK STAFF PORTAL</div><h2 id="modalTitle">Update Blood Stock Units</h2><p>Facility: ${escapeHtml(data.facility || "Blood Bank")}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
+          <form id="simBloodForm" data-blood-id="${escapeHtml(data.bloodId || currentBlood?.id || "")}" data-group="${escapeHtml(data.group || "")}">
             <div class="req-legend"><span class="required-star">*</span> Indicates required stock input</div>
             <label class="form-field"><span>Blood Group</span>
-              <input value="${data.group}" readonly style="background:#F8FAFD;font-weight:800;">
+              <input value="${escapeHtml(data.group || "")}" readonly style="background:#F8FAFD;font-weight:800;">
             </label>
             <label class="form-field"><span>Available Verified Units <span class="required-star" aria-hidden="true">*</span></span>
-              <input type="number" name="bloodUnits" value="12" min="0" max="100" required>
+              <input type="number" name="bloodUnits" value="${currentUnits}" min="0" max="500" required>
             </label>
+            <div id="simBloodError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Save Stock Update</button>
+              <button id="simBloodSubmitBtn" class="button" type="submit">Save Stock Update</button>
             </div>
           </form>
         </section></div>`;
       } else if (kind === "sim-meds") {
         const med = serviceMedicines.find(m => m.id === data.medicineId) || serviceMedicines[0];
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-          <div class="modal-head"><div><div class="modal-eyebrow">PHARMACY INVENTORY SIMULATION</div><h2 id="modalTitle">Update Medicine Stock</h2><p>Medicine: ${med.name} ${med.strength}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <form id="simMedsForm" data-medicine-id="${med.id}">
+          <div class="modal-head"><div><div class="modal-eyebrow">PHARMACY INVENTORY PORTAL</div><h2 id="modalTitle">Update Medicine Stock</h2><p>Medicine: ${escapeHtml(med.name)} ${escapeHtml(med.strength)}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
+          <form id="simMedsForm" data-medicine-id="${escapeHtml(med.id)}" data-inventory-id="${escapeHtml(data.inventoryId || med.inventoryId || med.id)}">
             <div class="req-legend"><span class="required-star">*</span> Indicates required inventory inputs</div>
             <label class="form-field"><span>Stock Status <span class="required-star" aria-hidden="true">*</span></span>
-              <select name="availability" required><option value="Available">Available</option><option value="Limited">Limited</option><option value="Unavailable">Unavailable</option></select>
+              <select name="availability" required><option value="Available" ${med.availability === "Available" ? "selected" : ""}>Available</option><option value="Limited" ${med.availability === "Limited" ? "selected" : ""}>Limited</option><option value="Unavailable" ${med.availability === "Unavailable" ? "selected" : ""}>Unavailable</option></select>
             </label>
             <label class="form-field"><span>Verified Quantity In Stock <span class="required-star" aria-hidden="true">*</span></span>
               <input name="quantity" value="${escapeHtml(med.quantity)}" required>
             </label>
+            <div id="simMedsError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Update Pharmacy Inventory</button>
+              <button id="simMedsSubmitBtn" class="button" type="submit">Update Pharmacy Inventory</button>
             </div>
           </form>
         </section></div>`;
@@ -5511,8 +5629,11 @@
         serviceState.query = "";
         render();
       }
-      else if (target.dataset.action === "book") openModal("book");
-      else if (target.dataset.action === "book-doctor") openModal("book", { doctorName: target.dataset.doctorName });
+      else if (target.dataset.action === "book") {
+        const defaultDoc = serviceDoctors.find(d => d.city === getActiveCity().id);
+        openModal("book", defaultDoc ? { doctorId: defaultDoc.id, hospitalId: defaultDoc.hospitalId || "", doctorName: `${defaultDoc.name} · ${defaultDoc.specialty}` } : {});
+      }
+      else if (target.dataset.action === "book-doctor") openModal("book", { doctorId: target.dataset.doctorId || "", hospitalId: target.dataset.hospitalId || "", doctorName: `${target.dataset.doctorName || "Clinician"}${target.dataset.doctorSpecialty ? ` · ${target.dataset.doctorSpecialty}` : ""}`, doctorFacility: target.dataset.doctorFacility || "" });
       else if (target.dataset.action === "sos") openModal("sos");
       else if (target.dataset.action === "view-report") openModal("view-report", { reportId: target.dataset.reportId });
       else if (target.dataset.action === "upload-doc-modal") openModal("upload-doc");
@@ -5560,8 +5681,8 @@
         });
       }
       else if (target.dataset.action === "sim-beds") openModal("sim-beds", { hospitalId: target.dataset.hospital });
-      else if (target.dataset.action === "sim-blood") openModal("sim-blood", { facility: target.dataset.facility, group: target.dataset.group });
-      else if (target.dataset.action === "sim-meds") openModal("sim-meds", { medicineId: target.dataset.medicine });
+      else if (target.dataset.action === "sim-blood") openModal("sim-blood", { bloodId: target.dataset.bloodId || "", facility: target.dataset.facility, group: target.dataset.group });
+      else if (target.dataset.action === "sim-meds") openModal("sim-meds", { medicineId: target.dataset.medicine, inventoryId: target.dataset.inventoryId || "" });
       else if (target.dataset.prefTheme) {
         persistAppPreferencesPatch({ theme: target.dataset.prefTheme });
         return;
@@ -5729,8 +5850,7 @@
         showToast("Connecting to CareSphere health vault API...");
         fetchMedicalRecordsFromAPI(true);
       } else if (target.dataset.action === "close") document.getElementById("overlays").innerHTML = "";
-      else if (target.dataset.action === "confirm-booking") { document.getElementById("overlays").innerHTML = ""; showToast("Appointment consultation request saved in system."); }
-      else if (target.dataset.action === "confirm-emergency") { document.getElementById("overlays").innerHTML = ""; showToast("Emergency alert transmitted to hospital triage network."); }
+      else if (target.dataset.action === "confirm-emergency") { document.getElementById("overlays").innerHTML = ""; showToast("Emergency readiness preview logged locally. No live 108/112 dispatch was triggered — dial 108 or 112 immediately for real emergencies."); }
       else if (target.dataset.action === "notifications") showToast("You’re all caught up on regional health notifications.");
       else if (target.dataset.action === "help") { if (window.CareSphereGuide) window.CareSphereGuide.openDrawer(); else showToast("CareSphere user support is here to help."); }
       else if (target.dataset.action === "guide") { if (window.CareSphereGuide) window.CareSphereGuide.openDrawer(); }
@@ -6166,6 +6286,81 @@
           }
           showUploadError("Network error while uploading document.");
         });
+      } else if (event.target.id === "bookAppointmentForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const doctorSelect = form.querySelector('select[name="doctorId"]');
+        const selectedOption = doctorSelect ? doctorSelect.options[doctorSelect.selectedIndex] : null;
+        const doctorId = String(values.get("doctorId") || form.dataset.doctorId || "").trim();
+        const hospitalId = String(selectedOption?.dataset?.hospitalId || form.dataset.hospitalId || "").trim();
+        const appointmentDate = String(values.get("appointmentDate") || "").trim();
+        const timeSlot = String(values.get("timeSlot") || "").trim();
+        const reason = String(values.get("reason") || "").trim();
+        const errBox = document.getElementById("bookAppointmentError");
+        const submitBtn = document.getElementById("bookAppointmentSubmitBtn");
+
+        const showBookError = (msg) => {
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.style.display = "block";
+          } else {
+            showToast(msg);
+          }
+        };
+
+        const currentUser = window.CareSphereAPI ? window.CareSphereAPI.getUser() : null;
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken() || currentUser?.role !== "PATIENT") {
+          showBookError("Please sign in as a patient to request an appointment.");
+          return;
+        }
+        if (!doctorId || !appointmentDate || !timeSlot) {
+          showBookError("Please select a clinician, date, and time slot.");
+          return;
+        }
+
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Submitting...";
+        }
+
+        window.CareSphereAPI.bookAppointment({
+          doctorId,
+          hospitalId: hospitalId || undefined,
+          appointmentDate,
+          timeSlot,
+          reason: reason || "General Consultation"
+        }).then(res => {
+          if (res.success && res.data) {
+            document.getElementById("overlays").innerHTML = "";
+            apiResourceState.appointments.items = [res.data, ...apiResourceState.appointments.items];
+            apiResourceState.appointments.loadedForUserId = currentUser.id;
+            render();
+            showToast("Appointment consultation request confirmed.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Confirm Booking Request";
+            }
+            if (res.offline) {
+              showBookError("CareSphere backend is unreachable. Appointment request was NOT saved.");
+            } else {
+              showBookError(res.error || "Unable to submit appointment request.");
+            }
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Confirm Booking Request";
+          }
+          showBookError("Network error while submitting appointment request.");
+        });
       } else if (event.target.id === "simBedsForm") {
         event.preventDefault();
         const form = event.target;
@@ -6175,64 +6370,139 @@
         const genAvail = Number(values.get("genAvail") || 0);
         const icuAvail = Number(values.get("icuAvail") || 0);
         const emgAvail = Number(values.get("emgAvail") || 0);
-        if (hosp) {
-          hosp.beds.General[0] = genAvail;
-          hosp.beds.ICU[0] = icuAvail;
-          hosp.beds.Emergency[0] = emgAvail;
-          hosp.updated = "Just now (Staff verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast("Hospital bed availability synchronized live across the city grid.");
+        const errBox = document.getElementById("simBedsError");
+        const submitBtn = document.getElementById("simBedsSubmitBtn");
+        const showBedsErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateBeds(hospId, {
-            General: [genAvail, hosp?.beds?.General?.[1] || 50],
-            ICU: [icuAvail, hosp?.beds?.ICU?.[1] || 12],
-            Emergency: [emgAvail, hosp?.beds?.Emergency?.[1] || 6]
-          }).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showBedsErr("Please sign in with an authorized hospital staff account to publish bed updates.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Updating..."; }
+
+        window.CareSphereAPI.updateBeds(hospId, {
+          General: [genAvail, hosp?.beds?.General?.[1] || 50],
+          ICU: [icuAvail, hosp?.beds?.ICU?.[1] || 12],
+          Emergency: [emgAvail, hosp?.beds?.Emergency?.[1] || 6]
+        }).then(res => {
+          if (res.success) {
+            if (hosp) {
+              hosp.beds.General[0] = genAvail;
+              hosp.beds.ICU[0] = icuAvail;
+              hosp.beds.Emergency[0] = emgAvail;
+              hosp.updated = "Just now (Staff verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Hospital bed availability synchronized with CareSphere registry.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Publish Bed Updates"; }
+            showBedsErr(res.offline ? "Backend offline: bed changes were NOT saved." : (res.error || "Unable to update hospital bed counts."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Publish Bed Updates"; }
+          showBedsErr("Network error while updating hospital bed counts.");
+        });
       } else if (event.target.id === "simBloodForm") {
         event.preventDefault();
         const form = event.target;
+        const bloodId = form.dataset.bloodId || "";
         const group = form.dataset.group;
         const values = new FormData(form);
         const units = Number(values.get("bloodUnits") || 0);
-        const item = bloodAvailability.find(b => b.group === group);
-        if (item) {
-          item.units = units;
-          item.updated = "Just now (Verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast(`Blood bank stock for group ${group} updated.`);
+        const errBox = document.getElementById("simBloodError");
+        const submitBtn = document.getElementById("simBloodSubmitBtn");
+        const showBloodErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateBloodStock(group, units).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showBloodErr("Please sign in with an authorized blood bank staff account to update stock units.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving..."; }
+
+        window.CareSphereAPI.updateBloodStock(bloodId || group, units).then(res => {
+          if (res.success && res.data) {
+            const item = bloodAvailability.find(b => (bloodId && b.id === bloodId) || b.id === res.data.id || b.group === group);
+            if (item) {
+              item.units = typeof res.data.units === "number" ? res.data.units : units;
+              item.status = res.data.status || item.status;
+              item.updated = "Just now (Staff verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast(`Blood bank stock for group ${group} synchronized.`);
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Save Stock Update"; }
+            showBloodErr(res.offline ? "Backend offline: blood stock update was NOT saved." : (res.error || "Unable to update blood bank stock."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Save Stock Update"; }
+          showBloodErr("Network error while updating blood bank stock.");
+        });
       } else if (event.target.id === "simMedsForm") {
         event.preventDefault();
         const form = event.target;
         const medId = form.dataset.medicineId;
-        const med = serviceMedicines.find(m => m.id === medId);
+        const inventoryId = form.dataset.inventoryId || medId;
         const values = new FormData(form);
         const avail = String(values.get("availability") || "Available");
         const qty = String(values.get("quantity") || "In stock");
-        if (med) {
-          med.availability = avail;
-          med.quantity = qty;
-          med.updated = "Just now (Pharmacy verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast("Pharmacy inventory status updated.");
+        const errBox = document.getElementById("simMedsError");
+        const submitBtn = document.getElementById("simMedsSubmitBtn");
+        const showMedErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateMedicineStock(medId, avail, qty).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showMedErr("Please sign in with an authorized pharmacy or hospital staff account to update inventory.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Updating..."; }
+
+        window.CareSphereAPI.updateMedicineStock(inventoryId, avail, qty).then(res => {
+          if (res.success && res.data) {
+            const med = serviceMedicines.find(m => m.id === medId || m.inventoryId === inventoryId);
+            if (med) {
+              med.availability = res.data.availability || avail;
+              med.quantity = res.data.quantity || qty;
+              med.updated = "Just now (Pharmacy verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Pharmacy inventory status synchronized with CareSphere registry.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Update Pharmacy Inventory"; }
+            showMedErr(res.offline ? "Backend offline: pharmacy update was NOT saved." : (res.error || "Unable to update pharmacy inventory."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Update Pharmacy Inventory"; }
+          showMedErr("Network error while updating pharmacy inventory.");
+        });
       }
     });
 
@@ -6338,6 +6608,19 @@
     }
 
     document.getElementById("locationBadge")?.addEventListener("click", openCityModal);
+    document.getElementById("locationBadge")?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openCityModal();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      const roleBtn = event.target?.closest?.('[role="button"][data-action]');
+      if (roleBtn && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        roleBtn.click();
+      }
+    });
     document.getElementById("closeCityModalBtn")?.addEventListener("click", closeCityModal);
     document.getElementById("cityModalOverlay")?.addEventListener("click", (e) => {
       if (e.target.id === "cityModalOverlay") closeCityModal();
@@ -6455,13 +6738,57 @@
       }
     }
 
-    // Initialize Intelligent 3D User Guide System
+    window.CareSphereAppNav = {
+      getActiveCityId() {
+        return getActiveCity().id || "bengaluru";
+      },
+      navigateTo(route) {
+        const navMap = {
+          hospitals: "Hospitals",
+          beds: "Beds",
+          doctors: "Doctors",
+          blood: "Blood Bank",
+          medicines: "Medicines",
+          ambulances: "Ambulance",
+          records: "Medical Records",
+          profile: "Profile & Settings"
+        };
+        if (route === "help") {
+          activeNav = "Help";
+          serviceState.page = null;
+          render();
+          return;
+        }
+        if (!navMap[route]) return;
+        serviceState.page = route;
+        activeNav = navMap[route];
+        const cityId = getActiveCity().id;
+        if (route === "hospitals" || route === "beds") fetchHospitalsFromAPI(cityId);
+        else if (route === "doctors") fetchDoctorsFromAPI(cityId);
+        else if (route === "blood") fetchBloodFromAPI(cityId);
+        else if (route === "medicines") fetchMedicinesFromAPI(cityId);
+        else if (route === "ambulances") fetchAmbulancesFromAPI(cityId);
+        else if (route === "records") fetchMedicalRecordsFromAPI();
+        else if (route === "profile") fetchMyProfileFromAPI();
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      },
+      openSOS() {
+        openModal("sos");
+      }
+    };
+
+    // Initialize Intelligent 3D User Guide System & Floating Chatbot
     if (window.CareSphereAPI?.getToken()) {
       updateAuthUI();
     }
     if (window.CareSphereGuide) {
       window.CareSphereGuide.init();
       window.CareSphereGuide.updateContext(serviceState.page || activeNav.toLowerCase(), currentRole);
+    }
+    if (window.CareSphereChatbot) {
+      window.CareSphereChatbot.init();
+      window.CareSphereChatbot.updateVisibility();
     }
   </script>
 </body>
