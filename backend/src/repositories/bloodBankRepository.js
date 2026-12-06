@@ -101,22 +101,40 @@ async function listBloodInventory({ city = "bengaluru", group = "All" } = {}) {
   });
 }
 
-async function updateBloodInventory({ id, units, status, changedByUserId = null }) {
+async function updateBloodInventory({ id, bloodBankId = null, units, status, changedByUserId = null }) {
   return withDb(async () => {
     const prisma = getPrisma();
     const parsedUnits = Number(units);
-    if (!Number.isInteger(parsedUnits) || parsedUnits < 0) {
-      throw new AppError("units must be a non-negative integer.", 400);
+    if (!Number.isInteger(parsedUnits) || parsedUnits < 0 || parsedUnits > 500) {
+      throw new AppError("units must be an integer between 0 and 500.", 400);
     }
 
     return prisma.$transaction(async tx => {
-      const groupEnum = toGroupEnum(id);
-      const existing = await tx.bloodInventory.findFirst({
-        where: groupEnum
-          ? { OR: [{ id: String(id) }, { bloodGroup: groupEnum }] }
-          : { id: String(id) },
+      let existing = await tx.bloodInventory.findUnique({
+        where: { id: String(id) },
         include: { bloodBank: true }
       });
+
+      if (!existing) {
+        const groupEnum = toGroupEnum(id);
+        if (groupEnum && bloodBankId) {
+          existing = await tx.bloodInventory.findFirst({
+            where: { bloodGroup: groupEnum, bloodBankId: String(bloodBankId) },
+            include: { bloodBank: true }
+          });
+        } else if (groupEnum) {
+          const matches = await tx.bloodInventory.findMany({
+            where: { bloodGroup: groupEnum },
+            take: 2,
+            include: { bloodBank: true }
+          });
+          if (matches.length === 1) {
+            existing = matches[0];
+          } else if (matches.length > 1) {
+            throw new AppError("Multiple blood banks hold this blood group; specify the exact inventory record id or bloodBankId.", 400);
+          }
+        }
+      }
 
       if (!existing) return null;
 

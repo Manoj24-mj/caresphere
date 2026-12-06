@@ -1,9 +1,9 @@
 const express = require("express");
 const router = express.Router();
 const appointmentController = require("../controllers/appointmentController");
-const { authenticate, optionalAuth } = require("../middleware/auth");
+const { authenticate, authorizeRoles } = require("../middleware/auth");
 
-router.post("/", optionalAuth, appointmentController.requestAppointment);
-router.get("/my", authenticate, appointmentController.getMyAppointments);
+router.post("/", authenticate, authorizeRoles("PATIENT"), appointmentController.requestAppointment);
+router.get("/my", authenticate, authorizeRoles("PATIENT"), appointmentController.getMyAppointments);
 
 module.exports = router;

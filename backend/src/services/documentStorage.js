@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { AppError } = require("../utils/errors");
+const encryption = require("../config/encryption");
 
 const MAX_DOCUMENT_BYTES = Number(process.env.MAX_DOCUMENT_BYTES || 5 * 1024 * 1024); // 5 MB default
 
@@ -104,32 +105,53 @@ function formatByteSize(bytes) {
 
 async function savePrivateDocument({ buffer, mimeType, originalName }) {
   const validated = validateDocumentFile({ buffer, mimeType, originalName });
+  const encrypted = encryption.encryptBuffer(buffer);
   const root = getStorageRoot();
   await fs.promises.mkdir(root, { recursive: true, mode: 0o700 });
 
   const storageKey = `${crypto.randomUUID()}.${validated.ext}`;
   const targetPath = resolveSafePath(storageKey);
 
-  await fs.promises.writeFile(targetPath, buffer, { flag: "wx", mode: 0o600 });
+  await fs.promises.writeFile(targetPath, encrypted.ciphertext, { flag: "wx", mode: 0o600 });
 
   return {
     storageKey,
     mimeType: validated.mimeType,
     fileSize: formatByteSize(validated.byteLength),
-    byteLength: validated.byteLength
+    byteLength: validated.byteLength,
+    encryptionAlgorithm: encrypted.encryptionAlgorithm,
+    encryptionKeyId: encrypted.encryptionKeyId,
+    encryptionIv: encrypted.encryptionIv,
+    encryptionAuthTag: encrypted.encryptionAuthTag,
+    wrappedDek: encrypted.wrappedDek
   };
 }
 
-async function readPrivateDocument(storageKey) {
+async function readPrivateDocument(storageKey, encryptionMeta = null) {
   const targetPath = resolveSafePath(storageKey);
+  let diskBytes;
   try {
-    return await fs.promises.readFile(targetPath);
+    diskBytes = await fs.promises.readFile(targetPath);
   } catch (err) {
     if (err.code === "ENOENT") {
       throw new AppError("Requested document file could not be found in private storage.", 404);
     }
     throw new AppError("Unable to retrieve document from private storage.", 500);
   }
+
+  if (encryptionMeta?.encryptionAlgorithm) {
+    return encryption.decryptBuffer({
+      ciphertext: diskBytes,
+      encryptionAlgorithm: encryptionMeta.encryptionAlgorithm,
+      encryptionKeyId: encryptionMeta.encryptionKeyId,
+      encryptionIv: encryptionMeta.encryptionIv,
+      encryptionAuthTag: encryptionMeta.encryptionAuthTag,
+      wrappedDek: encryptionMeta.wrappedDek
+    });
+  }
+
+  // Legacy pre-Phase-15 unencrypted file fallback so existing records remain readable
+  return diskBytes;
 }
 
 async function deletePrivateDocument(storageKey) {

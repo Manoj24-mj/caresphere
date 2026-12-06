@@ -11,6 +11,9 @@ function formatUser(user) {
     role: user.role,
     cityId: user.cityId,
     isVerified: user.isVerified,
+    tokenVersion: typeof user.tokenVersion === "number" ? user.tokenVersion : 0,
+    privacyPolicyVersion: user.privacyPolicyVersion || null,
+    privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt ? user.privacyPolicyAcceptedAt.toISOString() : null,
     createdAt: user.createdAt ? user.createdAt.toISOString() : null,
     profile: user.profile
       ? {
@@ -253,10 +256,53 @@ async function changeUserPassword(userId, currentPassword, newPassword) {
     const passwordHash = await bcrypt.hash(String(newPassword), 10);
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash }
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 }
+      }
     });
 
     return true;
+  });
+}
+
+async function findAuthSessionById(id) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    return prisma.user.findUnique({
+      where: { id: String(id) },
+      select: {
+        id: true,
+        role: true,
+        isVerified: true,
+        tokenVersion: true
+      }
+    });
+  });
+}
+
+async function incrementTokenVersion(id) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    return prisma.user.updateMany({
+      where: { id: String(id) },
+      data: { tokenVersion: { increment: 1 } }
+    });
+  });
+}
+
+async function recordPrivacyAcknowledgement(userId, version) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const updated = await prisma.user.update({
+      where: { id: String(userId) },
+      data: {
+        privacyPolicyVersion: String(version),
+        privacyPolicyAcceptedAt: new Date()
+      },
+      include: { profile: true }
+    });
+    return formatUser(updated);
   });
 }
 
@@ -265,6 +311,9 @@ module.exports = {
   findByMobileOrEmail,
   findDuplicateUser,
   findById,
+  findAuthSessionById,
+  incrementTokenVersion,
+  recordPrivacyAcknowledgement,
   createPatientAccount,
   updateUserProfile,
   changeUserPassword

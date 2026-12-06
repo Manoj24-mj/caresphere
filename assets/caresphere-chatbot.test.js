@@ -322,11 +322,38 @@ describe("CareSphere Floating AI Chatbot & Help Center Coordination", () => {
 
   test("Topbar cleanup removed standalone API status & language dropdown from header", () => {
     const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+    const localizationJs = fs.readFileSync(path.resolve(__dirname, "../assets/localization.js"), "utf8");
     const topbarMatch = html.match(/<header class="topbar">([\s\S]*?)<\/header>/);
     assert.ok(topbarMatch, "Topbar markup must exist");
     assert.equal(topbarMatch[1].includes('id="apiStatusBadge"'), false, "Topbar must no longer contain apiStatusBadge");
     assert.equal(topbarMatch[1].includes('data-language'), false, "Topbar must no longer contain language dropdown");
+    assert.equal(localizationJs.includes('document.createElement("select")'), false, "localization.js must not inject extra header language dropdowns");
     assert.ok(html.includes("caresphere-chatbot.css"));
     assert.ok(html.includes("caresphere-chatbot.js"));
+  });
+
+  test("Final integration removes medical record sessionStorage, wires Profile & Settings mobile nav, and themes onboarding", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+    const themeCss = fs.readFileSync(path.resolve(__dirname, "../assets/caresphere-theme.css"), "utf8");
+
+    assert.equal(
+      html.includes('sessionStorage.setItem("caresphere-medical-records"'),
+      false,
+      "Private medical records must never be persisted to sessionStorage"
+    );
+    assert.equal(
+      html.includes('sessionStorage.getItem("caresphere-medical-records"'),
+      false,
+      "Medical records must never be read back from sessionStorage"
+    );
+    assert.ok(html.includes("let memoryMedicalRecordsCache = null;"));
+    assert.ok(html.includes('"Profile & Settings"'));
+    assert.ok(html.includes('id="bookAppointmentForm"'));
+    assert.ok(html.includes('No live 108/112 dispatch was triggered'));
+    assert.ok(html.includes('Update time unavailable'));
+    assert.ok(html.includes('About this data:'));
+    assert.ok(themeCss.includes('html[data-theme="dark"] .consent-item'));
+    assert.ok(themeCss.includes('html[data-theme="dark"] .mobile-nav'));
+    assert.ok(themeCss.includes('html[data-theme="dark"] .live-freshness'));
   });
 });

@@ -209,11 +209,22 @@
     }
 
     /* =================================================================
-     * 3. DOCTOR AVAILABILITY
+     * 3. DOCTOR AVAILABILITY & APPOINTMENTS
      * ================================================================= */
     async getDoctors(city = "bengaluru", params = {}) {
       const q = new URLSearchParams({ city, ...params }).toString();
       return this.request(`/doctors?${q}`);
+    }
+
+    async bookAppointment(payload = {}) {
+      return this.request("/appointments", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    }
+
+    async getMyAppointments() {
+      return this.request("/appointments/my");
     }
 
     /* =================================================================
@@ -264,8 +275,14 @@
       });
     }
 
-    async getAmbulanceTracking(requestId) {
-      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`);
+    async getAmbulanceTracking(requestId, trackingToken = null) {
+      const headers = {};
+      if (trackingToken) {
+        headers["X-Tracking-Token"] = trackingToken;
+      }
+      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`, {
+        headers
+      });
     }
 
     /* =================================================================
@@ -285,6 +302,31 @@
       return this.request("/medical-records/access-pass/revoke", {
         method: "POST",
         body: JSON.stringify({ passId })
+      });
+    }
+
+    async getAccessGrants() {
+      return this.request("/medical-records/access-grants");
+    }
+
+    async revokeAccessGrant(grantId) {
+      return this.request(`/medical-records/access-grants/${encodeURIComponent(grantId)}/revoke`, {
+        method: "POST"
+      });
+    }
+
+    async getAccessHistory() {
+      return this.request("/medical-records/access-history");
+    }
+
+    async getPrivacyPolicy() {
+      return this.request("/privacy/policy");
+    }
+
+    async acknowledgePrivacyPolicy(version) {
+      return this.request("/users/me/privacy-ack", {
+        method: "POST",
+        body: JSON.stringify({ version })
       });
     }
 
