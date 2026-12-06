@@ -20,6 +20,8 @@ backend/storage/
 *.local
 backend/.env
 backend/.env.*
+!.env.example
+!backend/.env.example
 *.pem
 *.key
 *.cert

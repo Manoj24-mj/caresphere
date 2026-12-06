@@ -1674,8 +1674,39 @@
         prefSuccessMsg: null,
         passwordError: null,
         passwordSuccessMsg: null
+      },
+      integrations: {
+        loading: false,
+        snapshot: null,
+        error: null,
+        lastCheckedAt: null
       }
     };
+
+    async function fetchAdminIntegrationsFromAPI(verifyLive = false) {
+      const api = window.CareSphereAPI;
+      const user = api?.getUser?.();
+      if (!api || !api.getToken?.() || !["ADMINISTRATOR", "GOVERNMENT"].includes(String(user?.role || "").toUpperCase())) {
+        return;
+      }
+      apiResourceState.integrations.loading = true;
+      apiResourceState.integrations.error = null;
+      render();
+      try {
+        const res = verifyLive ? await api.verifyIntegrations() : await api.getIntegrationStatus();
+        if (res.success && res.data) {
+          apiResourceState.integrations.snapshot = res.data;
+          apiResourceState.integrations.lastCheckedAt = res.data.checkedAt || new Date().toISOString();
+        } else {
+          apiResourceState.integrations.error = res.error || "Unable to retrieve integration status.";
+        }
+      } catch (err) {
+        apiResourceState.integrations.error = err?.message || "Integration status request failed.";
+      } finally {
+        apiResourceState.integrations.loading = false;
+        render();
+      }
+    }
 
     function formatUpdatedLabel(rawUpdated) {
       if (!rawUpdated) return "Update time unavailable";
@@ -3477,7 +3508,35 @@
       const heading = sectionHeading(data.title, data.description);
       const rows = data.items.map((item, index) => `<article class="module-card"><span class="stat-icon ${["","teal","purple","orange"][index]}">${["▦","♧","✚","▤"][index]}</span><div><h3>${item[0]}</h3><p>${item[1]}</p></div><span class="status ${index === 2 ? "warning" : ""}">${index === 2 ? "Review" : "Demo"}</span></article>`).join("");
       const accessNotice = `<div class="screen-note"><strong>Verification pending — preview only.</strong> This sample dashboard does not grant access to patient records, dispatch, inventory changes, government controls or administrator permissions. A verified service must authorize every role-specific permission.</div>`;
-      return `${heading}${accessNotice}<section class="stats">${statCards(data.stats)}</section><div class="section-row"><h2>Today at a glance</h2><button class="text-link" type="button" data-action="refresh">Illustrative data&nbsp; ↻</button></div><section class="screen-grid">${rows}<div class="screen-note"><strong>One CareSphere network.</strong> Patients, clinicians, hospitals, emergency teams, blood banks and public health teams share the right information through one connected platform.</div></section>`;
+      const healthIntegrations = window.CareSphereAPI?.lastHealthCheck?.integrations || {};
+      const authUserRole = String(window.CareSphereAPI?.getUser?.()?.role || "").toUpperCase();
+      const hasAdminSession = Boolean(window.CareSphereAPI?.getToken?.() && ["ADMINISTRATOR", "GOVERNMENT"].includes(authUserRole));
+      const adminIntState = apiResourceState.integrations;
+      const liveSnapshot = adminIntState.snapshot;
+      const integrationCards = liveSnapshot && liveSnapshot.integrations
+        ? Object.values(liveSnapshot.integrations).map((adapter) => `
+            <div class="detail-fact">
+              <span>${escapeHtml(adapter.name || adapter.id)}</span>
+              <strong>${escapeHtml(adapter.status)}${adapter.blockingReason ? ` — ${escapeHtml(adapter.blockingReason)}` : ""}</strong>
+            </div>`).join("")
+        : `
+            <div class="detail-fact"><span>Hospital / HMS Sync</span><strong>${healthIntegrations.realTimeHospitalTelemetry ? "CONNECTED" : "Integration not configured"}</strong></div>
+            <div class="detail-fact"><span>108 / 112 CAD Dispatch</span><strong>${healthIntegrations.liveEmergency108Dispatch ? "CONNECTED" : "Local preview — no real dispatch"}</strong></div>
+            <div class="detail-fact"><span>ABDM / Aadhaar KYC</span><strong>${healthIntegrations.realAadhaarAbdmVerification ? "CONNECTED" : "Verification unavailable"}</strong></div>
+            <div class="detail-fact"><span>Shared Redis Rate Limiter</span><strong>${healthIntegrations.sharedRedisRateLimiting ? "CONNECTED" : "Integration not configured (local fallback)"}</strong></div>`;
+      const integrationPanel = ["admin", "government"].includes(currentRole) ? `
+        <section class="detail-panel" style="margin-top:16px;" aria-label="External integration readiness">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:15px;">External Integration Readiness (Non-PII)</h2>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="status warning">${liveSnapshot ? escapeHtml(liveSnapshot.overallStatus) : (healthIntegrations.realTimeHospitalTelemetry ? "Verified Live" : "Integration not configured")}</span>
+              ${hasAdminSession ? `<button class="button ghost small" type="button" data-action="verify-integrations" ${adminIntState.loading ? "disabled" : ""}>${adminIntState.loading ? "Checking..." : "↻ Verify Integrations"}</button>` : ""}
+            </div>
+          </div>
+          ${adminIntState.error ? `<p class="service-notice warning" style="margin:0 0 10px;">${escapeHtml(adminIntState.error)}</p>` : ""}
+          <div class="detail-facts">${integrationCards}</div>
+        </section>` : "";
+      return `${heading}${accessNotice}<section class="stats">${statCards(data.stats)}</section><div class="section-row"><h2>Today at a glance</h2><button class="text-link" type="button" data-action="refresh">Illustrative data&nbsp; ↻</button></div><section class="screen-grid">${rows}<div class="screen-note"><strong>One CareSphere network.</strong> Patients, clinicians, hospitals, emergency teams, blood banks and public health teams share the right information through one connected platform.</div></section>${integrationPanel}`;
     }
 
     function renderPredictAI() {
@@ -3498,14 +3557,25 @@
       const refreshAction = isDoctor ? "refresh-doctors" : isBlood ? "refresh-blood" : isMedicine ? "refresh-medicines" : isAmbulance ? "refresh-ambulances" : isRecords ? "refresh-records" : "refresh-hospitals";
       const retryAction = isDoctor ? "retry-doctors" : isBlood ? "retry-blood" : isMedicine ? "retry-medicines" : isAmbulance ? "retry-ambulances" : isRecords ? "retry-records" : "retry-hospitals";
       const entityLabel = isDoctor ? "Clinicians" : isBlood ? "Blood Inventory" : isMedicine ? "Medicine Inventory" : isAmbulance ? "Ambulance Fleet" : isRecords ? "Health Vault" : "Registry";
+      const integrations = window.CareSphereAPI?.lastHealthCheck?.integrations || {};
+      const extLabel = isAmbulance && !integrations.liveEmergency108Dispatch
+        ? "Local preview — no real dispatch"
+        : isRecords && !integrations.realAadhaarAbdmVerification
+        ? "Verification unavailable"
+        : !integrations.realTimeHospitalTelemetry
+        ? "Integration not configured"
+        : "Verified Live Feed";
 
       if (state.source === "api") {
+        const fetchedAtMs = state.lastFetchTimestampMs || 0;
+        const isStale = fetchedAtMs > 0 && (Date.now() - fetchedAtMs > 15 * 60 * 1000);
+        const staleTag = isStale ? ' · <span style="color:#B45309;font-weight:600;">Data may be stale</span>' : "";
         return `
           <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
             <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
               <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;flex-shrink:0;"></span>
               <div>
-                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")}).</div>
+                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")})${staleTag} · <span>${escapeHtml(extLabel)}</span>.</div>
                 <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Local PostgreSQL registry only — external live hospital HMS telemetry, e-RaktKosh, ABDM/Aadhaar, and live 108/112 CAD dispatch remain inactive.</div>
               </div>
             </div>
@@ -3518,7 +3588,7 @@
           <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
             <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#F59E0B;display:inline-block;flex-shrink:0;"></span>
             <div>
-              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — demonstrating offline sample figures (Update time unavailable).</div>
+              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — Data may be stale (${escapeHtml(extLabel)}).</div>
               <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Illustrative offline data only. Start or reconnect the CareSphere backend for PostgreSQL records.</div>
             </div>
           </div>
@@ -4244,8 +4314,9 @@
           <strong>Dispatch Error:</strong> ${escapeHtml(dispatchError)}
         </div>` : "";
 
+      const dispatchLive = Boolean(window.CareSphereAPI?.lastHealthCheck?.integrations?.liveEmergency108Dispatch);
       return `${sectionHeading("Emergency Ambulance Request", `Unit: ${escapeHtml(a.id)} (${escapeHtml(a.type)}) · Provider: ${escapeHtml(a.provider)}`)}${serviceBackLink("Back to ambulances")}
-        <p class="service-notice warning"><strong>Emergency Notice:</strong> Submitting transmits an emergency dispatch order to the municipal response fleet and prepares hospital triage. If symptoms are critical, dial 108 or 112 immediately and keep your phone free.</p>
+        <p class="service-notice warning"><strong>${dispatchLive ? "Emergency Notice:" : "Local preview — no real dispatch:"}</strong> ${dispatchLive ? "Submitting transmits a dispatch request to the configured emergency CAD endpoint." : "External 108/112 CAD dispatch integration is not configured; submitting saves a local portal record only."} If symptoms are critical, dial <strong>108</strong> or <strong>112</strong> immediately and keep your phone free.</p>
         ${errorNotice}
         <form class="detail-panel" id="ambulanceRequestForm">
           <h2>Request &amp; Triage Details</h2>
@@ -5540,6 +5611,9 @@
           fetchMyProfileFromAPI();
         }
         render();
+      } else if (target.dataset.action === "verify-integrations") {
+        showToast("Running authenticated integration readiness verification...");
+        fetchAdminIntegrationsFromAPI(true);
       } else if (target.dataset.action === "change-city") openCityModal();
       else if (target.dataset.action === "set-city-bengaluru") setActiveCity("bengaluru");
       else if (target.dataset.action === "refresh-hospitals") {

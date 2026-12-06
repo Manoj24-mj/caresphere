@@ -2133,3 +2133,70 @@ test("FINAL INTEGRATION: health transparency, x-powered-by disabled, patient app
     body: JSON.stringify({ id: sampleBlood.id, units: originalUnits })
   });
 });
+
+test("PRODUCTION READINESS: /api/ready probe, MemoryRateLimitStore bounded pruning, and DB config fail-fast", async () => {
+  const readyOk = await fetch(`${baseUrl}/api/ready`);
+  assert.equal(readyOk.status, 200);
+  const readyOkJson = await readyOk.json();
+  assert.equal(readyOkJson.status, "ready");
+  assert.equal(readyOkJson.database, "connected");
+
+  // Simulate DB connection failure -> /api/ready must return 503
+  const originalQueryRaw = prisma.$queryRaw;
+  prisma.$queryRaw = async () => {
+    throw new Error("Simulated DB outage");
+  };
+  try {
+    const readyDown = await fetch(`${baseUrl}/api/ready`);
+    assert.equal(readyDown.status, 503);
+    const readyDownJson = await readyDown.json();
+    assert.equal(readyDownJson.status, "unavailable");
+    assert.equal(readyDownJson.database, "unavailable");
+  } finally {
+    prisma.$queryRaw = originalQueryRaw;
+  }
+
+  // Bounded MemoryRateLimitStore evicts expired and lowest-count entries without dropping active locked-out keys
+  const { MemoryRateLimitStore } = require("../src/middleware/rateLimiter");
+  const bounded = new MemoryRateLimitStore(3);
+  await bounded.increment("locked-high", 60000, 1000);
+  await bounded.increment("locked-high", 60000, 1005);
+  await bounded.increment("locked-high", 60000, 1010);
+  await bounded.increment("expired-old", 10, 1000);
+  await bounded.increment("low-1", 60000, 1020);
+  await bounded.increment("flood-1", 60000, 1050);
+  await bounded.increment("flood-2", 60000, 1060);
+  assert.equal(bounded.store.size <= 3, true);
+  assert.equal(bounded.store.has("locked-high"), true, "High-count locked-out key must not be evicted by flood");
+  assert.equal(bounded.store.has("expired-old"), false, "Expired key must be pruned");
+
+  // validateDatabaseConfig fails fast in production when DATABASE_URL is missing
+  const { validateDatabaseConfig } = require("../src/config/database");
+  assert.throws(() => validateDatabaseConfig({ NODE_ENV: "production", DATABASE_URL: "" }), /DATABASE_URL/);
+
+  // Optional SERVE_FRONTEND=true serves safe SPA assets while rejecting tests, dotfiles, traversal, and /backend/*
+  const prevServe = process.env.SERVE_FRONTEND;
+  process.env.SERVE_FRONTEND = "true";
+  const appPath = require.resolve("../src/app");
+  delete require.cache[appPath];
+  const staticApp = require("../src/app");
+  delete require.cache[appPath];
+  if (prevServe === undefined) delete process.env.SERVE_FRONTEND;
+  else process.env.SERVE_FRONTEND = prevServe;
+
+  const staticServer = staticApp.listen(0);
+  try {
+    const staticPort = staticServer.address().port;
+    const staticBase = `http://127.0.0.1:${staticPort}`;
+    assert.equal((await fetch(`${staticBase}/index.html`)).status, 200);
+    assert.equal((await fetch(`${staticBase}/assets/caresphere-api.js`)).status, 200);
+    assert.equal((await fetch(`${staticBase}/assets/caresphere-api.test.js`)).status, 404);
+    assert.equal((await fetch(`${staticBase}/backend/.env`)).status, 404);
+    assert.equal((await fetch(`${staticBase}/backend/src/server.js`)).status, 404);
+    assert.equal((await fetch(`${staticBase}/.git/HEAD`)).status, 404);
+    assert.equal((await fetch(`${staticBase}/assets/%2e%2e/backend/.env`)).status, 404);
+    assert.equal((await fetch(`${staticBase}/api/ready`)).status, 200);
+  } finally {
+    await new Promise(resolve => staticServer.close(resolve));
+  }
+});

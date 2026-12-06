@@ -1534,4 +1534,80 @@ describe("CareSphere Frontend API Client", () => {
 
     api.clearSession();
   });
+
+  test("resolveDefaultApiUrl selects localhost:5000 in dev and same-origin /api on deployed HTTPS hosts", () => {
+    assert.equal(
+      api.resolveDefaultApiUrl({ location: { protocol: "http:", hostname: "127.0.0.1", port: "5500", origin: "http://127.0.0.1:5500" } }),
+      "http://localhost:5000/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({ location: { protocol: "https:", hostname: "caresphere.gov.in", port: "", origin: "https://caresphere.gov.in" } }),
+      "https://caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({ CARESPHERE_API_URL: "https://api.caresphere.gov.in/api/" }),
+      "https://api.caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        document: { querySelector: () => ({ getAttribute: () => "https://meta.caresphere.gov.in/api/" }) },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://meta.caresphere.gov.in/api"
+    );
+    // Reject unsafe schemes & untrusted cross-origin sessionStorage overrides on deployed hosts
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        CARESPHERE_API_URL: "javascript:alert(1)",
+        sessionStorage: { getItem: () => "https://evil-attacker.example/api" },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        CARESPHERE_API_URL: "file:///etc/passwd",
+        sessionStorage: { getItem: () => "https://caresphere.gov.in/v2/api" },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://caresphere.gov.in/v2/api"
+    );
+  });
+
+  test("Exposes integration readiness and HMS sync client methods cleanly", async () => {
+    assert.equal(typeof api.getIntegrationStatus, "function");
+    assert.equal(typeof api.triggerHmsSync, "function");
+
+    const calls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      calls.push({ url, opts });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { overallStatus: "INTEGRATION_IMPLEMENTATION_COMPLETE_EXTERNAL_ACTIVATION_PENDING" }
+        })
+      };
+    };
+
+    try {
+      const statusRes = await api.getIntegrationStatus({ verify: true });
+      assert.equal(statusRes.success, true);
+      assert.ok(calls[0].url.endsWith("/integrations/status?verify=true"));
+
+      const syncRes = await api.triggerHmsSync({ citySlug: "bengaluru" });
+      assert.equal(syncRes.success, true);
+      assert.ok(calls[1].url.endsWith("/integrations/hms/sync"));
+      assert.equal(calls[1].opts.method, "POST");
+
+      const verifyRes = await api.verifyIntegrations();
+      assert.equal(verifyRes.success, true);
+      assert.ok(calls[2].url.endsWith("/integrations/verify"));
+      assert.equal(calls[2].opts.method, "POST");
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

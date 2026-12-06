@@ -78,11 +78,24 @@ function isDbConnected() {
   return isConnected;
 }
 
+/**
+ * Validates required database configuration for production startup without logging secrets.
+ */
+function validateDatabaseConfig(env = process.env) {
+  const nodeEnv = String(env.NODE_ENV || "development").toLowerCase();
+  const dbUrl = typeof env.DATABASE_URL === "string" ? env.DATABASE_URL.trim() : "";
+  if (nodeEnv === "production" && !dbUrl) {
+    throw new Error("DATABASE_URL environment variable is required in production.");
+  }
+  return { configured: Boolean(dbUrl), nodeEnv };
+}
+
 module.exports = {
   prisma: prismaInstance,
   getPrisma,
   connectDatabase,
   checkDatabaseHealth,
   disconnectDatabase,
-  isDbConnected
+  isDbConnected,
+  validateDatabaseConfig
 };

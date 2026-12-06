@@ -11,9 +11,73 @@
   const TOKEN_KEY = "caresphere_jwt_token";
   const USER_KEY = "caresphere_user_session";
 
+  function parseSafeHttpUrl(rawUrl, baseOrigin) {
+    if (typeof rawUrl !== "string") return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = baseOrigin ? new URL(trimmed, baseOrigin) : new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      if (parsed.username || parsed.password) return null;
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+    } catch {
+      return null;
+    }
+  }
+
+  function resolveDefaultApiUrl(win = typeof window !== "undefined" ? window : null) {
+    if (!win) return DEFAULT_API_URL;
+
+    let loc = null;
+    let protocol = "";
+    let hostname = "";
+    let port = "";
+    let origin = null;
+    let isHttp = false;
+    let isLocalhost = false;
+    try {
+      loc = win.location;
+      protocol = String(loc?.protocol || "").toLowerCase();
+      hostname = String(loc?.hostname || "").toLowerCase();
+      port = String(loc?.port || "");
+      isHttp = protocol === "http:" || protocol === "https:";
+      isLocalhost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+      if (isHttp && loc?.origin && loc.origin !== "null") {
+        origin = String(loc.origin).replace(/\/+$/, "");
+      }
+    } catch {}
+
+    const deployedSameOriginApi = (isHttp && origin && (!isLocalhost || port === "5000"))
+      ? `${origin}/api`
+      : null;
+
+    const explicitUrl = parseSafeHttpUrl(win.CARESPHERE_API_URL, origin);
+    if (explicitUrl) return explicitUrl;
+
+    try {
+      const metaRaw = win.document?.querySelector?.('meta[name="caresphere-api-url"]')?.getAttribute?.("content");
+      const metaUrl = parseSafeHttpUrl(metaRaw, origin);
+      if (metaUrl) return metaUrl;
+    } catch {}
+
+    try {
+      const storedRaw = win.sessionStorage?.getItem?.("caresphere_api_url");
+      const storedUrl = parseSafeHttpUrl(storedRaw, origin);
+      if (storedUrl) {
+        const storedOrigin = new URL(storedUrl).origin;
+        // On deployed non-local origins, only permit same-origin overrides to prevent untrusted origin hijacking
+        if (!isHttp || isLocalhost || (origin && storedOrigin === origin)) {
+          return storedUrl;
+        }
+      }
+    } catch {}
+
+    return deployedSameOriginApi || DEFAULT_API_URL;
+  }
+
   class CareSphereAPIClient {
     constructor() {
-      this.baseURL = window.CARESPHERE_API_URL || sessionStorage.getItem("caresphere_api_url") || DEFAULT_API_URL;
+      this.baseURL = resolveDefaultApiUrl();
       this.isOnline = false;
       this.lastHealthCheck = null;
       this.activeNode = "bengaluru";
@@ -492,10 +556,30 @@
         body: JSON.stringify(payload || {})
       });
     }
+
+    async getIntegrationStatus({ verify = false } = {}) {
+      return this.request(`/integrations/status${verify ? "?verify=true" : ""}`);
+    }
+
+    async verifyIntegrations() {
+      return this.request("/integrations/verify", {
+        method: "POST",
+        body: JSON.stringify({})
+      });
+    }
+
+    async triggerHmsSync(payload = {}) {
+      return this.request("/integrations/hms/sync", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    }
   }
 
   // Export singleton to global window scope
-  window.CareSphereAPI = new CareSphereAPIClient();
+  const apiClient = new CareSphereAPIClient();
+  apiClient.resolveDefaultApiUrl = resolveDefaultApiUrl;
+  window.CareSphereAPI = apiClient;
 
   // Perform background health check on load
   if (typeof window !== "undefined") {

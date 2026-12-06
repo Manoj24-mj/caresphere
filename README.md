@@ -257,7 +257,14 @@ Variables verified in `backend/src/server.js`, `backend/src/app.js`, `backend/sr
 | `CLIENT_URL` | Comma-separated allowed CORS origins (`http://localhost:5500`, `3000`, `5000` auto-added in non-production) | Required in `production` | `https://caresphere.example.gov.in` |
 | `TRUST_PROXY` | Set `"1"` when behind nginx/ALB/reverse proxy (auto-enabled in `production`) | Optional | `1` |
 | `ENFORCE_HTTPS` | Set `"true"` in `production` to reject plain-HTTP `/api/*` (`403`) & redirect HTTP | Optional | `true` |
-| `REDIS_URL` | Optional connection string placeholder recognized by rate-limiter metadata | Optional | `redis://localhost:6379` |
+| `SERVE_FRONTEND` | Set `"true"` if Express should also serve root SPA static files securely | Optional (default `false`) | `false` |
+| `REDIS_URL` | Optional shared Redis connection URL (`rediss://` TLS enforced in production) | Optional (`fail_closed` in prod) | `rediss://:password@redis.internal:6379/0` |
+| `REDIS_FAIL_POLICY` | Behavior on Redis outage (`fail_closed` -> `503` vs `degraded_memory`) | Optional (default `fail_closed`) | `fail_closed` |
+| `HMS_PROVIDER_TYPE` / `HMS_API_BASE_URL` | External Hospital/HMS adapter config (`REST_HMS` / `FHIR_R4`) | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `REST_HMS` |
+| `AMBULANCE_CAD_ENABLED` / `AMBULANCE_CAD_API_URL` | External 108 CAD dispatch endpoint & HMAC webhook secret | Optional (default `false`) | `false` |
+| `ABDM_ENV` / `ABDM_GATEWAY_URL` | Official ABDM HIP/HIU gateway sandbox/production config | Optional (`blocked` until onboarded) | `blocked` |
+| `AADHAAR_VERIFICATION_ENABLED` | Strictly opt-in UIDAI KUA/AUA flag (disabled by default) | Optional (default `false`) | `false` |
+| `SMS_GATEWAY_URL` / `DLT_ENTITY_ID` | DLT-compliant SMS, email, and push delivery configuration | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `<configured-at-launch>` |
 
 ### Generating Cryptographically Random Secrets
 ```bash
@@ -305,6 +312,7 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 |---|---|---|---|
 | `GET` | `/` | Public | Service metadata and API welcome payload |
 | `GET` | `/api/health` | Public | Server & PostgreSQL connectivity plus honest `integrations` flags |
+| `GET` | `/api/ready` | Public | Strict readiness probe returning `200` when DB is up or `503` when DB is down |
 
 ### Authentication (`/api/auth`)
 | Method | Endpoint | Auth / Role | Description |
@@ -466,8 +474,11 @@ CareSphere is suitable for evaluation, academic demonstration, and local integra
 
 ## 17. Deployment and Production Readiness
 
-General deployment requirements and operational checklists are maintained in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md), including:
-- Enforcing `NODE_ENV=production`, TLS PostgreSQL connections (`DATABASE_URL`), strict `CLIENT_URL` allowlist, `TRUST_PROXY=1`, and `ENFORCE_HTTPS=true` behind a reverse proxy (nginx/ALB/Cloudflare).
+**Current Integration Verdict:** **Integration Implementation Complete — External Provider Activation Pending**
+
+General deployment requirements, provider onboarding checklists, Redis HA/outage policy (`REDIS_FAIL_POLICY=fail_closed`), webhook security controls, and rollback runbooks are maintained in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md), including:
+- Enforcing `NODE_ENV=production`, TLS PostgreSQL connections (`DATABASE_URL`), TLS Redis connections (`rediss://`), strict `CLIENT_URL` allowlist, `TRUST_PROXY=1`, and `ENFORCE_HTTPS=true` behind a reverse proxy (nginx/ALB/Cloudflare).
+- Production integration endpoints (`/api/integrations/status`, `/api/integrations/hms/sync`, `/api/integrations/webhooks/ambulance-cad`, `/api/integrations/webhooks/abdm`) backed by adapter status state machines reporting `BLOCKED_EXTERNAL_ACCESS` honestly until institutional credentials are provisioned.
 - Managing high-entropy `JWT_SECRET` and `DOCUMENT_ENCRYPTION_KEY` via secret managers, plus auditing any pre-Phase-15 unencrypted documents before production launch.
 - Running non-destructive `pg_dump --format=custom` backups and staging `pg_restore` verification drills alongside `npx prisma migrate deploy`.
 - Monitoring runtime dependencies (note: `npm audit` in `backend/` reports `4 high` transitive advisories in the `prisma` CLI devDependency path `prisma -> @prisma/config -> {deepmerge-ts (GHSA-ggr8-5vv4-36mx), effect (GHSA-7589-6fvf-x4pw)}`, while direct Express runtime packages reported zero advisories; these remain unresolved until a coordinated Prisma major upgrade can be validated without breaking migrations).
