@@ -14,6 +14,8 @@ const medicineRoutes = require("./medicineRoutes");
 const ambulanceRoutes = require("./ambulanceRoutes");
 const medicalRecordRoutes = require("./medicalRecordRoutes");
 const prescriptionRoutes = require("./prescriptionRoutes");
+const privacyRoutes = require("./privacyRoutes");
+const chatRoutes = require("./chatRoutes");
 
 // Health check endpoint
 router.get("/health", async (req, res) => {
@@ -24,6 +26,13 @@ router.get("/health", async (req, res) => {
     version: "1.0.0",
     activeNode: "bengaluru",
     database: dbConnected ? "connected" : "unavailable",
+    integrations: {
+      postgresqlPersistence: dbConnected,
+      realTimeHospitalTelemetry: false,
+      liveEmergency108Dispatch: false,
+      realAadhaarAbdmVerification: false,
+      externalSmsPushGateway: false
+    },
     timestamp: new Date().toISOString()
   });
 });
@@ -44,5 +53,7 @@ router.use("/ambulances", ambulanceRoutes);
 router.use("/ambulance-requests", ambulanceRoutes);
 router.use("/medical-records", medicalRecordRoutes);
 router.use("/prescriptions", prescriptionRoutes);
+router.use("/privacy", privacyRoutes);
+router.use("/chat", chatRoutes);
 
 module.exports = router;

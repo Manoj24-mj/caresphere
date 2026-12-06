@@ -802,3 +802,96 @@ html[data-contrast="high"][data-theme="dark"] .nav-item.active {
   color: #FFFFFF !important;
   border: 2px solid #FFFFFF !important;
 }
+
+/* Onboarding, Consent & Mobile Nav Dark/High-Contrast Overrides */
+html[data-theme="dark"] .onboarding {
+  background: #0B1220 !important;
+  color: #F1F5F9 !important;
+}
+html[data-theme="dark"] .onboarding-title,
+html[data-theme="dark"] .role-card-title,
+html[data-theme="dark"] .privacy-note strong {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .role-card.is-selected {
+  background: rgba(37, 99, 235, 0.2) !important;
+  border-color: #60A5FA !important;
+}
+html[data-theme="dark"] .onboarding-back,
+html[data-theme="dark"] .onboarding-secondary,
+html[data-theme="dark"] .choice-chip,
+html[data-theme="dark"] .privacy-note,
+html[data-theme="dark"] .req-legend {
+  background: #16233B !important;
+  border-color: #2A3B58 !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] .wizard-track {
+  background: #1E293B !important;
+}
+html[data-theme="dark"] .consent-item {
+  background: #111C30 !important;
+  border-color: #2A3B58 !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] .consent-item:hover {
+  background: #1A2942 !important;
+  border-color: #60A5FA !important;
+}
+html[data-theme="dark"] .consent-item:has(input:checked) {
+  background: rgba(37, 99, 235, 0.22) !important;
+  border-color: #60A5FA !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="dark"] .mobile-nav {
+  background: rgba(15, 23, 42, 0.96) !important;
+  border-top-color: #2A3B58 !important;
+}
+html[data-theme="dark"] .mobile-nav .nav-item {
+  color: #CBD5E1 !important;
+}
+html[data-theme="dark"] .mobile-nav .nav-item.active {
+  background: #1E3A8A !important;
+  color: #FFFFFF !important;
+}
+html[data-contrast="high"]:not([data-theme="dark"]) .role-card,
+html[data-contrast="high"]:not([data-theme="dark"]) .wizard-panel,
+html[data-contrast="high"]:not([data-theme="dark"]) .consent-item,
+html[data-contrast="high"]:not([data-theme="dark"]) .privacy-note,
+html[data-contrast="high"]:not([data-theme="dark"]) .mobile-nav {
+  background: #FFFFFF !important;
+  border-color: #0F172A !important;
+  color: #000000 !important;
+}
+html[data-contrast="high"][data-theme="dark"] .role-card,
+html[data-contrast="high"][data-theme="dark"] .wizard-panel,
+html[data-contrast="high"][data-theme="dark"] .consent-item,
+html[data-contrast="high"][data-theme="dark"] .privacy-note,
+html[data-contrast="high"][data-theme="dark"] .mobile-nav {
+  background: #090D16 !important;
+  border-color: #93C5FD !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="dark"] .live-freshness {
+  background: rgba(6, 95, 70, 0.25) !important;
+  border-color: #059669 !important;
+  color: #A7F3D0 !important;
+}
+html[data-theme="dark"] .fallback-freshness {
+  background: rgba(146, 64, 14, 0.25) !important;
+  border-color: #D97706 !important;
+  color: #FDE68A !important;
+}
+html[data-theme="dark"] .live-freshness .button.ghost {
+  background: #0F172A !important;
+  color: #E2E8F0 !important;
+  border-color: #10B981 !important;
+}
+html[data-theme="dark"] .med-tab-btn {
+  color: #CBD5E1 !important;
+}
+html[data-theme="dark"] .med-tab-btn.is-active {
+  background: #1E3A8A !important;
+  color: #FFFFFF !important;
+  border-color: #3B82F6 !important;
+}

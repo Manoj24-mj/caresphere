@@ -19,6 +19,8 @@ function formatSafeUserResponse(user) {
     role: user.role,
     cityId: user.cityId,
     isVerified: user.isVerified,
+    privacyPolicyVersion: user.privacyPolicyVersion || null,
+    privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt || null,
     createdAt: user.createdAt,
     profile: user.profile
   };
@@ -259,7 +261,33 @@ async function changePassword(req, res, next) {
 
     await recordAudit(req.user.id, "USER_PASSWORD_CHANGE", "USER", req.user.id, req);
 
-    return success(res, { passwordUpdated: true }, "Password updated successfully.");
+    return success(
+      res,
+      { passwordUpdated: true, sessionsRevoked: true },
+      "Password updated and previous sessions revoked. Please sign in again."
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Record Patient Privacy Policy Acknowledgement
+ * POST /api/users/me/privacy-ack
+ */
+async function acknowledgePrivacyPolicy(req, res, next) {
+  try {
+    const version = String(req.body?.version || "2026-12-05-v1").trim().slice(0, 40);
+    if (!version) {
+      return error(res, "Privacy policy version is required.", 400);
+    }
+
+    const updated = await userRepository.recordPrivacyAcknowledgement(req.user.id, version);
+    await recordAudit(req.user.id, "PRIVACY_POLICY_ACKNOWLEDGED", "PRIVACY_POLICY", version, req, {
+      version
+    });
+
+    return success(res, formatSafeUserResponse(updated), "Privacy policy acknowledgement recorded.");
   } catch (err) {
     next(err);
   }
@@ -268,5 +296,6 @@ async function changePassword(req, res, next) {
 module.exports = {
   getProfile,
   updateProfile,
-  changePassword
+  changePassword,
+  acknowledgePrivacyPolicy
 };

@@ -62,7 +62,7 @@ function validateJwtConfig(env = process.env) {
 
   return {
     secret: rawSecret,
-    expiresIn: env.JWT_EXPIRES_IN || "7d",
+    expiresIn: env.JWT_EXPIRES_IN || "1h",
     nodeEnv
   };
 }
@@ -72,7 +72,7 @@ function getJwtSecret(env = process.env) {
 }
 
 function getJwtExpiresIn(env = process.env) {
-  return env.JWT_EXPIRES_IN || "7d";
+  return env.JWT_EXPIRES_IN || "1h";
 }
 
 module.exports = {

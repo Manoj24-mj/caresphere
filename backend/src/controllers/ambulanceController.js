@@ -49,11 +49,17 @@ async function requestAmbulance(req, res, next) {
 /**
  * Track Emergency Ambulance Dispatch
  * GET /api/ambulance-requests/:id/tracking
+ * Public access returns minimal status only (no PII).
+ * Full dispatch details require authenticated owner, AMBULANCE_STAFF, or valid scoped tracking token.
  */
 async function getAmbulanceTracking(req, res, next) {
   try {
     const { id } = req.params;
-    const request = await ambulanceRepository.getDispatchTrackingById(id);
+    const trackingToken = req.headers["x-tracking-token"] || req.query.token || null;
+    const request = await ambulanceRepository.getDispatchTrackingById(id, {
+      user: req.user || null,
+      trackingToken: trackingToken ? String(trackingToken) : null
+    });
     if (!request) {
       return error(res, `Emergency request '${id}' not found.`, 404);
     }

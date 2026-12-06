@@ -6,7 +6,7 @@ const medicalRecordRepository = require("../repositories/medicalRecordRepository
 const documentStorage = require("../services/documentStorage");
 
 /**
- * Get Patient Private Medical Vault (Private by default)
+ * Get Patient Private Medical Vault (Private by default, Patient Owner Only)
  * GET /api/medical-records/me
  */
 async function getMyRecords(req, res, next) {
@@ -37,7 +37,7 @@ async function listDocuments(req, res, next) {
 }
 
 /**
- * Upload Real Medical Document Bytes + Register PostgreSQL Metadata Atomically
+ * Upload Encrypted Medical Document + Register PostgreSQL Metadata Atomically
  * POST /api/medical-records/documents
  */
 async function uploadDocument(req, res, next) {
@@ -64,7 +64,6 @@ async function uploadDocument(req, res, next) {
       ? fields.category.trim().slice(0, 100)
       : "Lab Report";
 
-    // Store validated file bytes outside public web root using safe generated filename
     savedStorage = await documentStorage.savePrivateDocument({
       buffer: uploadedFile.buffer,
       mimeType: uploadedFile.mimeType,
@@ -78,17 +77,22 @@ async function uploadDocument(req, res, next) {
       storagePath: savedStorage.storageKey,
       fileSize: savedStorage.fileSize,
       mimeType: savedStorage.mimeType,
-      accessLevel: "PROTECTED"
+      accessLevel: "PROTECTED",
+      encryptionAlgorithm: savedStorage.encryptionAlgorithm,
+      encryptionKeyId: savedStorage.encryptionKeyId,
+      encryptionIv: savedStorage.encryptionIv,
+      encryptionAuthTag: savedStorage.encryptionAuthTag,
+      wrappedDek: savedStorage.wrappedDek
     });
 
     await recordAudit(userId, "UPLOAD_MEDICAL_DOCUMENT", "DOCUMENT", formatted.id, req, {
       category,
-      mimeType: savedStorage.mimeType
+      mimeType: savedStorage.mimeType,
+      encrypted: true
     });
 
-    return success(res, formatted, "Medical document uploaded and registered in your health vault.", 201);
+    return success(res, formatted, "Medical document encrypted, uploaded, and registered in your health vault.", 201);
   } catch (err) {
-    // Compensating cleanup so failed DB persistence never leaves orphan files in storage
     if (savedStorage?.storageKey) {
       await documentStorage.deletePrivateDocument(savedStorage.storageKey).catch(() => {});
     }
@@ -97,7 +101,7 @@ async function uploadDocument(req, res, next) {
 }
 
 /**
- * Download Private Medical Document
+ * Download Private Medical Document (Patient Owner or Scoped Authorized Doctor Only)
  * GET /api/medical-records/documents/:id/download
  */
 async function downloadDocument(req, res, next) {
@@ -111,12 +115,15 @@ async function downloadDocument(req, res, next) {
 
     const authorized = await medicalRecordRepository.canAccessMedicalDocument(doc, req.user);
     if (!authorized) {
-      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DOWNLOAD", "DOCUMENT", doc.id, req);
+      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DOWNLOAD", "DOCUMENT", doc.patientId, req, {
+        documentId: doc.id
+      });
       return error(res, "Access denied. You are not authorized to download this medical document.", 403);
     }
 
-    const fileBuffer = await documentStorage.readPrivateDocument(doc.storagePath);
-    await recordAudit(req.user.id, "DOWNLOAD_MEDICAL_DOCUMENT", "DOCUMENT", doc.id, req, {
+    const fileBuffer = await documentStorage.readPrivateDocument(doc.storagePath, doc);
+    await recordAudit(req.user.id, "DOWNLOAD_MEDICAL_DOCUMENT", "DOCUMENT", doc.patientId, req, {
+      documentId: doc.id,
       mimeType: doc.mimeType
     });
 
@@ -134,7 +141,7 @@ async function downloadDocument(req, res, next) {
 }
 
 /**
- * Delete Private Medical Document (Owner or Admin)
+ * Delete Private Medical Document (Strict Patient Owner Only — No Admin Override)
  * DELETE /api/medical-records/documents/:id
  */
 async function deleteDocument(req, res, next) {
@@ -146,16 +153,18 @@ async function deleteDocument(req, res, next) {
       return error(res, "Requested medical document not found.", 404);
     }
 
-    const isAdmin = String(req.user?.role || "").toUpperCase() === "ADMINISTRATOR";
-    if (!isAdmin && doc.patientId !== req.user?.id) {
-      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DELETE", "DOCUMENT", doc.id, req);
-      return error(res, "Access denied. Only the document owner can delete this record.", 403);
+    if (String(req.user?.role || "").toUpperCase() !== "PATIENT" || doc.patientId !== req.user?.id) {
+      await recordAudit(req.user?.id, "DENIED_DOCUMENT_DELETE", "DOCUMENT", doc.patientId, req, {
+        documentId: doc.id
+      });
+      return error(res, "Access denied. Only the patient document owner can delete this record.", 403);
     }
 
     await medicalRecordRepository.deleteMedicalDocumentById(doc.id);
     await documentStorage.deletePrivateDocument(doc.storagePath).catch(() => {});
 
-    await recordAudit(req.user.id, "DELETE_MEDICAL_DOCUMENT", "DOCUMENT", doc.id, req, {
+    await recordAudit(req.user.id, "DELETE_MEDICAL_DOCUMENT", "DOCUMENT", doc.patientId, req, {
+      documentId: doc.id,
       category: doc.category
     });
 
@@ -178,13 +187,13 @@ async function generateAccessPass(req, res, next) {
 
     await medicalRecordRepository.createAccessPass(userId, code, expiresAtDate);
 
-    // Never log access-pass codes in audit logs or console output
     await recordAudit(userId, "GENERATE_DOCTOR_ACCESS_PASS", "ACCESS_PASS", userId, req, { expiresAt });
 
     return success(res, {
       passCode: code,
       expiresAt,
-      durationMinutes: 15
+      durationMinutes: 15,
+      scope: "READ_VAULT"
     }, "Temporary clinician access pass generated. Share this code with your doctor.");
   } catch (err) {
     next(err);
@@ -192,7 +201,7 @@ async function generateAccessPass(req, res, next) {
 }
 
 /**
- * Doctor Verifies Access Pass to Access Patient Records
+ * Doctor Verifies Access Pass to Access Patient Records (DOCTOR Role Only)
  * POST /api/medical-records/access-pass/verify
  */
 async function verifyAccessPass(req, res, next) {
@@ -213,7 +222,6 @@ async function verifyAccessPass(req, res, next) {
       return error(res, "Invalid or expired clinician access pass.", 403);
     }
 
-    // Never log access-pass codes in audit logs
     await recordAudit(req.user?.id, "DOCTOR_REDEEM_ACCESS_PASS", "MEDICAL_VAULT", result.patient.id, req);
 
     return success(res, result, "Clinician access pass verified. Patient health vault unlocked.");
@@ -223,7 +231,7 @@ async function verifyAccessPass(req, res, next) {
 }
 
 /**
- * Revoke Clinician Access Pass
+ * Revoke Active Clinician Access Passes
  * POST /api/medical-records/access-pass/revoke
  */
 async function revokeAccessPass(req, res, next) {
@@ -238,6 +246,144 @@ async function revokeAccessPass(req, res, next) {
   }
 }
 
+/**
+ * Patient Lists Active & Historical Access Grants (Scope, Expiry, Revocation Status)
+ * GET /api/medical-records/access-grants
+ */
+async function getAccessGrants(req, res, next) {
+  try {
+    const grants = await medicalRecordRepository.listPatientAccessGrants(req.user.id);
+    return success(res, grants, "Access grants retrieved.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Patient Revokes a Specific Access Grant by ID
+ * POST /api/medical-records/access-grants/:grantId/revoke
+ */
+async function revokeAccessGrantById(req, res, next) {
+  try {
+    const updated = await medicalRecordRepository.revokeSpecificAccessGrant(req.user.id, req.params.grantId);
+    if (!updated) {
+      return error(res, "Access grant not found.", 404);
+    }
+
+    await recordAudit(req.user.id, "REVOKE_DOCTOR_ACCESS_PASS", "ACCESS_PASS", req.user.id, req, {
+      grantId: updated.id
+    });
+
+    return success(res, { id: updated.id, revoked: true }, "Clinician access grant revoked.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Patient Views Recent Medical-Record Access History
+ * GET /api/medical-records/access-history
+ */
+async function getAccessHistory(req, res, next) {
+  try {
+    const history = await medicalRecordRepository.listPatientAccessHistory(req.user.id);
+    return success(res, history, "Medical record access history retrieved.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Controlled Break-Glass Emergency Access (DOCTOR or AMBULANCE_STAFF Only)
+ * POST /api/medical-records/emergency-access
+ */
+async function requestEmergencyAccess(req, res, next) {
+  try {
+    const { patientIdentifier, patientId, reason, caseReference } = req.body || {};
+    const targetIdentifier = patientIdentifier || patientId;
+
+    if (!targetIdentifier || !String(targetIdentifier).trim()) {
+      return error(res, "patientIdentifier is required for emergency access.", 400);
+    }
+    if (typeof reason !== "string" || reason.trim().length < 15) {
+      return error(res, "A clear clinical emergency reason (at least 15 characters) is required.", 400);
+    }
+    if (typeof caseReference !== "string" || caseReference.trim().length < 4) {
+      return error(res, "A valid emergency caseReference is required.", 400);
+    }
+
+    const result = await medicalRecordRepository.createEmergencyBreakGlassAccess({
+      patientIdentifier: targetIdentifier,
+      requesterId: req.user.id,
+      reason,
+      caseReference
+    });
+
+    if (!result) {
+      return error(res, "Target patient account not found.", 404);
+    }
+
+    await recordAudit(req.user.id, "EMERGENCY_BREAK_GLASS_ACCESS", "MEDICAL_VAULT", result.patient.id, req, {
+      grantId: result.grant.id,
+      caseReference: result.grant.caseReference,
+      scope: result.grant.scope,
+      expiresAt: result.grant.expiresAt
+    });
+
+    return success(
+      res,
+      result,
+      "Time-limited break-glass emergency summary granted and logged for privacy review.",
+      201
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Administrator Emergency Access Compliance Review Queue (No Clinical Content Exposed)
+ * GET /api/medical-records/emergency-access/review
+ */
+async function listEmergencyAccessReview(req, res, next) {
+  try {
+    const rows = await medicalRecordRepository.listEmergencyAccessForReview();
+    return success(res, rows, "Emergency access audit queue retrieved.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Administrator Marks Break-Glass Event as ACKNOWLEDGED or FLAGGED
+ * PATCH /api/medical-records/emergency-access/:id/review
+ */
+async function reviewEmergencyAccess(req, res, next) {
+  try {
+    const status = String(req.body?.reviewStatus || "").trim().toUpperCase();
+    if (!["ACKNOWLEDGED", "FLAGGED"].includes(status)) {
+      return error(res, "reviewStatus must be ACKNOWLEDGED or FLAGGED.", 400);
+    }
+
+    const updated = await medicalRecordRepository.reviewEmergencyAccessGrant({
+      grantId: req.params.id,
+      reviewerId: req.user.id,
+      status
+    });
+    if (!updated) {
+      return error(res, "Emergency access grant not found.", 404);
+    }
+
+    await recordAudit(req.user.id, "REVIEW_EMERGENCY_BREAK_GLASS", "EMERGENCY_ACCESS", updated.id, req, {
+      reviewStatus: updated.reviewStatus
+    });
+
+    return success(res, updated, "Emergency access review status recorded.");
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getMyRecords,
   listDocuments,
@@ -246,5 +392,11 @@ module.exports = {
   deleteDocument,
   generateAccessPass,
   verifyAccessPass,
-  revokeAccessPass
+  revokeAccessPass,
+  getAccessGrants,
+  revokeAccessGrantById,
+  getAccessHistory,
+  requestEmergencyAccess,
+  listEmergencyAccessReview,
+  reviewEmergencyAccess
 };
