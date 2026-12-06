@@ -40,6 +40,16 @@ CareSphere is a unified civic healthcare resource availability, appointment coor
 - **Intended Users:** Citizens/patients, clinicians (`DOCTOR`, `NURSE`), facility/depot staff (`HOSPITAL_STAFF`, `BLOOD_BANK_STAFF`, `SUPPLIER`), emergency responders (`AMBULANCE_STAFF`), and governance/compliance personnel (`GOVERNMENT`, `ADMINISTRATOR`).
 - **Active Healthcare Node:** `bengaluru` (Bengaluru Urban, Karnataka) is configured as `status: "active"` with seeded hospital, bed, doctor, blood bank, medicine, and ambulance records in PostgreSQL. Additional Indian cities exist in the database as `status: "upcoming"` placeholders for multi-city onboarding.
 
+### Implementation Milestones Included in This Branch
+| Phase / Milestone | Scope Delivered |
+|---|---|
+| **Phases 1–9 (Core Services & UI)** | Bengaluru healthcare node, Hospital/Bed/Doctor/Blood/Medicine/Ambulance discovery UI, PostgreSQL + Prisma relational backend, CareGuide interactive walkthrough, PredictAI CSV helpers |
+| **Phases 10–12 (Persistence, Vault & Auth)** | Real PostgreSQL CRUD/service APIs, authenticated citizen Health Vault document upload/download, patient registration & JWT auth |
+| **Phase 13 (Profile & App Settings)** | Dedicated Patient Profile & Settings workspace, Light/Dark/System theme engine, typography/contrast/reduced-motion/density accessibility tokens, `en`/`kn`/`hi` localization |
+| **Phase 15 (Security, Privacy & Least Privilege)** | AES-256-GCM at-rest document encryption, fail-fast production secret checks, `tokenVersion` JWT revocation, endpoint rate limiters, scoped ambulance tracking, patient-only Vault RBAC, 6-digit clinician pass & break-glass audit trail, privacy policy acknowledgement, `403 POLICE_ACCESS_DISABLED` |
+| **Phase 16 (AI Chatbot & Topbar Cleanup)** | Persistent floating `Ask CareSphere` launcher & panel, `POST /api/chat` grounded PostgreSQL summaries, offline fallback, Help Center drawer coordination, removal of topbar API status pill & redundant header language `<select>` |
+| **Final Integration & QA Hardening** | Authenticated patient-only `POST /api/appointments` & `GET /api/appointments/my` with duplicate/past-date guards, exact blood/medicine inventory row ID updates, zero-`sessionStorage` medical record caching (`memoryMedicalRecordsCache`), honest dispatch/telemetry notices, `X-Powered-By` disabled, query-redacted logs, mobile Nav Settings shortcut, dark onboarding polish, operational runbook & complete README |
+
 ---
 
 ## 2. Project Objectives
