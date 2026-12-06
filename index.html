@@ -11,8 +11,11 @@
   <link rel="stylesheet" href="assets/caresphere-theme.css">
   <link rel="stylesheet" href="assets/predictai.css">
   <link rel="stylesheet" href="assets/caresphere-guide.css">
+  <link rel="stylesheet" href="assets/caresphere-chatbot.css">
+  <script src="assets/caresphere-preferences.js"></script>
   <script src="assets/caresphere-3d.js"></script>
   <script src="assets/caresphere-guide.js"></script>
+  <script src="assets/caresphere-chatbot.js"></script>
   <script src="assets/caresphere-api.js"></script>
   <script src="assets/predictai-core.js"></script>
   <script src="assets/predictai.js"></script>
@@ -72,7 +75,14 @@
     button { cursor: pointer; }
     a { color: inherit; text-decoration: none; }
     .app { min-height: 100vh; }
-    .app[aria-hidden="true"] { visibility: hidden; }
+    .app[aria-hidden="true"] { display: none; }
+    .care-symbol-defs {
+      position: absolute;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
     .brand-symbol { width: 34px; height: 34px; }
 
     /* Modern Sidebar */
@@ -150,6 +160,11 @@
     .role-switch select, .language {
       height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: white;
       color: var(--ink); font-size: 12px; font-weight: 600; outline: none; transition: border-color 0.15s;
+    }
+    .role-badge {
+      display: inline-flex; align-items: center; height: 38px; padding: 0 12px;
+      border: 1px solid var(--line); border-radius: 10px; background: #F8FAFC;
+      color: var(--ink); font-size: 12px; font-weight: 600; user-select: none;
     }
     .role-switch select:focus, .language:focus { border-color: var(--blue); }
     .icon-button {
@@ -612,7 +627,7 @@
 
     .splash-controls {
       display: flex; flex-direction: column; align-items: center; gap: 14px;
-      margin-top: 22px; width: 100%; max-width: 440px;
+      margin-top: 22px; width: 100%; max-width: 580px;
       animation: intro-fade-in 0.8s ease 1.1s backwards;
     }
     .splash-actions-row {
@@ -801,11 +816,12 @@
       .welcome-hero-art { display: none; }
       .mobile-nav {
         position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center;
-        justify-content: space-around; height: 64px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(16px);
+        justify-content: flex-start; gap: 4px; overflow-x: auto; scrollbar-width: none; height: 64px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(16px);
         border-top: 1px solid var(--line); padding: 0 8px max(4px, env(safe-area-inset-bottom));
       }
+      .mobile-nav::-webkit-scrollbar { display: none; }
       .mobile-nav .nav-item {
-        flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 6px;
+        flex: 0 0 auto; min-width: 66px; flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 8px;
         font-size: 10.5px; font-weight: 650; color: #64748B; border-radius: 8px; text-align: center;
       }
       .mobile-nav .nav-item.active { background: #EFF6FF; color: var(--blue); box-shadow: none; }
@@ -821,8 +837,8 @@
       .topbar .location-badge { display: none; }
       .top-spacer { display: none; }
       .role-switch { grid-column: 2; grid-row: 1; }
-      .role-switch select { max-width: 95px; }
-      .topbar .language { grid-column: 3; grid-row: 1; max-width: 76px; }
+      .role-switch select, .role-badge { max-width: 115px; overflow: hidden; text-overflow: ellipsis; }
+      .topbar #authActionBtn { grid-column: 3; grid-row: 1; justify-self: end; }
       .search { grid-column: 1 / -1; grid-row: 2; width: 100%; }
       .icon-button { display: none; }
       .topbar-emergency-btn { display: none; }
@@ -833,6 +849,7 @@
       .role-grid { grid-template-columns: 1fr; }
       .wizard-layout { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
+      .med-docs-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     }
 
     /* City Selector Badge & Modal */
@@ -1014,10 +1031,83 @@
     }
     .report-metric-row strong { color: #0F172A; }
     .report-metric-row span { color: #475569; }
+
+    /* Dark-mode compatibility for inline utility blocks across service & vault modules */
+    html[data-theme="dark"] [style*="background:#FFFFFF" i],
+    html[data-theme="dark"] [style*="background: #FFFFFF" i],
+    html[data-theme="dark"] [style*="background:#FFF;" i] {
+      background: #111C30 !important;
+      color: #F1F5F9 !important;
+    }
+    html[data-theme="dark"] [style*="background:#F8FAFD" i],
+    html[data-theme="dark"] [style*="background: #F8FAFD" i],
+    html[data-theme="dark"] [style*="background:#F8FAFC" i],
+    html[data-theme="dark"] [style*="background: #F8FAFC" i],
+    html[data-theme="dark"] [style*="background:#F1F5F9" i],
+    html[data-theme="dark"] [style*="background: #F1F5F9" i] {
+      background: #16233B !important;
+      color: #E2E8F0 !important;
+      border-color: #2A3B58 !important;
+    }
+    html[data-theme="dark"] [style*="background:#EFF6FF" i],
+    html[data-theme="dark"] [style*="background: #EFF6FF" i],
+    html[data-theme="dark"] [style*="background:#DBEAFE" i] {
+      background: #132544 !important;
+      color: #DBEAFE !important;
+      border-color: #2563EB !important;
+    }
+    html[data-theme="dark"] [style*="background:#ECFDF5" i] {
+      background: #064E3B !important;
+      color: #D1FAE5 !important;
+      border-color: #10B981 !important;
+    }
+    html[data-theme="dark"] [style*="background:#FEF2F2" i] {
+      background: #450A0A !important;
+      color: #FECACA !important;
+      border-color: #EF4444 !important;
+    }
+    html[data-theme="dark"] [style*="background:#FFFBEB" i] {
+      background: #422006 !important;
+      color: #FDE68A !important;
+      border-color: #D97706 !important;
+    }
+    html[data-theme="dark"] [style*="color:#0F172A" i],
+    html[data-theme="dark"] [style*="color: #0F172A" i],
+    html[data-theme="dark"] [style*="color:#1E293B" i],
+    html[data-theme="dark"] [style*="color: #1E293B" i],
+    html[data-theme="dark"] [style*="color:#101B35" i],
+    html[data-theme="dark"] [style*="color:#334155" i],
+    html[data-theme="dark"] [style*="color: #334155" i] {
+      color: #F1F5F9 !important;
+    }
+    html[data-theme="dark"] [style*="color:#475569" i],
+    html[data-theme="dark"] [style*="color: #475569" i],
+    html[data-theme="dark"] [style*="color:#64748B" i],
+    html[data-theme="dark"] [style*="color: #64748B" i] {
+      color: #CBD5E1 !important;
+    }
+    html[data-theme="dark"] [style*="color:#1E3A8A" i],
+    html[data-theme="dark"] [style*="color:#1E40AF" i],
+    html[data-theme="dark"] [style*="color:#1D4ED8" i] {
+      color: #93C5FD !important;
+    }
+    html[data-theme="dark"] [style*="color:#047857" i],
+    html[data-theme="dark"] [style*="color:#065F46" i] {
+      color: #6EE7B7 !important;
+    }
+    html[data-theme="dark"] [style*="color:#991B1B" i],
+    html[data-theme="dark"] [style*="color:#B91C1C" i],
+    html[data-theme="dark"] [style*="color:#DC2626" i] {
+      color: #FCA5A5 !important;
+    }
+    html[data-theme="dark"] [style*="color:#B45309" i],
+    html[data-theme="dark"] [style*="color:#92400E" i] {
+      color: #FCD34D !important;
+    }
   </style>
 </head>
 <body>
-  <svg class="care-symbol-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <svg class="care-symbol-defs" width="0" height="0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <linearGradient id="sphere-gradient" x1="8" y1="10" x2="91" y2="92" gradientUnits="userSpaceOnUse"><stop stop-color="#397CE0"/><stop offset="1" stop-color="#25AD99"/></linearGradient>
       <linearGradient id="core-gradient" x1="32" y1="32" x2="68" y2="70" gradientUnits="userSpaceOnUse"><stop stop-color="#3D7DDF"/><stop offset="1" stop-color="#27AA99"/></linearGradient>
@@ -1086,7 +1176,8 @@
         <span class="story-part sub-part">One connection. A world of care.</span>
       </div>
       <div class="splash-controls">
-        <div class="splash-actions-row">
+        <div class="splash-actions-row" style="flex-wrap:wrap;">
+          <button class="welcome-profile-button splash-profile-btn" id="splashSignInBtn" type="button" style="background:#0F766E;color:#FFFFFF !important;">Sign In</button>
           <button class="welcome-profile-button splash-profile-btn" id="continueButton" type="button">Create a profile</button>
         </div>
         <div class="splash-lang-bar">
@@ -1111,9 +1202,9 @@
         <p>Our care team is here to help you find your way.</p>
         <button type="button" data-action="help">Contact support&nbsp; →</button>
       </div>
-      <div class="side-profile">
+      <div class="side-profile" id="sideProfileCard" role="button" tabindex="0" title="Account & Sign In" style="cursor:pointer;">
         <div class="avatar">G</div>
-        <div><div class="profile-name">Guest</div><div class="profile-role" id="profileRole">Patient account</div></div>
+        <div><div class="profile-name">Guest</div><div class="profile-role" id="profileRole">Not signed in</div></div>
         <span class="profile-more">···</span>
       </div>
     </aside>
@@ -1134,25 +1225,10 @@
           <span id="currentCityLabel">Bengaluru, KA</span>
           <span class="city-chevron" aria-hidden="true">▾</span>
         </div>
-        <div id="apiStatusBadge" class="api-status-badge" role="button" tabindex="0" title="CareSphere REST API status (Click to refresh)" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;padding:5px 10px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;color:#64748B;cursor:pointer;transition:all 0.15s ease;">
-          <span id="apiStatusDot" style="width:7px;height:7px;border-radius:50%;background:#94A3B8;display:inline-block;"></span>
-          <span id="apiStatusText">Checking API...</span>
-        </div>
         <div class="top-spacer"></div>
-        <label class="role-switch"><span>Viewing as</span><select id="roleSelect" aria-label="Switch role">
-          <option value="patient">Patient / Citizen</option>
-          <option value="doctor">Doctor</option>
-          <option value="nurse">Nurse / Medical Staff</option>
-          <option value="hospital">Hospital Staff</option>
-          <option value="ambulance">Ambulance Staff</option>
-          <option value="blood">Blood Bank Staff</option>
-          <option value="supplier">Pharmacy / Supplier</option>
-          <option value="government">Government Official</option>
-          <option value="admin">System Administrator</option>
-        </select></label>
-        <select class="language" data-language aria-label="Language"><option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option></select>
-        <button class="icon-button" type="button" id="replayIntroBtn" aria-label="Replay intro animation" title="Replay intro animation">🎬</button>
+        <div class="role-switch" aria-label="Active role view"><span>Viewing as</span><span class="role-badge" id="roleDisplay">Patient / Citizen</span></div>
         <button class="icon-button" type="button" aria-label="Notifications" data-action="notifications" title="System Notifications">🔔<span class="notification-dot"></span></button>
+        <button class="button small secondary" type="button" id="authActionBtn" data-action="open-login" style="min-height:36px;padding:0 12px;white-space:nowrap;">Sign In</button>
         <button class="topbar-emergency-btn" type="button" aria-label="Emergency SOS" data-action="sos">🚨&nbsp; <span>Emergency SOS</span></button>
       </header>
 
@@ -1181,7 +1257,7 @@
 
   <script>
     const roleInfo = {
-      patient: { label: "Patient account", nav: [["Home","⌂"],["Hospitals","✚","Hospitals","hospitals"],["Beds","▦","Beds","beds"],["Doctors","♧","Doctors","doctors"],["Blood Bank","♡","Blood Bank","blood"],["Medicines","＋","Medicines","medicines"],["Ambulance","↗","Ambulance","ambulances"],["Medical Records","▤","Medical Records","records"],["Help","?","Help",null,null,"help"]] },
+      patient: { label: "Patient account", nav: [["Home","⌂"],["Hospitals","✚","Hospitals","hospitals"],["Beds","▦","Beds","beds"],["Doctors","♧","Doctors","doctors"],["Blood Bank","♡","Blood Bank","blood"],["Medicines","＋","Medicines","medicines"],["Ambulance","↗","Ambulance","ambulances"],["Medical Records","▤","Medical Records","records"],["Profile & Settings","⚙","Profile & Settings","profile"],["Help","?","Help",null,null,"help"]] },
       doctor: { label: "Doctor · pending verification", nav: [["Dashboard","⌂"],["My patients","♧"],["Appointments","▦"],["Prescriptions","▤"],["Referrals","↗"]] },
       nurse: { label: "Nurse · pending verification", nav: [["Dashboard","⌂"],["Patients","♧"],["Assigned tasks","▦"],["Emergency","✚"],["Ward","▤"],["Shift","◷"]] },
       hospital: { label: "Hospital staff · pending verification", nav: [["Dashboard","⌂"],["Patients","♧"],["Resources","▦"],["PredictAI","◎","PredictAI"],["Emergency","✚"],["Referrals","↗"],["Reports","▤"]] },
@@ -1535,6 +1611,12 @@
         lastFetchedCity: null,
         lastFetchTime: null
       },
+      appointments: {
+        loading: false,
+        items: [],
+        error: null,
+        loadedForUserId: null
+      },
       blood: {
         loading: false,
         error: null,
@@ -1563,9 +1645,48 @@
         loading: false,
         error: null,
         source: "baseline",
-        lastFetchTime: null
+        lastFetchTime: null,
+        grants: [],
+        emergencyGrants: [],
+        grantsLoading: false,
+        grantsError: null,
+        history: [],
+        historyLoading: false,
+        revokingGrantId: null
+      },
+      privacy: {
+        loading: false,
+        policy: null,
+        error: null,
+        ackSaving: false
+      },
+      profile: {
+        loading: false,
+        saving: false,
+        passwordSaving: false,
+        editMode: false,
+        confirmClearLocal: false,
+        error: null,
+        successMsg: null,
+        appError: null,
+        appFeedback: null,
+        prefError: null,
+        prefSuccessMsg: null,
+        passwordError: null,
+        passwordSuccessMsg: null
       }
     };
+
+    function formatUpdatedLabel(rawUpdated) {
+      if (!rawUpdated) return "Update time unavailable";
+      const text = String(rawUpdated).trim();
+      if (!text) return "Update time unavailable";
+      const parsed = Date.parse(text);
+      if (!Number.isNaN(parsed) && /^\d{4}-\d{2}-\d{2}T/.test(text)) {
+        return new Date(parsed).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      }
+      return text;
+    }
 
     function normalizeHospitalFromApi(item) {
       return {
@@ -1576,7 +1697,7 @@
         location: item.locationArea || item.location || "Central District, Bengaluru",
         address: item.address || "Bengaluru",
         distance: typeof item.distanceKm === "number" ? item.distanceKm : (item.distance || 0),
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         status: item.status || "Available",
         phone: item.phone || "+91 80 2200 0000",
         facilities: Array.isArray(item.facilities) ? item.facilities : ["24x7 Emergency", "Diagnostics"],
@@ -1718,6 +1839,43 @@
       }
 
       render();
+
+      if (window.CareSphereAPI?.getToken() && window.CareSphereAPI?.getUser()?.role === "PATIENT") {
+        fetchMyAppointmentsFromAPI(force);
+      }
+    }
+
+    async function fetchMyAppointmentsFromAPI(force = false) {
+      if (!window.CareSphereAPI) return;
+      const token = window.CareSphereAPI.getToken();
+      const user = window.CareSphereAPI.getUser();
+      if (!token || !user || user.role !== "PATIENT") {
+        apiResourceState.appointments = { loading: false, items: [], error: null, loadedForUserId: null };
+        return;
+      }
+      if (!force && apiResourceState.appointments.loadedForUserId === user.id && !apiResourceState.appointments.error) {
+        return;
+      }
+      apiResourceState.appointments.loading = true;
+      apiResourceState.appointments.error = null;
+      render();
+      try {
+        const res = await window.CareSphereAPI.getMyAppointments();
+        apiResourceState.appointments.loading = false;
+        if (res.success && Array.isArray(res.data)) {
+          apiResourceState.appointments.items = res.data;
+          apiResourceState.appointments.loadedForUserId = user.id;
+          apiResourceState.appointments.error = null;
+        } else if (res.status === 401) {
+          clearAuthenticatedUiState();
+        } else if (!res.offline) {
+          apiResourceState.appointments.error = res.error || "Unable to load booked appointments.";
+        }
+      } catch (err) {
+        apiResourceState.appointments.loading = false;
+        apiResourceState.appointments.error = err.message || "Unable to load booked appointments.";
+      }
+      render();
     }
 
     function normalizeBloodFromApi(item) {
@@ -1739,7 +1897,7 @@
         distance: dist,
         status: item.status || (item.units > 3 ? "Available" : item.units > 0 ? "Limited" : "Unavailable"),
         units: typeof item.units === "number" ? item.units : 0,
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         compatible: Array.isArray(item.compatible) ? item.compatible : [item.group],
         _source: "api"
       };
@@ -1800,6 +1958,7 @@
     function normalizeMedicineFromApi(item) {
       return {
         id: item.id || `med-${item.name.toLowerCase().replace(/\s+/g, "-")}`,
+        inventoryId: item.inventoryId || item.id,
         city: item.cityId || item.city || "bengaluru",
         name: item.name,
         strength: item.strength || "",
@@ -1810,7 +1969,7 @@
         providerType: item.providerType || "Government pharmacy",
         location: item.location || "Central District, Bengaluru",
         distance: typeof item.distanceKm === "number" ? item.distanceKm : (typeof item.distance === "number" ? item.distance : 2.5),
-        updated: item.updated || "Live API registry",
+        updated: formatUpdatedLabel(item.updated),
         _source: "api"
       };
     }
@@ -2014,22 +2173,18 @@
       doctorAccess: { code: null, expiresAt: null, active: false }
     };
 
+    let memoryMedicalRecordsCache = null;
+
     function getMedicalRecords() {
-      try {
-        const stored = sessionStorage.getItem("caresphere-medical-records");
-        if (stored) return JSON.parse(stored);
-      } catch (e) {
-        console.error("Error reading medical records:", e);
-      }
-      return defaultMedicalRecords;
+      return memoryMedicalRecordsCache || defaultMedicalRecords;
     }
 
     function saveMedicalRecords(data) {
+      memoryMedicalRecordsCache = data || null;
       try {
-        sessionStorage.setItem("caresphere-medical-records", JSON.stringify(data));
-      } catch (e) {
-        console.error("Error saving medical records:", e);
-      }
+        sessionStorage.removeItem("caresphere-medical-records");
+        localStorage.removeItem("caresphere-medical-records");
+      } catch (e) {}
     }
 
     function normalizeMedicalRecordsFromApi(data) {
@@ -2055,6 +2210,208 @@
           active: Boolean(data.accessPass.active)
         } : (data.doctorAccess || { code: null, expiresAt: null, active: false })
       };
+    }
+
+    const roleDisplayNames = {
+      patient: "Patient / Citizen",
+      doctor: "Doctor",
+      nurse: "Nurse / Medical Staff",
+      hospital: "Hospital Staff",
+      ambulance: "Ambulance Staff",
+      blood: "Blood Bank Staff",
+      supplier: "Pharmacy / Supplier",
+      government: "Government Official",
+      admin: "System Administrator"
+    };
+
+    function mapBackendRoleToViewRole(backendRole) {
+      const upper = String(backendRole || "PATIENT").toUpperCase();
+      if (upper === "DOCTOR") return "doctor";
+      if (upper === "NURSE") return "nurse";
+      if (upper === "HOSPITAL_STAFF" || upper === "HOSPITAL_ADMIN") return "hospital";
+      if (upper === "AMBULANCE_STAFF") return "ambulance";
+      if (upper === "BLOOD_BANK_STAFF" || upper === "BLOOD_BANK_ADMIN") return "blood";
+      if (upper === "SUPPLIER" || upper === "PHARMACY_ADMIN") return "supplier";
+      if (upper === "GOVERNMENT") return "government";
+      if (upper === "ADMINISTRATOR" || upper === "SYSTEM_ADMIN") return "admin";
+      return "patient";
+    }
+
+    function updateRoleDisplay(roleKey = currentRole) {
+      const el = document.getElementById("roleDisplay");
+      if (el) {
+        el.textContent = roleDisplayNames[roleKey] || "Patient / Citizen";
+      }
+    }
+
+    let latestPreferenceSyncSeq = 0;
+    let isApplyingServerLanguage = false;
+
+    function applyUserPreferredLanguage(user) {
+      const lang = user?.profile?.preferredLanguage;
+      if (lang && ["en", "kn", "hi"].includes(lang)) {
+        document.querySelectorAll("[data-language]").forEach(sel => {
+          sel.value = lang;
+        });
+        if (window.CareSphereLocalization && typeof window.CareSphereLocalization.setLanguage === "function") {
+          if (document.documentElement.lang !== lang) {
+            isApplyingServerLanguage = true;
+            try {
+              window.CareSphereLocalization.setLanguage(lang);
+            } finally {
+              isApplyingServerLanguage = false;
+            }
+          }
+        }
+      }
+    }
+
+    document.addEventListener("caresphere-languagechange", (e) => {
+      const lang = e?.detail?.language;
+      if (isApplyingServerLanguage || !lang || !["en", "kn", "hi"].includes(lang)) return;
+      if (window.CareSphereAPI?.getToken()) {
+        const cachedUser = window.CareSphereAPI.getUser();
+        if (cachedUser?.profile?.preferredLanguage !== lang) {
+          const seq = ++latestPreferenceSyncSeq;
+          window.CareSphereAPI.updateMyProfile({ preferredLanguage: lang }).then(res => {
+            if (seq === latestPreferenceSyncSeq && res.success && res.data && serviceState.page === "profile") {
+              render();
+            }
+          }).catch(() => {});
+        }
+      }
+    });
+
+    function syncPreferencesOnUserSession(user, { pushIfLocalNewer = true } = {}) {
+      applyUserPreferredLanguage(user);
+      if (!window.CareSpherePreferences) return;
+
+      const reconciled = window.CareSpherePreferences.reconcileWithServerPreferences(user?.profile?.appPreferences);
+      if (reconciled.shouldSyncUp && pushIfLocalNewer && window.CareSphereAPI?.getToken()) {
+        const seq = ++latestPreferenceSyncSeq;
+        window.CareSphereAPI.updateMyProfile({ appPreferences: reconciled.preferences }).then(res => {
+          if (seq === latestPreferenceSyncSeq && res.success && res.data) {
+            window.CareSphereAPI.setUser(res.data);
+          }
+        }).catch(() => {});
+      }
+    }
+
+    function persistAppPreferencesPatch(patch) {
+      if (!window.CareSpherePreferences) return;
+      const result = window.CareSpherePreferences.updatePreferences(patch);
+      apiResourceState.profile.appFeedback = "Application preferences applied.";
+      apiResourceState.profile.appError = null;
+      render();
+
+      if (window.CareSphereAPI?.getToken()) {
+        const seq = ++latestPreferenceSyncSeq;
+        window.CareSphereAPI.updateMyProfile({ appPreferences: result.preferences }).then(res => {
+          if (seq !== latestPreferenceSyncSeq) return;
+          if (res.success && res.data) {
+            apiResourceState.profile.appFeedback = "Application preferences saved to your account.";
+            if (serviceState.page === "profile") render();
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          }
+        }).catch(() => {});
+      }
+    }
+
+    function clearAuthenticatedUiState() {
+      if (window.CareSphereAPI) {
+        window.CareSphereAPI.clearSession();
+      }
+      memoryMedicalRecordsCache = null;
+      apiResourceState.appointments = {
+        loading: false,
+        items: [],
+        error: null,
+        loadedForUserId: null
+      };
+      try {
+        sessionStorage.removeItem("caresphere-medical-records");
+        sessionStorage.removeItem("caresphere-profile");
+        localStorage.removeItem("caresphere-medical-records");
+      } catch (e) {}
+      currentRole = "patient";
+      activeNav = roleInfo.patient.nav[0][0];
+      apiResourceState.records = {
+        loading: false,
+        error: null,
+        source: "baseline",
+        lastFetchTime: null,
+        grants: [],
+        emergencyGrants: [],
+        grantsLoading: false,
+        grantsError: null,
+        history: [],
+        historyLoading: false,
+        revokingGrantId: null
+      };
+      apiResourceState.privacy = {
+        loading: false,
+        policy: null,
+        error: null,
+        ackSaving: false
+      };
+      apiResourceState.profile = {
+        loading: false,
+        saving: false,
+        passwordSaving: false,
+        editMode: false,
+        confirmClearLocal: false,
+        error: null,
+        successMsg: null,
+        appError: null,
+        appFeedback: null,
+        prefError: null,
+        prefSuccessMsg: null,
+        passwordError: null,
+        passwordSuccessMsg: null
+      };
+      updateAuthUI();
+    }
+
+    function updateAuthUI() {
+      const api = window.CareSphereAPI;
+      const token = api ? api.getToken() : null;
+      const user = api && token ? api.getUser() : null;
+      const authBtn = document.getElementById("authActionBtn");
+      const profileNameEl = document.querySelector(".profile-name");
+      const avatarEl = document.querySelector(".avatar");
+      const profileRoleEl = document.getElementById("profileRole");
+
+      if (token && user) {
+        const mappedRole = mapBackendRoleToViewRole(user.role);
+        if (currentRole !== mappedRole) {
+          currentRole = mappedRole;
+          activeNav = roleInfo[currentRole].nav[0][0];
+        }
+        const displayName = user.profile?.fullName || user.mobile || "CareSphere Patient";
+        const initials = displayName.split(/\s+/).filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase() || "CP";
+        if (profileNameEl) profileNameEl.textContent = displayName;
+        if (avatarEl) avatarEl.textContent = initials;
+        if (profileRoleEl) {
+          profileRoleEl.textContent = user.role === "PATIENT" ? "Verified Patient Account" : `Verified ${user.role}`;
+        }
+        if (authBtn) {
+          authBtn.textContent = "Sign Out";
+          authBtn.dataset.action = "logout";
+        }
+        updateRoleDisplay(currentRole);
+      } else {
+        if (profileNameEl) profileNameEl.textContent = "Guest";
+        if (avatarEl) avatarEl.textContent = "G";
+        if (profileRoleEl) profileRoleEl.textContent = "Not signed in";
+        if (authBtn) {
+          authBtn.textContent = "Sign In";
+          authBtn.dataset.action = "open-login";
+        }
+        updateRoleDisplay(currentRole);
+      }
     }
 
     async function fetchMedicalRecordsFromAPI(force = false) {
@@ -2088,10 +2445,10 @@
         } else if (res.status === 401) {
           apiResourceState.records.source = "baseline";
           apiResourceState.records.error = "Session expired or authentication required. Please sign in to access your personal health vault.";
-          window.CareSphereAPI.clearSession();
+          clearAuthenticatedUiState();
         } else if (res.status === 403) {
           apiResourceState.records.source = "baseline";
-          apiResourceState.records.error = "Access denied. Only registered patients and administrators can access this medical vault.";
+          apiResourceState.records.error = "Access denied. Only the owning registered patient can open the full Health Vault.";
         } else if (res.offline) {
           apiResourceState.records.source = "baseline";
           apiResourceState.records.error = null;
@@ -2104,7 +2461,53 @@
         apiResourceState.records.source = "baseline";
         apiResourceState.records.error = err.message || "Failed to communicate with medical records vault API.";
       }
+      render();
+    }
 
+    async function fetchMedicalConsentDataFromAPI(force = false) {
+      if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) return;
+      if (apiResourceState.records.grantsLoading && !force) return;
+
+      apiResourceState.records.grantsLoading = true;
+      apiResourceState.records.historyLoading = true;
+      apiResourceState.records.grantsError = null;
+      render();
+
+      try {
+        const [grantsRes, historyRes] = await Promise.all([
+          window.CareSphereAPI.getAccessGrants(),
+          window.CareSphereAPI.getAccessHistory()
+        ]);
+        apiResourceState.records.grantsLoading = false;
+        apiResourceState.records.historyLoading = false;
+
+        if (grantsRes.status === 401 || historyRes.status === 401) {
+          clearAuthenticatedUiState();
+          render();
+          return;
+        }
+
+        if (grantsRes.success && grantsRes.data) {
+          apiResourceState.records.grants = Array.isArray(grantsRes.data.clinicianPasses)
+            ? grantsRes.data.clinicianPasses
+            : [];
+          apiResourceState.records.emergencyGrants = Array.isArray(grantsRes.data.emergencyGrants)
+            ? grantsRes.data.emergencyGrants
+            : [];
+        } else if (!grantsRes.offline && grantsRes.error) {
+          apiResourceState.records.grantsError = grantsRes.error;
+        }
+
+        if (historyRes.success) {
+          apiResourceState.records.history = Array.isArray(historyRes.data)
+            ? historyRes.data
+            : [];
+        }
+      } catch (err) {
+        apiResourceState.records.grantsLoading = false;
+        apiResourceState.records.historyLoading = false;
+        apiResourceState.records.grantsError = "Unable to load consent grants and access history.";
+      }
       render();
     }
 
@@ -2210,6 +2613,8 @@
           experience.hidden = true;
           experience.setAttribute("aria-hidden", "true");
           document.body.classList.remove("has-intro");
+          window.CareSphereGuide?.updateVisibility?.();
+          window.CareSphereChatbot?.updateVisibility?.();
         }, 500);
       }
       document.getElementById("onboarding").setAttribute("aria-hidden", "true");
@@ -2217,8 +2622,9 @@
       app.setAttribute("aria-hidden", "false");
       app.removeAttribute("inert");
       document.body.classList.remove("has-intro");
-      document.getElementById("roleSelect").value = currentRole;
+      updateRoleDisplay(currentRole);
       window.CareSphereGuide?.updateVisibility?.();
+      window.CareSphereChatbot?.updateVisibility?.();
     }
 
     function replayIntroAnimation() {
@@ -2535,8 +2941,13 @@
         const id = input.name;
         if (grouped.has(id)) return;
         grouped.add(id);
-        wizard.values[id] = Array.from(form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(id)}"]:checked`)).map(option => option.value || true);
-        if (wizard.values[id].length === 1 && wizard.values[id][0] === true) wizard.values[id] = true;
+        const allWithName = form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(id)}"]`);
+        const checkedBoxes = Array.from(allWithName).filter(option => option.checked);
+        if (allWithName.length === 1 && !allWithName[0].hasAttribute("value")) {
+          wizard.values[id] = checkedBoxes.length === 1;
+        } else {
+          wizard.values[id] = checkedBoxes.map(option => option.value);
+        }
       });
       form.querySelectorAll("input[name],select[name],textarea[name]").forEach(input => {
         if (input.type === "file" || input.type === "checkbox") return;
@@ -2632,7 +3043,7 @@
       const profileName = wizard.values.fullName || "CareSphere user";
       document.querySelector(".profile-name").textContent = profileName;
       document.querySelector(".avatar").textContent = profileName.split(/\s+/).map(part=>part[0]).slice(0,2).join("").toUpperCase();
-      document.querySelector("#roleSelect").value = currentRole;
+      updateRoleDisplay(currentRole);
       const languageLabels = {English:"en",Kannada:"kn",Hindi:"hi"};
       document.querySelectorAll("[data-language]").forEach(selector => { selector.value = languageLabels[wizard.values.language] || "en"; });
       document.getElementById("onboarding").classList.remove("is-open");
@@ -2696,7 +3107,7 @@
       render();
       document.querySelector(".profile-name").textContent = profileName;
       document.querySelector(".avatar").textContent = profileName.split(/\s+/).map(part=>part[0]).slice(0,2).join("").toUpperCase();
-      document.querySelector("#roleSelect").value = currentRole;
+      updateRoleDisplay(currentRole);
       document.getElementById("profileRole").textContent = roleInfo[currentRole].label;
       document.getElementById("profileReminder").hidden = false;
       document.getElementById("onboarding").classList.remove("is-open");
@@ -2835,10 +3246,11 @@
     function navMarkup(mobile = false) {
       let items = roleInfo[currentRole].nav;
       if (mobile && currentRole === "patient") {
-        items = items.filter(([name, , label]) => ["Home", "Hospitals", "Beds", "Doctors", "Blood Bank", "Medicines", "Ambulance", "Medical Records"].includes(label || name));
+        items = items.filter(([name, , label]) => ["Home", "Hospitals", "Beds", "Doctors", "Blood Bank", "Medicines", "Ambulance", "Medical Records", "Profile & Settings"].includes(label || name));
       }
       const markup = items.map(([name, icon, label = name, route, href, action]) => {
         const active = route ? serviceState.page === route : !href && !action && activeNav === name;
+        const displayLabel = mobile && label === "Profile & Settings" ? "Settings" : label;
         const attributes = [
           `class="nav-item${active ? " active" : ""}"`,
           href ? `href="${href}"` : 'type="button"',
@@ -2848,7 +3260,7 @@
           active ? 'aria-current="page"' : ""
         ].filter(Boolean).join(" ");
         const element = href ? "a" : "button";
-        return `<${element} ${attributes}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></${element}>`;
+        return `<${element} ${attributes}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${displayLabel}</span></${element}>`;
       }).join("");
       if (mobile && currentRole === "patient") {
         return `${markup}<button class="nav-item" type="button" data-action="sos" aria-label="Emergency SOS"><span class="nav-icon" aria-hidden="true">✚</span><span>Emergency SOS</span></button>`;
@@ -2858,14 +3270,18 @@
     function renderNav() {
       document.getElementById("sidebarNav").innerHTML = navMarkup();
       document.getElementById("mobileNav").innerHTML = navMarkup(true);
-      document.getElementById("profileRole").textContent = roleInfo[currentRole].label;
+      const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken() && window.CareSphereAPI.getUser());
+      const user = isSignedIn ? window.CareSphereAPI.getUser() : null;
+      document.getElementById("profileRole").textContent = user
+        ? (user.role === "PATIENT" ? "Verified Patient Account" : `Verified ${user.role}`)
+        : roleInfo[currentRole].label;
     }
     function sectionHeading(title, subtitle) {
       return `<div class="heading-row"><div><div class="breadcrumbs">CareSphere&nbsp; / &nbsp;${title}</div><h1 id="pageTitle" tabindex="-1">${title}</h1><p class="subheading">${subtitle}</p></div></div>`;
     }
     function statCards(stats) {
       const colors = ["", "teal", "purple", "orange"];
-      return stats.map(([value, label, icon], index) => `<article class="stat-card"><div class="stat-top"><span class="stat-icon ${colors[index]}">${icon}</span><span class="stat-trend">Live</span></div><div class="stat-value">${value}</div><div class="stat-label">${label}</div></article>`).join("");
+      return stats.map(([value, label, icon], index) => `<article class="stat-card"><div class="stat-top"><span class="stat-icon ${colors[index]}">${icon}</span><span class="stat-trend">Preview</span></div><div class="stat-value">${value}</div><div class="stat-label">${label}</div></article>`).join("");
     }
 
     function renderPatientHome() {
@@ -2917,7 +3333,7 @@
         <article class="patient-data-card">
           <div class="patient-data-top">
             <span class="patient-data-icon">${iconSvg}</span>
-            <span class="stat-live-dot" title="Live regional sync active"></span>
+            <span class="stat-live-dot" title="${apiResourceState.hospitals.source === "api" ? "PostgreSQL registry synced" : "Sample offline baseline (not live verified)"}"></span>
           </div>
           <strong>${value}</strong>
           <span>${label}</span>
@@ -3053,19 +3469,6 @@
               <button class="button secondary small" type="button" data-service-route="records" data-records-tab="profile">Access Control</button>
             </article>
           </div>
-        </section>
-
-        <section class="patient-section" aria-labelledby="guide-card-title">
-          <div class="guide-home-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:20px 24px;border-radius:18px;background:linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%);color:#FFFFFF;box-shadow:0 8px 24px rgba(15,23,42,0.14);">
-            <div style="display:flex;align-items:center;gap:14px;">
-              <span style="font-size:32px;line-height:1;" aria-hidden="true">💡</span>
-              <div>
-                <h3 id="guide-card-title" style="margin:0;font-size:16px;font-weight:750;color:#FFFFFF;">CareSphere Interactive User Guide</h3>
-                <p style="margin:4px 0 0;font-size:13px;color:#93C5FD;line-height:1.5;">Learn how to navigate hospitals, bed availability, doctors, medicines, blood stock, and emergency ambulance services.</p>
-              </div>
-            </div>
-            <button class="button" type="button" data-action="guide" style="white-space:nowrap;background:#3B82F6;color:#FFFFFF;border:0;font-weight:750;box-shadow:0 4px 12px rgba(59,130,246,0.35);">Open Guide &amp; Tour&nbsp; →</button>
-          </div>
         </section>`;
     }
 
@@ -3098,22 +3501,28 @@
 
       if (state.source === "api") {
         return `
-          <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
-            <div style="display:flex;align-items:center;gap:7px;">
-              <span style="width:8px;height:8px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;"></span>
-              <span><strong>Live CareSphere ${entityLabel}:</strong> Synchronized with Municipal PostgreSQL Node (${state.lastFetchTime || "Just now"}).</span>
+          <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
+            <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
+              <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;flex-shrink:0;"></span>
+              <div>
+                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")}).</div>
+                <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Local PostgreSQL registry only — external live hospital HMS telemetry, e-RaktKosh, ABDM/Aadhaar, and live 108/112 CAD dispatch remain inactive.</div>
+              </div>
             </div>
-            <button class="button ghost small" type="button" data-action="${refreshAction}" title="Re-fetch live registry data" style="padding:2px 8px;font-size:11px;min-height:24px;border:1px solid #6EE7B7;background:#fff;">↻ Refresh</button>
+            <button class="button ghost small" type="button" data-action="${refreshAction}" title="Re-fetch registry data" style="padding:4px 10px;font-size:11.5px;min-height:30px;border:1px solid #6EE7B7;background:#fff;">↻ Refresh</button>
           </div>`;
       }
 
       return `
-        <div class="service-freshness fallback-freshness" style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;margin:10px 0 16px;">
-          <div style="display:flex;align-items:center;gap:7px;">
-            <span style="width:8px;height:8px;border-radius:50%;background:#F59E0B;display:inline-block;"></span>
-            <span><strong>Local Demonstration Baseline:</strong> Backend API offline. Demonstrating sample baseline figures (Not live verified).</span>
+        <div class="service-freshness fallback-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;margin:10px 0 16px;">
+          <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
+            <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#F59E0B;display:inline-block;flex-shrink:0;"></span>
+            <div>
+              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — demonstrating offline sample figures (Update time unavailable).</div>
+              <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Illustrative offline data only. Start or reconnect the CareSphere backend for PostgreSQL records.</div>
+            </div>
           </div>
-          <button class="button secondary small" type="button" data-action="${retryAction}" style="padding:2px 8px;font-size:11px;min-height:24px;">Connect API</button>
+          <button class="button secondary small" type="button" data-action="${retryAction}" style="padding:4px 10px;font-size:11.5px;min-height:30px;">Retry API</button>
         </div>`;
     }
 
@@ -3134,7 +3543,7 @@
       const city = getActiveCity();
       const services = [
         ["hospitals", "✚", "Hospital Availability", `Search verified hospitals, facilities, addresses and contact numbers in ${city.name}.`],
-        ["beds", "▦", "Bed Availability", "Compare real-time General, ICU and Emergency bed counts with capacity bars."],
+        ["beds", "▦", "Bed Availability", "Compare General, ICU and Emergency bed counts reported in the city registry."],
         ["doctors", "♧", "Doctor Availability", "Specialist and physician directory, OPD working hours, hospital attachments and booking."],
         ["blood", "♡", "Blood Availability", "Live blood bank stock by blood group, compatibility guide and donor units."],
         ["medicines", "＋", "Medicine Availability", "Search medicine inventory across hospital pharmacies, suppliers and Jan Aushadhi Kendras."],
@@ -3482,7 +3891,7 @@
             <span><strong>Data Source:</strong> ${d._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="service-actions">
-            <button class="button small" type="button" data-action="book-doctor" data-doctor-name="${escapeHtml(d.name)}" data-doctor-specialty="${escapeHtml(d.specialty)}" data-doctor-facility="${escapeHtml(d.facility)}">Request Appointment</button>
+            <button class="button small" type="button" data-action="book-doctor" data-doctor-id="${escapeHtml(d.id)}" data-hospital-id="${escapeHtml(d.hospitalId || "")}" data-doctor-name="${escapeHtml(d.name)}" data-doctor-specialty="${escapeHtml(d.specialty)}" data-doctor-facility="${escapeHtml(d.facility)}">Request Appointment</button>
             <button class="button secondary small" type="button" data-service-route="hospital" data-hospital="${d.hospitalId || (d.facility === "District General Hospital" ? "district-general" : d.facility === "City Medical Centre" ? "city-medical" : "community-care")}">Hospital Profile</button>
           </div>
         </article>`;
@@ -3494,7 +3903,31 @@
           <button class="button small secondary" type="button" data-action="clear-doctor-filters">Clear Filters</button>
         </div>`;
 
-      return `${sectionHeading("Doctor Availability", `Specialists and physicians practicing in ${city.name}, ${city.state}`)}${serviceBackLink()}${serviceFreshness("doctors")}${errorNotice}
+      const isSignedInPatient = Boolean(window.CareSphereAPI?.getToken() && window.CareSphereAPI?.getUser()?.role === "PATIENT");
+      const appointmentsMarkup = isSignedInPatient ? `
+        <section class="detail-panel" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:15.5px;">My Booked Appointments</h2>
+            <span class="badge">${apiResourceState.appointments.items.length}</span>
+          </div>
+          ${apiResourceState.appointments.loading
+            ? `<p style="margin:0;font-size:12.5px;color:#64748B;">Loading your appointments...</p>`
+            : apiResourceState.appointments.items.length > 0
+              ? `<div style="display:grid;gap:8px;">
+                  ${apiResourceState.appointments.items.slice(0, 5).map(appt => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;">
+                      <div>
+                        <strong>${escapeHtml(appt.doctorName || "Clinician")}</strong>
+                        <div style="font-size:12px;color:#64748B;">${escapeHtml(appt.hospitalName || appt.specialty || "")} · ${escapeHtml(String(appt.appointmentDate || "").split("T")[0])} · ${escapeHtml(appt.timeSlot || "")}</div>
+                      </div>
+                      <span class="status-pill">${escapeHtml(appt.status || "CONFIRMED")}</span>
+                    </div>
+                  `).join("")}
+                </div>`
+              : `<p style="margin:0;font-size:12.5px;color:#64748B;">No active appointments booked yet.</p>`}
+        </section>` : "";
+
+      return `${sectionHeading("Doctor Availability", `Specialists and physicians practicing in ${city.name}, ${city.state}`)}${serviceBackLink()}${serviceFreshness("doctors")}${errorNotice}${appointmentsMarkup}
         <div class="service-tools">
           <input type="search" value="${escapeHtml(serviceState.doctorQuery || "")}" placeholder="Search doctor by name, specialty, or hospital..." aria-label="Search doctors" data-service-filter="doctorQuery">
           <select aria-label="Specialty filter" data-service-filter="doctorSpecialty">
@@ -3576,7 +4009,7 @@
           </div>
           <div class="service-actions" style="margin-top:12px;">
             <a class="button small" href="tel:${b.phone.replace(/\s+/g,'')}">Call Blood Bank</a>
-            <button class="staff-sim-badge" type="button" data-action="sim-blood" data-facility="${escapeHtml(b.facility)}" data-group="${b.group}">Staff: Update Units</button>
+            <button class="staff-sim-badge" type="button" data-action="sim-blood" data-blood-id="${escapeHtml(b.id)}" data-facility="${escapeHtml(b.facility)}" data-group="${b.group}">Staff: Update Units</button>
           </div>
         </article>`;
       }).join("");
@@ -3668,7 +4101,7 @@
           <div class="service-actions" style="margin-top:12px;">
             <button class="button small" type="button" data-service-route="pharmacy" data-medicine="${m.id}">View Pharmacy Details</button>
             <a class="button secondary small" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${m.provider}, ${m.location}`)}" target="_blank" rel="noopener noreferrer">Get Directions</a>
-            <button class="staff-sim-badge" type="button" data-action="sim-meds" data-medicine="${m.id}">Staff: Update Stock</button>
+            <button class="staff-sim-badge" type="button" data-action="sim-meds" data-medicine="${m.id}" data-inventory-id="${escapeHtml(m.inventoryId || m.id)}">Staff: Update Stock</button>
           </div>
         </article>`;
       }).join("");
@@ -3848,33 +4281,39 @@
       const etaDisplay = lastDispatch?.ambulance?.etaMinutes ? `~${lastDispatch.ambulance.etaMinutes} minutes` : (a.eta ? `~${a.eta} minutes` : "Calculating");
       const unitDisplay = lastDispatch?.ambulance?.id || a.id;
       const providerDisplay = lastDispatch?.ambulance?.provider || a.provider;
+      const isPublicMinimal = lastDispatch?.accessScope === "PUBLIC_MINIMUM";
+      const pickupDisplay = isPublicMinimal ? "Protected (sign in or tracking token required)" : (lastDispatch?.pickupAddress || r.pickup || "Central Bengaluru");
+      const destinationDisplay = lastDispatch?.destinationHospital || r.destination || "District General Hospital";
+      const patientDisplay = isPublicMinimal ? "Protected (private)" : (lastDispatch?.patientName || r.patientName || "Reported Patient");
+      const emergencyTypeDisplay = lastDispatch?.emergencyType || r.emergencyType || "Medical emergency";
 
       return `${sectionHeading("Emergency Dispatch Status", `Unit: Ambulance ${escapeHtml(unitDisplay)}`)}${serviceBackLink("Back to ambulances")}
         <section class="detail-panel">
           ${verifiedBadge}
+          <p class="service-notice warning" style="margin:0 0 14px;"><strong>Dispatch Scope Notice:</strong> Request recorded in CareSphere local database. Live 108/112 CAD dispatch &amp; real-time vehicle GPS telemetry are not connected — dial <strong>108</strong> or <strong>112</strong> directly for active emergencies.</p>
           <div class="tracking-status">
             <span class="service-hub-icon">↗</span>
             <div>
-              <strong style="font-size:16px;">Dispatch Request Active</strong>
-              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} assigned · Estimated arrival ${etaDisplay}</p>
+              <strong style="font-size:16px;">Dispatch Request Recorded</strong>
+              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} selected · Estimated baseline travel ${etaDisplay}${lastDispatch?.trackingToken ? " · Scoped dispatch token active" : ""}</p>
             </div>
           </div>
           <div class="detail-facts" style="margin-top:16px;">
             <div class="detail-fact"><span>Ambulance Unit</span><strong>${escapeHtml(unitDisplay)}</strong></div>
             <div class="detail-fact"><span>Provider</span><strong>${escapeHtml(providerDisplay)}</strong></div>
-            <div class="detail-fact"><span>Pickup Location</span><strong>${escapeHtml(r.pickup || "Central Bengaluru")}</strong></div>
-            <div class="detail-fact"><span>Destination</span><strong>${escapeHtml(r.destination || "District General Hospital")}</strong></div>
-            <div class="detail-fact"><span>Patient</span><strong>${escapeHtml(r.patientName || "Reported Patient")}</strong></div>
-            <div class="detail-fact"><span>Emergency Type</span><strong>${escapeHtml(r.emergencyType || "Medical emergency")}</strong></div>
+            <div class="detail-fact"><span>Pickup Location</span><strong>${escapeHtml(pickupDisplay)}</strong></div>
+            <div class="detail-fact"><span>Destination</span><strong>${escapeHtml(destinationDisplay)}</strong></div>
+            <div class="detail-fact"><span>Patient</span><strong>${escapeHtml(patientDisplay)}</strong></div>
+            <div class="detail-fact"><span>Emergency Type</span><strong>${escapeHtml(emergencyTypeDisplay)}</strong></div>
           </div>
           <div class="status-timeline" style="margin-top:20px;">
-            <div class="is-done">✓ Incident triage details recorded</div>
-            <div class="is-active">● Response vehicle dispatched (ETA ${etaDisplay})</div>
-            <div>○ Emergency department bed readiness notification sent</div>
+            <div class="is-done">✓ Dispatch request saved to CareSphere database</div>
+            <div class="is-active">● Contact assigned unit or dial 108/112 directly for active dispatch</div>
+            <div>○ Live 108 CAD &amp; vehicle GPS telemetry unavailable in this version</div>
           </div>
-          <div class="service-actions" style="margin-top:20px;display:flex;gap:10px;">
-            <a class="button emergency small" href="tel:${String(lastDispatch?.ambulance?.phone || a.phone).replace(/\s+/g,'')}">📞 Call Assigned Driver</a>
-            <button class="button secondary small" type="button" data-action="refresh-tracking" ${!lastDispatch ? "disabled" : ""}>↻ Refresh Live Status</button>
+          <div class="service-actions" style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="button emergency small" href="tel:${String(lastDispatch?.ambulance?.phone || a.phone).replace(/\s+/g,'')}">📞 Call Assigned Responder</a>
+            <button class="button secondary small" type="button" data-action="refresh-tracking" ${!lastDispatch ? "disabled" : ""}>↻ Refresh Request Status</button>
           </div>
         </section>`;
     }
@@ -3906,12 +4345,27 @@
         </div>` : "";
 
       const isLiveVault = apiResourceState.records.source === "api";
+      const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
+      const currentUserRole = window.CareSphereAPI?.getUser()?.role || null;
+      const isRestrictedNonPatient = isSignedIn && !isLiveVault && currentUserRole && currentUserRole !== "PATIENT";
       const vaultTitle = isLiveVault
-        ? `🔒 Authenticated Citizen Health Vault · Live Node Synchronized`
-        : `🔒 Private Client-Side Health Vault · Demonstration Baseline`;
+        ? `🔒 Private Citizen Health Vault · Encrypted & Node Synchronized`
+        : isRestrictedNonPatient
+          ? `🔒 Health Vault Restricted · Patient Ownership Enforced`
+          : `🔒 Private Citizen Health Vault · Sign In Required`;
       const vaultDescription = isLiveVault
-        ? `Your medical records, prescriptions and lab summaries are securely retrieved from your encrypted municipal health vault. Doctors can only view them when you grant an active access pass.`
-        : `Demonstrating local sample health records (Unauthenticated mode). Production records are private by default and require authorized patient login.`;
+        ? `Your medical records are strictly private, encrypted at rest, and never stored in browser localStorage or sessionStorage. Doctors can view records only when you generate a temporary 6-digit pass, or in a logged emergency break-glass event.`
+        : isRestrictedNonPatient
+          ? `Signed in as ${escapeHtml(currentUserRole)}. For patient privacy, only the owning registered PATIENT can open the personal Health Vault or browse patient records.`
+          : `Medical records are strictly private and never stored in localStorage or sessionStorage. Sign in or create a Patient account to access, upload, and manage your encrypted personal health records. Showing sample demonstration baseline below until signed in.`;
+      const vaultAuthBar = !isSignedIn ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:13px;">
+          <span><strong>Patient Authentication Required:</strong> Sign in to unlock your persistent Health Vault, real file uploads, and clinician access passes.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="button small" type="button" data-action="open-login">Sign In</button>
+            <button class="button small secondary" type="button" data-action="open-register">Create Patient Account</button>
+          </div>
+        </div>` : "";
 
       let tabContent = "";
       if (tab === "profile") {
@@ -4032,6 +4486,7 @@
             `).join("")}
           </div>` : `<p style="color:#64748B;font-size:13px;margin:0 0 16px;">No consultation history on file.</p>`;
 
+        const isAuthenticatedVault = apiResourceState.records.source === "api";
         const docRows = records.documents.length > 0 ? records.documents.map(doc => `
           <tr>
             <td><strong>📄 ${escapeHtml(doc.name)}</strong></td>
@@ -4039,8 +4494,16 @@
             <td>${escapeHtml(doc.date)}</td>
             <td>${escapeHtml(doc.size)}</td>
             <td><span class="med-badge normal">${escapeHtml(doc.access)}</span></td>
+            <td>
+              ${isAuthenticatedVault
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                     <button class="button small secondary" type="button" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-name="${escapeHtml(doc.name)}">Download</button>
+                     <button class="button small secondary" type="button" data-action="delete-doc" data-doc-id="${escapeHtml(doc.id)}">Delete</button>
+                   </div>`
+                : `<span style="color:#64748B;font-size:12px;">Sign in to manage files</span>`}
+            </td>
           </tr>
-        `).join("") : `<tr><td colspan="5" style="text-align:center;color:#64748B;padding:20px;">No medical documents registered yet. Click "＋ Upload Medical Document" above to register reports.</td></tr>`;
+        `).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748B;padding:20px;">No medical documents uploaded yet. Sign in and click "＋ Upload Medical Document" above to upload PDF, PNG, or JPEG reports.</td></tr>`;
 
         tabContent = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
@@ -4052,16 +4515,105 @@
           <h3>Uploaded Health Documents &amp; Certificates</h3>
           <table class="med-docs-table" style="margin-top:12px;">
             <thead>
-              <tr><th>Document Name</th><th>Category</th><th>Upload Date</th><th>File Size</th><th>Access State</th></tr>
+              <tr><th>Document Name</th><th>Category</th><th>Upload Date</th><th>File Size</th><th>Access State</th><th>Actions</th></tr>
             </thead>
             <tbody>
               ${docRows}
             </tbody>
           </table>
         </section>`;
+      } else if (tab === "consent") {
+        const grants = Array.isArray(apiResourceState.records.grants) ? apiResourceState.records.grants : [];
+        const emergencyGrants = Array.isArray(apiResourceState.records.emergencyGrants) ? apiResourceState.records.emergencyGrants : [];
+        const history = Array.isArray(apiResourceState.records.history) ? apiResourceState.records.history : [];
+        const grantRows = !isSignedIn
+          ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Sign in to manage active clinician access grants and view your Health Vault access audit log.</p>`
+          : apiResourceState.records.grantsLoading
+            ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Loading active access grants...</p>`
+            : grants.length > 0
+              ? `<table class="med-docs-table" style="margin-top:10px;">
+                  <thead><tr><th>Scope / Clinician</th><th>Status</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${grants.map(g => `
+                      <tr>
+                        <td><strong>${escapeHtml(g.scope || "READ_VAULT")}</strong><div style="font-size:11.5px;color:var(--cs-ink-muted,#64748B);">${escapeHtml(g.doctorName || "Clinician")}${g.facility ? ` · ${escapeHtml(g.facility)}` : ""}</div></td>
+                        <td><span class="med-badge ${g.active && !g.revokedAt ? "active" : "completed"}">${escapeHtml(g.status || (g.revokedAt ? "REVOKED" : g.active ? "ACTIVE" : "EXPIRED"))}</span></td>
+                        <td>${escapeHtml(formatProfileDate(g.grantedAt || g.createdAt))}</td>
+                        <td>${escapeHtml(formatProfileDate(g.expiresAt))}</td>
+                        <td>
+                          ${!g.revokedAt && new Date(g.expiresAt) > new Date()
+                            ? `<button class="button emergency small" type="button" data-action="revoke-access-grant" data-grant-id="${escapeHtml(g.id)}">Revoke Access</button>`
+                            : `<span style="color:var(--cs-ink-muted,#64748B);font-size:12px;">Inactive</span>`}
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>`
+              : `<div class="service-notice" style="margin-top:8px;">No clinician access grants have been generated yet. Your Health Vault remains strictly private.</div>`;
+
+        const emergencySection = !isSignedIn || emergencyGrants.length === 0 ? "" : `
+          <section class="detail-panel" style="margin-bottom:18px;">
+            <h3 style="margin-top:0;">Break-Glass Emergency Access Events</h3>
+            <table class="med-docs-table" style="margin-top:10px;">
+              <thead><tr><th>Case Ref</th><th>Responder</th><th>Clinical Reason</th><th>Status</th><th>Expires</th></tr></thead>
+              <tbody>
+                ${emergencyGrants.map(e => `
+                  <tr>
+                    <td><strong>${escapeHtml(e.caseReference)}</strong></td>
+                    <td>${escapeHtml(e.requesterName || "Clinician")} (${escapeHtml(e.requesterRole || "EMERGENCY")})</td>
+                    <td>${escapeHtml(e.reason || "")}</td>
+                    <td><span class="med-badge ${e.active ? "alert" : "completed"}">${escapeHtml(e.reviewStatus || "LOGGED")}</span></td>
+                    <td>${escapeHtml(formatProfileDate(e.expiresAt))}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </section>`;
+
+        const historyRows = !isSignedIn
+          ? ""
+          : apiResourceState.records.historyLoading
+            ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Loading access history...</p>`
+            : history.length > 0
+              ? `<table class="med-docs-table" style="margin-top:10px;">
+                  <thead><tr><th>Event</th><th>Role / Actor</th><th>Resource Scope</th><th>Timestamp</th></tr></thead>
+                  <tbody>
+                    ${history.slice(0, 15).map(h => `
+                      <tr>
+                        <td><strong>${escapeHtml(h.action || "ACCESS_EVENT")}</strong></td>
+                        <td>${escapeHtml(h.actorName || h.actorRole || "PATIENT")} (${escapeHtml(h.actorRole || "SYSTEM")})</td>
+                        <td>${escapeHtml(h.resourceType || "MEDICAL_VAULT")}</td>
+                        <td>${escapeHtml(new Date(h.timestamp || h.createdAt).toLocaleString("en-IN"))}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>`
+              : `<div class="service-notice" style="margin-top:8px;">No external access or break-glass events recorded on your Health Vault.</div>`;
+
+        tabContent = `
+        <div class="service-notice" style="margin-bottom:16px;border-left:4px solid #3B82F6;">
+          <strong>Patient Rights &amp; Strict Access Control:</strong> Administrators and non-clinical hospital staff cannot browse your medical documents. Police and law-enforcement access APIs remain disabled by default.
+        </div>
+        <section class="detail-panel" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 style="margin:0;">Active &amp; Recent Clinician Access Grants</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
+              <button class="button small" type="button" data-action="grant-doctor-access">Grant Doctor Access (6-Digit Pass)</button>
+            </div>
+          </div>
+          ${apiResourceState.records.grantsError ? `<p style="color:#B91C1C;font-size:12.5px;margin:8px 0 0;">${escapeHtml(apiResourceState.records.grantsError)}</p>` : ""}
+          ${grantRows}
+        </section>
+        ${emergencySection}
+        <section class="detail-panel">
+          <h3 style="margin-top:0;">Medical Record Access History</h3>
+          <p style="font-size:12.5px;color:var(--cs-ink-muted,#64748B);margin-top:0;">Audit trail of pass generations, revocations, document reads/uploads, and any logged break-glass emergency reviews.</p>
+          ${historyRows}
+        </section>`;
       }
 
-      return `${sectionHeading("Personal Medical Records Management", "Private-by-default citizen health vault: diagnoses, prescriptions, lab reports and clinician access control.")}${serviceBackLink()}${serviceFreshness("records")}${errorNotice}
+      return `${sectionHeading("Personal Medical Records Management", "Private-by-default citizen health vault: diagnoses, prescriptions, lab reports and clinician access control.")}${serviceBackLink()}${serviceFreshness("records")}${errorNotice}${vaultAuthBar}
         <div class="med-records-shell">
           <div class="med-privacy-banner">
             <div class="med-privacy-info">
@@ -4085,9 +4637,416 @@
             <button class="med-tab-btn ${tab === "prescriptions" ? "is-active" : ""}" type="button" data-records-tab="prescriptions">💊 Active Prescriptions (${records.prescriptions.length})</button>
             <button class="med-tab-btn ${tab === "labs" ? "is-active" : ""}" type="button" data-records-tab="labs">🧪 Verified Lab Reports (${records.labReports.length})</button>
             <button class="med-tab-btn ${tab === "consultations" ? "is-active" : ""}" type="button" data-records-tab="consultations">📋 Consultations &amp; Documents</button>
+            <button class="med-tab-btn ${tab === "consent" ? "is-active" : ""}" type="button" data-records-tab="consent">🛡️ Consent &amp; Access Log</button>
           </div>
 
           <div>${tabContent}</div>
+        </div>`;
+    }
+
+    /* 8B. PATIENT PROFILE & ACCOUNT SETTINGS */
+    async function fetchMyProfileFromAPI(force = false) {
+      if (!window.CareSphereAPI) return;
+      const token = window.CareSphereAPI.getToken();
+      if (!token) {
+        apiResourceState.profile.loading = false;
+        apiResourceState.profile.error = null;
+        return;
+      }
+      if (apiResourceState.profile.loading && !force) return;
+
+      apiResourceState.profile.loading = true;
+      apiResourceState.profile.error = null;
+      render();
+
+      try {
+        const res = await window.CareSphereAPI.getMyProfile();
+        apiResourceState.profile.loading = false;
+        if (res.success && res.data) {
+          syncPreferencesOnUserSession(res.data);
+          updateAuthUI();
+          render();
+        } else if (res.status === 401) {
+          clearAuthenticatedUiState();
+          render();
+          showToast("Your session has expired. Please sign in again.");
+        } else {
+          apiResourceState.profile.error = res.error || "Unable to load profile details from the server.";
+          render();
+        }
+      } catch (err) {
+        apiResourceState.profile.loading = false;
+        apiResourceState.profile.error = "Unable to connect to CareSphere user service.";
+        render();
+      }
+    }
+
+    function formatProfileDate(isoStr) {
+      if (!isoStr) return "Available in active session";
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return "Available in active session";
+      return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    }
+
+    function renderProfileAndSettings() {
+      const api = window.CareSphereAPI;
+      const token = api ? api.getToken() : null;
+      const user = api && token ? api.getUser() : null;
+      const pState = apiResourceState.profile;
+      const appPrefs = window.CareSpherePreferences
+        ? window.CareSpherePreferences.getPreferences()
+        : {
+            theme: "system",
+            fontSize: "default",
+            highContrast: false,
+            reducedMotion: false,
+            layoutDensity: "comfortable",
+            notificationPreferences: { appointmentReminders: true, medicalRecordUpdates: true, accountSecurityAlerts: true }
+          };
+      const resolvedTheme = window.CareSpherePreferences
+        ? window.CareSpherePreferences.resolveTheme(appPrefs.theme)
+        : "light";
+      const systemThemeLabel = resolvedTheme === "dark" ? "Dark" : "Light";
+      const currentLang = (token && user?.profile?.preferredLanguage)
+        ? user.profile.preferredLanguage
+        : (document.documentElement.lang || "en");
+
+      const appFeedbackBanner = pState.appError
+        ? `<div role="alert" style="color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:14px;">${escapeHtml(pState.appError)}</div>`
+        : pState.appFeedback
+          ? `<div role="status" style="color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:14px;">${escapeHtml(pState.appFeedback)}</div>`
+          : "";
+
+      const prefFeedback = pState.prefError
+        ? `<div role="alert" style="color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-top:12px;">${escapeHtml(pState.prefError)}</div>`
+        : pState.prefSuccessMsg
+          ? `<div role="status" style="color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-top:12px;">${escapeHtml(pState.prefSuccessMsg)}</div>`
+          : "";
+
+      const clearConfirmBox = pState.confirmClearLocal ? `
+        <div role="alertdialog" aria-labelledby="clearPrefsConfirmTitle" style="margin-top:14px;padding:14px 16px;border-radius:12px;background:#FFFBEB;border:1.5px solid #F59E0B;color:#92400E;">
+          <strong id="clearPrefsConfirmTitle" style="display:block;margin-bottom:6px;">Confirm Reset Local Preferences</strong>
+          <p style="margin:0 0 12px;font-size:12.5px;line-height:1.5;">
+            Reset theme, font size, high contrast, motion, layout density, and language preferences stored on this browser back to defaults? Your CareSphere account and server-side medical records will not be deleted.
+          </p>
+          <div class="service-actions" style="margin-top:0;">
+            <button class="button emergency small" type="button" data-action="clear-local-prefs">Confirm Reset</button>
+            <button class="button secondary small" type="button" data-action="cancel-clear-local-prefs">Cancel</button>
+          </div>
+        </div>` : "";
+
+      const appearanceCard = `
+        <section class="detail-panel" aria-labelledby="settingsAppearanceTitle" style="margin:0;">
+          <h2 id="settingsAppearanceTitle" style="margin-top:0;">Appearance &amp; Theme</h2>
+          <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Choose Light Mode, Dark Mode, or follow your operating system theme automatically.</p>
+          <div style="font-size:12.5px;font-weight:700;margin-top:12px;">Theme</div>
+          <div class="settings-segmented" role="group" aria-label="Theme selection">
+            <button type="button" class="settings-seg-btn ${appPrefs.theme === "light" ? "is-active" : ""}" data-pref-theme="light" aria-pressed="${appPrefs.theme === "light"}">Light Mode</button>
+            <button type="button" class="settings-seg-btn ${appPrefs.theme === "dark" ? "is-active" : ""}" data-pref-theme="dark" aria-pressed="${appPrefs.theme === "dark"}">Dark Mode</button>
+            <button type="button" class="settings-seg-btn ${appPrefs.theme === "system" ? "is-active" : ""}" data-pref-theme="system" aria-pressed="${appPrefs.theme === "system"}">System Default</button>
+          </div>
+          <div style="margin-top:10px;font-size:12px;color:var(--cs-ink-muted,#475569);">
+            ${appPrefs.theme === "system"
+              ? `Active OS theme: <strong>${systemThemeLabel}</strong>`
+              : `Selected theme: <strong>${appPrefs.theme === "dark" ? "Dark Mode" : "Light Mode"}</strong>`}
+          </div>
+        </section>`;
+
+      const accessibilityCard = `
+        <section class="detail-panel" aria-labelledby="settingsDisplayTitle" style="margin:0;">
+          <h2 id="settingsDisplayTitle" style="margin-top:0;">Display &amp; Accessibility</h2>
+          <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Customize text size, visual contrast, animation intensity, and spacing across all screens.</p>
+          <div style="font-size:12.5px;font-weight:700;margin-top:10px;">Font size</div>
+          <div class="settings-segmented" role="group" aria-label="Font size selection">
+            <button type="button" class="settings-seg-btn ${appPrefs.fontSize === "small" ? "is-active" : ""}" data-pref-font="small" aria-pressed="${appPrefs.fontSize === "small"}">Small</button>
+            <button type="button" class="settings-seg-btn ${appPrefs.fontSize === "default" ? "is-active" : ""}" data-pref-font="default" aria-pressed="${appPrefs.fontSize === "default"}">Default</button>
+            <button type="button" class="settings-seg-btn ${appPrefs.fontSize === "large" ? "is-active" : ""}" data-pref-font="large" aria-pressed="${appPrefs.fontSize === "large"}">Large</button>
+          </div>
+          <div style="font-size:12.5px;font-weight:700;margin-top:14px;">Layout density</div>
+          <div class="settings-segmented" style="grid-template-columns:repeat(2,minmax(0,1fr));" role="group" aria-label="Layout density">
+            <button type="button" class="settings-seg-btn ${appPrefs.layoutDensity === "comfortable" ? "is-active" : ""}" data-pref-density="comfortable" aria-pressed="${appPrefs.layoutDensity === "comfortable"}">Comfortable</button>
+            <button type="button" class="settings-seg-btn ${appPrefs.layoutDensity === "compact" ? "is-active" : ""}" data-pref-density="compact" aria-pressed="${appPrefs.layoutDensity === "compact"}">Compact</button>
+          </div>
+          <label class="settings-toggle-row">
+            <div>
+              <strong style="display:block;font-size:13px;">High contrast mode</strong>
+              <span style="display:block;font-size:11.5px;color:var(--cs-ink-muted,#475569);">Stronger borders, focus rings, and text legibility.</span>
+            </div>
+            <input type="checkbox" data-pref-toggle="highContrast" ${appPrefs.highContrast ? "checked" : ""}>
+          </label>
+          <label class="settings-toggle-row">
+            <div>
+              <strong style="display:block;font-size:13px;">Reduce animations</strong>
+              <span style="display:block;font-size:11.5px;color:var(--cs-ink-muted,#475569);">Minimizes transitions and respects OS reduced motion.</span>
+            </div>
+            <input type="checkbox" data-pref-toggle="reducedMotion" ${appPrefs.reducedMotion ? "checked" : ""}>
+          </label>
+        </section>`;
+
+      const languageCard = `
+        <form id="patientPreferencesForm" class="detail-panel" style="margin:0;">
+          <h2 style="margin-top:0;">Language &amp; Region</h2>
+          <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Choose your CareSphere display language. ${token ? "Saved preferences sync to your account across sessions." : "Stored locally on this device until you sign in."}</p>
+          <label class="form-field"><span>Preferred language</span>
+            <select class="service-form-control" name="preferredLanguage" ${pState.saving ? "disabled" : ""}>
+              <option value="en" ${currentLang === "en" ? "selected" : ""}>English</option>
+              <option value="kn" ${currentLang === "kn" ? "selected" : ""}>ಕನ್ನಡ (Kannada)</option>
+              <option value="hi" ${currentLang === "hi" ? "selected" : ""}>हिंदी (Hindi)</option>
+            </select>
+          </label>
+          ${prefFeedback}
+          <div class="service-actions" style="margin-top:14px;">
+            <button class="button small" type="submit" ${pState.saving ? "disabled" : ""}>Save Language</button>
+          </div>
+        </form>`;
+
+      const notificationsCard = `
+        <section class="detail-panel" aria-labelledby="settingsNotifTitle" style="margin:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 id="settingsNotifTitle" style="margin:0;">Notification Preferences</h2>
+            <span class="med-badge completed">Preferences Only</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--cs-ink-muted,#475569);margin-top:8px;">
+            Automated push, SMS, and email notification delivery is unavailable in this version. Saved selections record your delivery preferences only.
+          </p>
+          <label class="settings-toggle-row">
+            <div>
+              <strong style="display:block;font-size:13px;">Appointment reminders</strong>
+              <span style="display:block;font-size:11.5px;color:var(--cs-ink-muted,#475569);">Delivery channel not connected</span>
+            </div>
+            <input type="checkbox" data-pref-notif="appointmentReminders" ${appPrefs.notificationPreferences?.appointmentReminders !== false ? "checked" : ""}>
+          </label>
+          <label class="settings-toggle-row">
+            <div>
+              <strong style="display:block;font-size:13px;">Medical record updates</strong>
+              <span style="display:block;font-size:11.5px;color:var(--cs-ink-muted,#475569);">Delivery channel not connected</span>
+            </div>
+            <input type="checkbox" data-pref-notif="medicalRecordUpdates" ${appPrefs.notificationPreferences?.medicalRecordUpdates !== false ? "checked" : ""}>
+          </label>
+          <label class="settings-toggle-row">
+            <div>
+              <strong style="display:block;font-size:13px;">Account &amp; security alerts</strong>
+              <span style="display:block;font-size:11.5px;color:var(--cs-ink-muted,#475569);">Delivery channel not connected</span>
+            </div>
+            <input type="checkbox" data-pref-notif="accountSecurityAlerts" ${appPrefs.notificationPreferences?.accountSecurityAlerts !== false ? "checked" : ""}>
+          </label>
+        </section>`;
+
+      if (!token || !user) {
+        return `${sectionHeading("Profile & Settings", "Customize theme, display accessibility, language, and privacy settings.")}${serviceBackLink()}
+          ${appFeedbackBanner}
+          <div class="detail-panel" style="margin-bottom:18px;">
+            <h2 style="margin-top:0;">Sign In Required</h2>
+            <p style="color:var(--cs-ink-muted,#475569);font-size:14px;line-height:1.6;">
+              Sign in with your CareSphere account or create a new patient account to view and edit your persisted personal profile, change your password, or manage Health Vault access passes. Appearance, accessibility, and language preferences below apply immediately on this device.
+            </p>
+            <div class="service-actions" style="margin-top:16px;">
+              <button class="button" type="button" data-action="open-login">Sign In</button>
+              <button class="button secondary" type="button" data-action="open-register">Create Patient Account</button>
+            </div>
+          </div>
+
+          <div class="settings-grid" style="margin-bottom:18px;">
+            ${appearanceCard}
+            ${accessibilityCard}
+            ${languageCard}
+            ${notificationsCard}
+          </div>
+
+          <section class="detail-panel" aria-labelledby="guestPrivacyTitle">
+            <h2 id="guestPrivacyTitle" style="margin-top:0;">Privacy &amp; Local Preferences</h2>
+            <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Reset local display, theme, accessibility, and language choices on this device without affecting any server account data.</p>
+            <div class="service-actions" style="margin-top:12px;">
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
+              <button class="button small secondary" type="button" data-action="confirm-clear-local-prefs">Clear Local Preferences</button>
+            </div>
+            ${clearConfirmBox}
+          </section>`;
+      }
+
+      if (pState.loading && !user.profile) {
+        return `${sectionHeading("Profile & Settings", "Manage your personal CareSphere account details, appearance, accessibility, and security.")}${serviceBackLink()}
+          <div class="service-notice" style="display:flex;align-items:center;gap:14px;padding:24px 20px;">
+            <div style="width:22px;height:22px;border:3px solid #CBD5E1;border-top-color:#3B82F6;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+            <div>
+              <h3 style="margin:0 0 4px;font-size:15px;">Loading your profile...</h3>
+              <p style="margin:0;font-size:12.5px;">Retrieving persisted account details from CareSphere.</p>
+            </div>
+          </div>`;
+      }
+
+      const prof = user.profile || {};
+      const displayName = prof.fullName || user.mobile || "CareSphere User";
+      const initials = displayName.split(/\s+/).filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase() || "CS";
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const records = getMedicalRecords();
+      const isPassActive = Boolean(records?.doctorAccess?.active && records?.doctorAccess?.code);
+
+      const errorBanner = pState.error ? `
+        <div class="service-notice error-notice" style="border-left:4px solid #EF4444;background:#FEF2F2;color:#991B1B;padding:12px 16px;margin-bottom:16px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <span><strong>Profile Notice:</strong> ${escapeHtml(pState.error)}</span>
+          <button class="button small" type="button" data-action="refresh-profile">Retry</button>
+        </div>` : "";
+
+      const successBanner = pState.successMsg ? `
+        <div class="service-notice" style="border-left:4px solid #10B981;background:#ECFDF5;color:#065F46;padding:12px 16px;margin-bottom:16px;border-radius:10px;">
+          ${escapeHtml(pState.successMsg)}
+        </div>` : "";
+
+      const personalSection = pState.editMode ? `
+        <form id="patientProfileForm" class="detail-panel" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <h2 style="margin:0;">Personal Information</h2>
+            <button class="button small secondary" type="button" data-action="cancel-edit-profile" ${pState.saving ? "disabled" : ""}>Cancel</button>
+          </div>
+          <div class="service-form">
+            <label><span>Full name <span class="required-star" aria-hidden="true">*</span></span>
+              <input class="service-form-control" name="fullName" type="text" required minlength="2" maxlength="120" value="${escapeHtml(prof.fullName || "")}" ${pState.saving ? "disabled" : ""}>
+            </label>
+            <label><span>Email address</span>
+              <input class="service-form-control" name="email" type="email" maxlength="254" value="${escapeHtml(user.email || "")}" placeholder="patient@example.com" ${pState.saving ? "disabled" : ""}>
+            </label>
+            <label><span>Mobile number <span class="required-star" aria-hidden="true">*</span></span>
+              <input class="service-form-control" name="mobile" type="tel" required value="${escapeHtml(user.mobile || "")}" ${pState.saving ? "disabled" : ""}>
+            </label>
+            <label><span>Date of birth</span>
+              <input class="service-form-control" name="dateOfBirth" type="date" max="${todayIso}" value="${escapeHtml(prof.dateOfBirth || "")}" ${pState.saving ? "disabled" : ""}>
+            </label>
+            <label><span>Gender</span>
+              <select class="service-form-control" name="gender" ${pState.saving ? "disabled" : ""}>
+                ${["Not specified", "Female", "Male", "Non-binary", "Prefer not to say"].map(g => `<option value="${g}" ${(prof.gender || "Not specified") === g ? "selected" : ""}>${g}</option>`).join("")}
+              </select>
+            </label>
+            <label><span>PIN code</span>
+              <input class="service-form-control" name="pinCode" type="text" pattern="[0-9]{6}" maxlength="6" value="${escapeHtml(prof.pinCode || "")}" placeholder="560001" ${pState.saving ? "disabled" : ""}>
+            </label>
+            <label class="full"><span>Address <span class="required-star" aria-hidden="true">*</span></span>
+              <input class="service-form-control" name="address" type="text" required maxlength="500" value="${escapeHtml(prof.address || "")}" ${pState.saving ? "disabled" : ""}>
+            </label>
+          </div>
+          <div class="service-actions" style="margin-top:16px;">
+            <button class="button" type="submit" ${pState.saving ? "disabled" : ""}>${pState.saving ? "Saving..." : "Save Changes"}</button>
+            <button class="button secondary" type="button" data-action="cancel-edit-profile" ${pState.saving ? "disabled" : ""}>Cancel</button>
+          </div>
+        </form>
+      ` : `
+        <div class="detail-panel" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <h2 style="margin:0;">Personal Information</h2>
+            <button class="button small" type="button" data-action="edit-profile">Edit Profile</button>
+          </div>
+          <div class="med-cards-grid" style="margin:0;">
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Full name</h4>
+              <p style="margin:0;font-size:14px;font-weight:700;">${escapeHtml(prof.fullName || "Not provided")}</p>
+            </div>
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Email address</h4>
+              <p style="margin:0;font-size:14px;font-weight:650;">${escapeHtml(user.email || "Not provided")}</p>
+            </div>
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Mobile number</h4>
+              <p style="margin:0;font-size:14px;font-weight:650;">${escapeHtml(user.mobile || "Not provided")}</p>
+            </div>
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Date of birth</h4>
+              <p style="margin:0;font-size:14px;font-weight:650;">${escapeHtml(prof.dateOfBirth || "Not provided")}</p>
+            </div>
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Gender</h4>
+              <p style="margin:0;font-size:14px;font-weight:650;">${escapeHtml(prof.gender || "Not specified")}</p>
+            </div>
+            <div class="med-card">
+              <h4 class="med-card-title" style="margin-bottom:4px;">PIN code</h4>
+              <p style="margin:0;font-size:14px;font-weight:650;">${escapeHtml(prof.pinCode || "Not provided")}</p>
+            </div>
+            <div class="med-card" style="grid-column:1 / -1;">
+              <h4 class="med-card-title" style="margin-bottom:4px;">Address</h4>
+              <p style="margin:0;font-size:14px;font-weight:600;">${escapeHtml(prof.address || "Not provided")}</p>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const passwordFeedback = pState.passwordError
+        ? `<div role="alert" style="color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-top:12px;">${escapeHtml(pState.passwordError)}</div>`
+        : pState.passwordSuccessMsg
+          ? `<div role="status" style="color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-top:12px;">${escapeHtml(pState.passwordSuccessMsg)}</div>`
+          : "";
+
+      return `${sectionHeading("Patient Profile & Account Settings", "View and update your persisted account details, appearance, accessibility, language, and security.")}${serviceBackLink()}
+        ${errorBanner}${successBanner}${appFeedbackBanner}
+        <div class="detail-panel" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+            <div style="width:60px;height:60px;border-radius:16px;background:linear-gradient(135deg,#2563EB,#0F766E);color:#FFFFFF;display:grid;place-items:center;font-size:20px;font-weight:800;letter-spacing:0.5px;">${escapeHtml(initials)}</div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 style="margin:0;font-size:20px;">${escapeHtml(displayName)}</h2>
+                <span class="med-badge normal">${escapeHtml(user.role === "PATIENT" ? "Verified Patient Account" : user.role)}</span>
+              </div>
+              <div style="color:var(--cs-ink-muted,#475569);font-size:13px;margin-top:4px;">
+                ${escapeHtml(user.email || user.mobile || "")} · Account created: <strong>${escapeHtml(formatProfileDate(user.createdAt))}</strong>
+              </div>
+            </div>
+          </div>
+          <div class="service-actions" style="margin:0;">
+            <button class="button small secondary" type="button" data-action="refresh-profile" ${pState.loading ? "disabled" : ""}>Refresh</button>
+          </div>
+        </div>
+
+        ${personalSection}
+
+        <div class="settings-grid" style="margin-bottom:18px;">
+          ${appearanceCard}
+          ${accessibilityCard}
+          ${languageCard}
+          ${notificationsCard}
+        </div>
+
+        <div class="settings-grid">
+          <form id="patientPasswordForm" class="detail-panel" style="margin:0;">
+            <h2 style="margin-top:0;">Account Security</h2>
+            <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Update your account password or sign out cleanly from this device session.</p>
+            <label class="form-field"><span>Current password</span>
+              <input class="service-form-control" name="currentPassword" type="password" required autocomplete="current-password" placeholder="Enter current password" ${pState.passwordSaving ? "disabled" : ""}>
+            </label>
+            <label class="form-field"><span>New password</span>
+              <input class="service-form-control" name="newPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="Min 8 chars, letter + number/symbol" ${pState.passwordSaving ? "disabled" : ""}>
+            </label>
+            <label class="form-field"><span>Confirm new password</span>
+              <input class="service-form-control" name="confirmNewPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="Re-enter new password" ${pState.passwordSaving ? "disabled" : ""}>
+            </label>
+            ${passwordFeedback}
+            <div class="service-actions" style="margin-top:14px;">
+              <button class="button small" type="submit" ${pState.passwordSaving ? "disabled" : ""}>${pState.passwordSaving ? "Updating..." : "Change Password"}</button>
+              <button class="button small secondary" type="button" data-action="logout">Sign Out</button>
+            </div>
+          </form>
+
+          <section class="detail-panel" aria-labelledby="settingsPrivacyTitle" style="margin:0;">
+            <h2 id="settingsPrivacyTitle" style="margin-top:0;">Privacy &amp; Medical Record Access</h2>
+            <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Control temporary clinician Health Vault access, review consent history, or reset local device preferences.</p>
+            <div class="service-notice" style="margin:12px 0;">
+              ${isPassActive
+                ? `<strong>Active Clinician Access Pass:</strong> ${escapeHtml(records.doctorAccess.code)}`
+                : `<strong>Health Vault Status:</strong> Private (no active clinician access pass).`}
+              ${user.privacyPolicyAcceptedAt
+                ? `<div style="font-size:12px;margin-top:6px;color:var(--cs-ink-muted,#475569);">Privacy Policy acknowledged (${escapeHtml(user.privacyPolicyVersion || "latest")} · ${escapeHtml(formatProfileDate(user.privacyPolicyAcceptedAt))})</div>`
+                : `<div style="font-size:12px;margin-top:6px;color:var(--cs-ink-muted,#475569);">Review and acknowledge the CareSphere Privacy Policy below.</div>`}
+            </div>
+            <div class="service-actions" style="margin-top:10px;">
+              ${isPassActive
+                ? `<button class="button emergency small" type="button" data-action="revoke-doctor-access">Revoke Doctor Pass</button>`
+                : `<button class="button small" type="button" data-action="grant-doctor-access">Grant Doctor Access (6-Digit Pass)</button>`}
+              <button class="button small secondary" type="button" data-service-route="records" data-records-tab="consent">Review Access Log &amp; Grants</button>
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
+              <button class="button small secondary" type="button" data-service-route="records">Open Health Vault</button>
+            </div>
+            <hr style="border:0;border-top:1px solid var(--cs-border,#E2E8F0);margin:16px 0;">
+            <p style="font-size:12.5px;color:var(--cs-ink-muted,#475569);margin:0 0 10px;">Clear non-sensitive local application preferences on this browser without affecting your server-side medical records or account.</p>
+            <button class="button small secondary" type="button" data-action="confirm-clear-local-prefs">Clear Local Preferences</button>
+            ${clearConfirmBox}
+          </section>
         </div>`;
     }
 
@@ -4153,6 +5112,7 @@
         "ambulance-request": renderAmbulanceRequest,
         "ambulance-tracking": renderAmbulanceTracking,
         records: renderMedicalRecords,
+        profile: renderProfileAndSettings,
         search: renderUnifiedSearch
       };
       return (pages[serviceState.page] || serviceHub)();
@@ -4195,7 +5155,10 @@
           content.innerHTML = renderModule(activeNav);
         }
       }
-      else if (currentRole === "patient" && serviceState.page) content.innerHTML = renderServicePage();
+      else if (serviceState.page === "profile" || activeNav === "Profile & Settings") {
+        content.innerHTML = renderProfileAndSettings();
+      }
+      else if (serviceState.page) content.innerHTML = renderServicePage();
       else if (currentRole === "patient" && activeNav === "Home") {
         content.innerHTML = renderPatientHome();
         if (window.CareSphere3D && window.CareSphere3D.initHeroCanvas) {
@@ -4246,26 +5209,40 @@
           </div>
         </section></div>`;
       } else if (kind === "book") {
-        const doctorName = data.doctorName || "Dr. Priya Sharma · Cardiology";
+        const activeCity = getActiveCity();
+        const cityDoctors = serviceDoctors.filter(d => d.city === activeCity.id);
+        const matchedDoc = data.doctorId
+          ? cityDoctors.find(d => d.id === data.doctorId)
+          : cityDoctors[0];
+        const resolvedDoctorId = data.doctorId || matchedDoc?.id || "";
+        const resolvedHospitalId = data.hospitalId || matchedDoc?.hospitalId || "";
+        const doctorName = data.doctorName || (matchedDoc ? `${matchedDoc.name} · ${matchedDoc.specialty}` : "Select Clinician");
+        const todayIso = new Date().toISOString().split("T")[0];
+        const clinicianField = data.doctorId
+          ? `<input type="hidden" name="doctorId" value="${escapeHtml(resolvedDoctorId)}"><input value="${escapeHtml(doctorName)}" readonly style="background:#F8FAFD;font-weight:700;">`
+          : `<select name="doctorId" required>${cityDoctors.map(d => `<option value="${escapeHtml(d.id)}" data-hospital-id="${escapeHtml(d.hospitalId || "")}" ${d.id === resolvedDoctorId ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.specialty)}</option>`).join("") || `<option value="">No clinicians loaded</option>`}</select>`;
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <div class="modal-head"><div><div class="modal-eyebrow">APPOINTMENT BOOKING</div><h2 id="modalTitle">Request an Appointment</h2><p>Select your consultation date and preferred time slot.</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <div class="req-legend"><span class="required-star">*</span> Indicates required booking fields</div>
-          <label class="form-field"><span>Selected Clinician</span>
-            <input value="${escapeHtml(doctorName)}" readonly style="background:#F8FAFD;font-weight:700;">
-          </label>
-          <label class="form-field"><span>Preferred consultation date <span class="required-star" aria-hidden="true">*</span></span>
-            <input type="date" value="2026-11-20" required>
-          </label>
-          <label class="form-field"><span>Preferred time slot <span class="required-star" aria-hidden="true">*</span></span>
-            <select required><option>10:00 AM – 10:30 AM (Morning OPD)</option><option>11:30 AM – 12:00 PM (Morning OPD)</option><option>02:00 PM – 02:30 PM (Afternoon OPD)</option><option>04:30 PM – 05:00 PM (Evening OPD)</option></select>
-          </label>
-          <label class="form-field"><span>Reason for visit (optional)</span>
-            <input placeholder="e.g. Regular health checkup or blood pressure review" aria-label="Reason for visit">
-          </label>
-          <div class="modal-actions">
-            <button class="button secondary" type="button" data-action="close">Cancel</button>
-            <button class="button" type="button" data-action="confirm-booking">Confirm Booking Request</button>
-          </div>
+          <form id="bookAppointmentForm" data-doctor-id="${escapeHtml(resolvedDoctorId)}" data-hospital-id="${escapeHtml(resolvedHospitalId)}">
+            <div class="req-legend"><span class="required-star">*</span> Indicates required booking fields</div>
+            <label class="form-field"><span>Selected Clinician <span class="required-star" aria-hidden="true">*</span></span>
+              ${clinicianField}
+            </label>
+            <label class="form-field"><span>Preferred consultation date <span class="required-star" aria-hidden="true">*</span></span>
+              <input type="date" name="appointmentDate" min="${todayIso}" value="${todayIso}" required>
+            </label>
+            <label class="form-field"><span>Preferred time slot <span class="required-star" aria-hidden="true">*</span></span>
+              <select name="timeSlot" required><option value="10:00 AM - 10:30 AM">10:00 AM – 10:30 AM (Morning OPD)</option><option value="11:30 AM - 12:00 PM">11:30 AM – 12:00 PM (Morning OPD)</option><option value="02:00 PM - 02:30 PM">02:00 PM – 02:30 PM (Afternoon OPD)</option><option value="04:30 PM - 05:00 PM">04:30 PM – 05:00 PM (Evening OPD)</option></select>
+            </label>
+            <label class="form-field"><span>Reason for visit (optional)</span>
+              <input name="reason" placeholder="e.g. Regular health checkup or blood pressure review" aria-label="Reason for visit">
+            </label>
+            <div id="bookAppointmentError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button id="bookAppointmentSubmitBtn" class="button" type="submit">Confirm Booking Request</button>
+            </div>
+          </form>
         </section></div>`;
       } else if (kind === "view-report") {
         const records = getMedicalRecords();
@@ -4300,15 +5277,82 @@
             <label class="form-field"><span>Document Category <span class="required-star" aria-hidden="true">*</span></span>
               <select name="docCategory" required><option>Lab Report</option><option>Prescription</option><option>Discharge Summary</option><option>Immunization Card</option><option>Insurance / ID</option></select>
             </label>
-            <label class="form-field"><span>Select File (PDF, PNG, JPG) <span class="required-star" aria-hidden="true">*</span></span>
+            <label class="form-field"><span>Select File (PDF, PNG, JPG · Max 5 MB) <span class="required-star" aria-hidden="true">*</span></span>
               <input type="file" name="docFile" accept=".pdf,.png,.jpg,.jpeg" required>
             </label>
-            <p style="font-size:12.5px;color:#64748B;">🔒 Stored locally in your client-side encrypted health vault. Not accessible to clinicians without your explicit 6-digit access pass.</p>
+            <div id="uploadDocError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
+            <p style="font-size:12.5px;color:#64748B;">🔒 Uploaded to private CareSphere server storage outside public web directories. Access requires authentication or your active 6-digit clinician pass.</p>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Upload to Health Vault</button>
+              <button class="button" type="submit" id="uploadDocSubmitBtn">Upload to Health Vault</button>
             </div>
           </form>
+        </section></div>`;
+      } else if (kind === "auth") {
+        const mode = data.mode === "register" ? "register" : "login";
+        const activeCityId = getActiveCity().id || "bengaluru";
+        overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <div class="modal-head">
+            <div>
+              <div class="modal-eyebrow">CARESPHERE CITIZEN ACCESS</div>
+              <h2 id="modalTitle">${mode === "register" ? "Create Patient Account" : "Sign In to CareSphere"}</h2>
+              <p>${mode === "register"
+                ? "Public registration creates a Citizen Patient account. Emergency SOS and public hospital lookups remain accessible without login."
+                : "Sign in with your registered mobile number or email to access your personal Health Vault."}</p>
+            </div>
+            <button class="close-button" type="button" aria-label="Close" data-action="close">×</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="button small ${mode === "login" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="login">Sign In</button>
+            <button class="button small ${mode === "register" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="register">Create Patient Account</button>
+          </div>
+          ${mode === "login" ? `
+          <form id="patientLoginForm">
+            <div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>
+            <label class="form-field"><span>Mobile Number or Email <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="identifier" type="text" placeholder="e.g. +91 98450 12345 or patient@caresphere.gov.in" required autocomplete="username">
+            </label>
+            <label class="form-field"><span>Password <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
+            </label>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <p style="font-size:12px;color:#64748B;">🔒 Session tokens are scoped to this browser tab via <code>sessionStorage</code> and cleared automatically on Sign Out or expiry.</p>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button" type="submit" id="authSubmitBtn">Sign In</button>
+            </div>
+          </form>` : `
+          <form id="patientRegisterForm">
+            <div class="req-legend"><span class="required-star">*</span> Public registration assigns Patient role only</div>
+            <label class="form-field"><span>Full Name <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="fullName" type="text" placeholder="e.g. Aarav Mehta" required autocomplete="name">
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <label class="form-field"><span>Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="mobile" type="tel" placeholder="+91 98450 00000" required autocomplete="tel">
+              </label>
+              <label class="form-field"><span>Email (optional)</span>
+                <input name="email" type="email" placeholder="you@example.com" autocomplete="email">
+              </label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <label class="form-field"><span>Password (min 6 characters) <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="password" type="password" minlength="6" placeholder="At least 6 characters" required autocomplete="new-password">
+              </label>
+              <label class="form-field"><span>PIN Code</span>
+                <input name="pinCode" type="text" pattern="[0-9]{6}" maxlength="6" placeholder="560001">
+              </label>
+            </div>
+            <label class="form-field"><span>Address <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="address" type="text" placeholder="Street, locality, Bengaluru" required autocomplete="street-address">
+            </label>
+            <input type="hidden" name="cityId" value="${escapeHtml(activeCityId)}">
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button" type="submit" id="authSubmitBtn">Create Patient Account</button>
+            </div>
+          </form>`}
         </section></div>`;
       } else if (kind === "sim-beds") {
         const hospital = serviceHospitals.find(h => h.id === data.hospitalId) || serviceHospitals[0];
@@ -4336,46 +5380,88 @@
                 <input type="number" name="emgTotal" value="${hospital.beds.Emergency[1]}" readonly style="background:#F8FAFD;">
               </label>
             </div>
+            <div id="simBedsError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-top:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Publish Bed Updates</button>
+              <button id="simBedsSubmitBtn" class="button" type="submit">Publish Bed Updates</button>
             </div>
           </form>
         </section></div>`;
       } else if (kind === "sim-blood") {
+        const currentBlood = bloodAvailability.find(b => b.id === data.bloodId || (b.group === data.group && b.facility === data.facility));
+        const currentUnits = typeof currentBlood?.units === "number" ? currentBlood.units : 12;
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-          <div class="modal-head"><div><div class="modal-eyebrow">BLOOD BANK STAFF SIMULATION</div><h2 id="modalTitle">Update Blood Stock Units</h2><p>Facility: ${escapeHtml(data.facility || "Blood Bank")}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <form id="simBloodForm" data-group="${data.group}">
+          <div class="modal-head"><div><div class="modal-eyebrow">BLOOD BANK STAFF PORTAL</div><h2 id="modalTitle">Update Blood Stock Units</h2><p>Facility: ${escapeHtml(data.facility || "Blood Bank")}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
+          <form id="simBloodForm" data-blood-id="${escapeHtml(data.bloodId || currentBlood?.id || "")}" data-group="${escapeHtml(data.group || "")}">
             <div class="req-legend"><span class="required-star">*</span> Indicates required stock input</div>
             <label class="form-field"><span>Blood Group</span>
-              <input value="${data.group}" readonly style="background:#F8FAFD;font-weight:800;">
+              <input value="${escapeHtml(data.group || "")}" readonly style="background:#F8FAFD;font-weight:800;">
             </label>
             <label class="form-field"><span>Available Verified Units <span class="required-star" aria-hidden="true">*</span></span>
-              <input type="number" name="bloodUnits" value="12" min="0" max="100" required>
+              <input type="number" name="bloodUnits" value="${currentUnits}" min="0" max="500" required>
             </label>
+            <div id="simBloodError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Save Stock Update</button>
+              <button id="simBloodSubmitBtn" class="button" type="submit">Save Stock Update</button>
             </div>
           </form>
         </section></div>`;
       } else if (kind === "sim-meds") {
         const med = serviceMedicines.find(m => m.id === data.medicineId) || serviceMedicines[0];
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-          <div class="modal-head"><div><div class="modal-eyebrow">PHARMACY INVENTORY SIMULATION</div><h2 id="modalTitle">Update Medicine Stock</h2><p>Medicine: ${med.name} ${med.strength}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
-          <form id="simMedsForm" data-medicine-id="${med.id}">
+          <div class="modal-head"><div><div class="modal-eyebrow">PHARMACY INVENTORY PORTAL</div><h2 id="modalTitle">Update Medicine Stock</h2><p>Medicine: ${escapeHtml(med.name)} ${escapeHtml(med.strength)}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
+          <form id="simMedsForm" data-medicine-id="${escapeHtml(med.id)}" data-inventory-id="${escapeHtml(data.inventoryId || med.inventoryId || med.id)}">
             <div class="req-legend"><span class="required-star">*</span> Indicates required inventory inputs</div>
             <label class="form-field"><span>Stock Status <span class="required-star" aria-hidden="true">*</span></span>
-              <select name="availability" required><option value="Available">Available</option><option value="Limited">Limited</option><option value="Unavailable">Unavailable</option></select>
+              <select name="availability" required><option value="Available" ${med.availability === "Available" ? "selected" : ""}>Available</option><option value="Limited" ${med.availability === "Limited" ? "selected" : ""}>Limited</option><option value="Unavailable" ${med.availability === "Unavailable" ? "selected" : ""}>Unavailable</option></select>
             </label>
             <label class="form-field"><span>Verified Quantity In Stock <span class="required-star" aria-hidden="true">*</span></span>
               <input name="quantity" value="${escapeHtml(med.quantity)}" required>
             </label>
+            <div id="simMedsError" class="modal-error" role="alert" style="display:none;color:#DC2626;font-size:12.5px;margin-bottom:8px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit">Update Pharmacy Inventory</button>
+              <button id="simMedsSubmitBtn" class="button" type="submit">Update Pharmacy Inventory</button>
             </div>
           </form>
+        </section></div>`;
+      } else if (kind === "privacy-policy") {
+        const policy = apiResourceState.privacy.policy;
+        const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
+        const user = isSignedIn ? window.CareSphereAPI.getUser() : null;
+        const sections = Array.isArray(policy?.sections) && policy.sections.length > 0
+          ? policy.sections
+          : [
+              { title: "Patient Ownership & Least Privilege", body: "Your Health Vault records and uploaded files belong strictly to your patient account. System administrators and non-clinical hospital staff cannot read or delete your medical documents." },
+              { title: "Time-Limited Doctor Consent & Emergency Break-Glass", body: "Doctors only access your vault with a patient-generated 6-digit pass you can revoke anytime. Logged 30-minute break-glass emergency access is restricted to minimum clinical emergency fields." },
+              { title: "Law Enforcement Access Disabled", body: "Automated police and law-enforcement access APIs remain disabled by default pending statutory authorization and independent privacy oversight." },
+              { title: "Encryption, Session Security & Dispatch Privacy", body: "Uploaded medical documents are encrypted at rest with AES-256-GCM envelope encryption. Password changes and Sign Out revoke active sessions immediately, and public ambulance tracking never exposes patient PII." }
+            ];
+        overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <div class="modal-head">
+            <div>
+              <div class="modal-eyebrow">CARESPHERE DATA GOVERNANCE</div>
+              <h2 id="modalTitle">${escapeHtml(policy?.title || "CareSphere Privacy & Patient Rights Policy")}</h2>
+              <p>Policy Version: ${escapeHtml(policy?.version || "2026-12-05-v1")}</p>
+            </div>
+            <button class="close-button" type="button" aria-label="Close" data-action="close">×</button>
+          </div>
+          ${apiResourceState.privacy.loading ? `<p style="font-size:13px;color:#64748B;">Loading live policy document...</p>` : ""}
+          ${policy?.noticeSummary ? `<p style="font-size:12.5px;color:var(--cs-ink-muted,#475569);margin:6px 0 10px;line-height:1.5;">${escapeHtml(policy.noticeSummary)}</p>` : ""}
+          <div style="display:grid;gap:10px;max-height:52vh;overflow:auto;padding-right:4px;margin:10px 0 14px;">
+            ${sections.map(s => `
+              <div class="service-notice" style="margin:0;">
+                <strong style="display:block;margin-bottom:4px;">${escapeHtml(s.heading || s.title || "")}</strong>
+                <span style="font-size:12.5px;line-height:1.5;display:block;">${escapeHtml(s.body || s.summary || "")}</span>
+              </div>
+            `).join("")}
+          </div>
+          ${user?.privacyPolicyAcceptedAt ? `<p style="font-size:12px;color:#065F46;margin:0 0 10px;">✓ Acknowledged on ${escapeHtml(formatProfileDate(user.privacyPolicyAcceptedAt))} (${escapeHtml(user.privacyPolicyVersion || "current")})</p>` : ""}
+          <div class="modal-actions">
+            <button class="button secondary" type="button" data-action="close">Close</button>
+            ${isSignedIn ? `<button class="button" type="button" data-action="acknowledge-privacy-policy" data-policy-version="${escapeHtml(policy?.version || "2026-12-05-v1")}" ${apiResourceState.privacy.ackSaving ? "disabled" : ""}>${apiResourceState.privacy.ackSaving ? "Saving..." : "Acknowledge Privacy Policy"}</button>` : ""}
+          </div>
         </section></div>`;
       }
     }
@@ -4395,6 +5481,10 @@
         serviceState.recordsTab = target.dataset.recordsTab;
         serviceState.page = "records";
         activeNav = "Medical Records";
+        if (target.dataset.recordsTab === "consent") {
+          fetchMedicalRecordsFromAPI();
+          fetchMedicalConsentDataFromAPI(true);
+        }
         render();
         return;
       }
@@ -4408,9 +5498,9 @@
         if (route === "beds") { serviceState.query = ""; serviceState.bedType = target.dataset.bedType || "All"; }
         if (route === "medicines" && target.dataset.medicineQuery) { serviceState.medicineQuery = target.dataset.medicineQuery; serviceState.medicineProvider = "All"; serviceState.medicineAvailableOnly = false; }
         if (route === "records") { if (target.dataset.recordsTab) serviceState.recordsTab = target.dataset.recordsTab; }
-        const servicePages = ["hub", "hospitals", "hospital", "beds", "doctors", "blood", "medicines", "pharmacy", "ambulances", "ambulance-request", "ambulance-tracking", "records", "search"];
+        const servicePages = ["hub", "hospitals", "hospital", "beds", "doctors", "blood", "medicines", "pharmacy", "ambulances", "ambulance-request", "ambulance-tracking", "records", "profile", "search"];
         serviceState.page = servicePages.includes(route) ? route : null;
-        activeNav = serviceState.page === "records" ? "Medical Records" : serviceState.page === "hospitals" ? "Hospitals" : serviceState.page === "beds" ? "Beds" : serviceState.page === "doctors" ? "Doctors" : serviceState.page === "blood" ? "Blood Bank" : serviceState.page === "medicines" ? "Medicines" : serviceState.page === "ambulances" ? "Ambulance" : "Home";
+        activeNav = serviceState.page === "records" ? "Medical Records" : serviceState.page === "profile" ? "Profile & Settings" : serviceState.page === "hospitals" ? "Hospitals" : serviceState.page === "beds" ? "Beds" : serviceState.page === "doctors" ? "Doctors" : serviceState.page === "blood" ? "Blood Bank" : serviceState.page === "medicines" ? "Medicines" : serviceState.page === "ambulances" ? "Ambulance" : "Home";
         if (serviceState.page === "hospitals" || serviceState.page === "beds" || serviceState.page === "hospital") {
           fetchHospitalsFromAPI(getActiveCity().id);
         } else if (serviceState.page === "doctors") {
@@ -4423,6 +5513,8 @@
           fetchAmbulancesFromAPI(getActiveCity().id);
         } else if (serviceState.page === "records") {
           fetchMedicalRecordsFromAPI();
+        } else if (serviceState.page === "profile") {
+          fetchMyProfileFromAPI();
         }
         render();
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -4430,7 +5522,7 @@
         const label = target.dataset.label || target.dataset.nav;
         if (label === "Emergency") { openModal("sos"); return; }
         activeNav = target.dataset.nav;
-        const navMap = { "Hospitals": "hospitals", "Beds": "beds", "Doctors": "doctors", "Blood Bank": "blood", "Medicines": "medicines", "Ambulance": "ambulances", "Medical Records": "records" };
+        const navMap = { "Hospitals": "hospitals", "Beds": "beds", "Doctors": "doctors", "Blood Bank": "blood", "Medicines": "medicines", "Ambulance": "ambulances", "Medical Records": "records", "Profile & Settings": "profile" };
         serviceState.page = navMap[activeNav] || null;
         if (serviceState.page === "hospitals" || serviceState.page === "beds") {
           fetchHospitalsFromAPI(getActiveCity().id);
@@ -4444,6 +5536,8 @@
           fetchAmbulancesFromAPI(getActiveCity().id);
         } else if (serviceState.page === "records") {
           fetchMedicalRecordsFromAPI();
+        } else if (serviceState.page === "profile") {
+          fetchMyProfileFromAPI();
         }
         render();
       } else if (target.dataset.action === "change-city") openCityModal();
@@ -4507,10 +5601,11 @@
       else if (target.dataset.action === "refresh-tracking") {
         const lastDispatch = apiResourceState.ambulances.lastDispatch;
         if (lastDispatch?.id && window.CareSphereAPI) {
+          const prevToken = lastDispatch.trackingToken || null;
           showToast("Updating dispatch tracking status...");
-          window.CareSphereAPI.getAmbulanceTracking(lastDispatch.id).then(res => {
+          window.CareSphereAPI.getAmbulanceTracking(lastDispatch.id, prevToken).then(res => {
             if (res.success && res.data) {
-              apiResourceState.ambulances.lastDispatch = res.data;
+              apiResourceState.ambulances.lastDispatch = { ...res.data, trackingToken: prevToken || res.data.trackingToken || null };
               render();
               showToast(`Tracking refreshed: ${res.data.status || "Active"}`);
             } else {
@@ -4534,17 +5629,126 @@
         serviceState.query = "";
         render();
       }
-      else if (target.dataset.action === "book") openModal("book");
-      else if (target.dataset.action === "book-doctor") openModal("book", { doctorName: target.dataset.doctorName });
+      else if (target.dataset.action === "book") {
+        const defaultDoc = serviceDoctors.find(d => d.city === getActiveCity().id);
+        openModal("book", defaultDoc ? { doctorId: defaultDoc.id, hospitalId: defaultDoc.hospitalId || "", doctorName: `${defaultDoc.name} · ${defaultDoc.specialty}` } : {});
+      }
+      else if (target.dataset.action === "book-doctor") openModal("book", { doctorId: target.dataset.doctorId || "", hospitalId: target.dataset.hospitalId || "", doctorName: `${target.dataset.doctorName || "Clinician"}${target.dataset.doctorSpecialty ? ` · ${target.dataset.doctorSpecialty}` : ""}`, doctorFacility: target.dataset.doctorFacility || "" });
       else if (target.dataset.action === "sos") openModal("sos");
       else if (target.dataset.action === "view-report") openModal("view-report", { reportId: target.dataset.reportId });
       else if (target.dataset.action === "upload-doc-modal") openModal("upload-doc");
+      else if (target.dataset.action === "download-doc") {
+        const docId = target.dataset.docId;
+        const docName = target.dataset.docName || "medical-document";
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to download private medical documents.");
+          return;
+        }
+        showToast("Downloading private medical document...");
+        window.CareSphereAPI.downloadMedicalDocument(docId).then(res => {
+          if (res.success && res.blob) {
+            const url = URL.createObjectURL(res.blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = res.filename || docName;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`Downloaded "${docName}" securely.`);
+          } else {
+            showToast(res.error || "Unable to download document.");
+          }
+        }).catch(() => {
+          showToast("Failed to download medical document.");
+        });
+      }
+      else if (target.dataset.action === "delete-doc") {
+        const docId = target.dataset.docId;
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to delete private medical documents.");
+          return;
+        }
+        window.CareSphereAPI.deleteMedicalDocument(docId).then(res => {
+          if (res.success) {
+            showToast("Medical document deleted from your health vault.");
+            fetchMedicalRecordsFromAPI(true);
+          } else {
+            showToast(res.error || "Unable to delete medical document.");
+          }
+        }).catch(() => {
+          showToast("Failed to delete medical document.");
+        });
+      }
       else if (target.dataset.action === "sim-beds") openModal("sim-beds", { hospitalId: target.dataset.hospital });
-      else if (target.dataset.action === "sim-blood") openModal("sim-blood", { facility: target.dataset.facility, group: target.dataset.group });
-      else if (target.dataset.action === "sim-meds") openModal("sim-meds", { medicineId: target.dataset.medicine });
+      else if (target.dataset.action === "sim-blood") openModal("sim-blood", { bloodId: target.dataset.bloodId || "", facility: target.dataset.facility, group: target.dataset.group });
+      else if (target.dataset.action === "sim-meds") openModal("sim-meds", { medicineId: target.dataset.medicine, inventoryId: target.dataset.inventoryId || "" });
+      else if (target.dataset.prefTheme) {
+        persistAppPreferencesPatch({ theme: target.dataset.prefTheme });
+        return;
+      }
+      else if (target.dataset.prefFont) {
+        persistAppPreferencesPatch({ fontSize: target.dataset.prefFont });
+        return;
+      }
+      else if (target.dataset.prefDensity) {
+        persistAppPreferencesPatch({ layoutDensity: target.dataset.prefDensity });
+        return;
+      }
+      else if (target.dataset.action === "confirm-clear-local-prefs") {
+        apiResourceState.profile.confirmClearLocal = true;
+        render();
+        return;
+      }
+      else if (target.dataset.action === "cancel-clear-local-prefs") {
+        apiResourceState.profile.confirmClearLocal = false;
+        render();
+        return;
+      }
+      else if (target.dataset.action === "clear-local-prefs") {
+        apiResourceState.profile.confirmClearLocal = false;
+        if (window.CareSpherePreferences) {
+          window.CareSpherePreferences.clearLocalPreferences({ resetLanguage: true });
+        }
+        apiResourceState.profile.appFeedback = "Local preferences reset to default settings.";
+        apiResourceState.profile.prefSuccessMsg = null;
+        render();
+        showToast("Local application preferences cleared. Server records remain untouched.");
+        return;
+      }
+      else if (target.dataset.action === "edit-profile") {
+        apiResourceState.profile.editMode = true;
+        apiResourceState.profile.error = null;
+        apiResourceState.profile.successMsg = null;
+        render();
+      }
+      else if (target.dataset.action === "cancel-edit-profile") {
+        apiResourceState.profile.editMode = false;
+        apiResourceState.profile.error = null;
+        render();
+      }
+      else if (target.dataset.action === "refresh-profile") {
+        apiResourceState.profile.successMsg = null;
+        fetchMyProfileFromAPI(true);
+      }
+      else if (target.dataset.action === "open-login") openModal("auth", { mode: "login" });
+      else if (target.dataset.action === "open-register") openModal("auth", { mode: "register" });
+      else if (target.dataset.action === "switch-auth-mode") openModal("auth", { mode: target.dataset.authMode === "register" ? "register" : "login" });
+      else if (target.dataset.action === "logout") {
+        if (window.CareSphereAPI) {
+          window.CareSphereAPI.logout().finally(() => {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Signed out safely. Private health records cleared from this session.");
+          });
+        } else {
+          clearAuthenticatedUiState();
+          render();
+        }
+      }
       else if (target.dataset.action === "grant-doctor-access") {
         if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          showToast("Generating secure clinician access pass on CareSphere node...");
+          showToast("Generating clinician access pass on CareSphere server...");
           window.CareSphereAPI.generateDoctorAccessPass().then(res => {
             if (res.success && res.data) {
               const records = getMedicalRecords();
@@ -4553,38 +5757,92 @@
               render();
               showToast(`Temporary clinician access pass generated: ${res.data.passCode} (Valid 15m)`);
             } else {
-              const records = getMedicalRecords();
-              const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-              records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-              saveMedicalRecords(records);
+              if (res.status === 401) clearAuthenticatedUiState();
               render();
-              showToast(`Temporary clinician access pass generated: ${code}`);
+              showToast(res.error || "Unable to generate clinician access pass.");
             }
           }).catch(() => {
-            const records = getMedicalRecords();
-            const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-            records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-            saveMedicalRecords(records);
-            render();
-            showToast(`Temporary clinician access pass generated: ${code}`);
+            showToast("Network error while generating clinician access pass.");
           });
         } else {
-          const records = getMedicalRecords();
-          const code = `CS-${Math.floor(100000 + Math.random() * 900000)}`;
-          records.doctorAccess = { code, expiresAt: Date.now() + 15 * 60 * 1000, active: true };
-          saveMedicalRecords(records);
-          render();
-          showToast(`Temporary clinician access pass generated: ${code}`);
+          openModal("auth", { mode: "login" });
+          showToast("Please sign in as a patient to generate a verified clinician access pass.");
         }
       } else if (target.dataset.action === "revoke-doctor-access") {
         if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          window.CareSphereAPI.revokeDoctorAccessPass().catch(() => {});
+          window.CareSphereAPI.revokeDoctorAccessPass().then(() => {
+            fetchMedicalConsentDataFromAPI(true);
+          }).catch(() => {});
         }
         const records = getMedicalRecords();
         records.doctorAccess = { code: null, expiresAt: null, active: false };
         saveMedicalRecords(records);
         render();
         showToast("Doctor access pass revoked. Vault secured.");
+      } else if (target.dataset.action === "revoke-access-grant") {
+        const grantId = target.dataset.grantId;
+        if (grantId && window.CareSphereAPI && window.CareSphereAPI.getToken()) {
+          showToast("Revoking clinician access grant...");
+          window.CareSphereAPI.revokeAccessGrant(grantId).then(res => {
+            if (res.success) {
+              const records = getMedicalRecords();
+              if (records?.doctorAccess) {
+                records.doctorAccess = { code: null, expiresAt: null, active: false };
+                saveMedicalRecords(records);
+              }
+              fetchMedicalRecordsFromAPI(true);
+              fetchMedicalConsentDataFromAPI(true);
+              showToast("Clinician access grant revoked.");
+            } else {
+              showToast(res.error || "Unable to revoke access grant.");
+            }
+          }).catch(() => {
+            showToast("Network error while revoking access grant.");
+          });
+        }
+      } else if (target.dataset.action === "open-privacy-policy") {
+        openModal("privacy-policy");
+        if (window.CareSphereAPI && !apiResourceState.privacy.policy && !apiResourceState.privacy.loading) {
+          apiResourceState.privacy.loading = true;
+          openModal("privacy-policy");
+          window.CareSphereAPI.getPrivacyPolicy().then(res => {
+            apiResourceState.privacy.loading = false;
+            if (res.success && res.data) {
+              apiResourceState.privacy.policy = res.data;
+            }
+            if (document.getElementById("overlays")?.innerHTML) openModal("privacy-policy");
+          }).catch(() => {
+            apiResourceState.privacy.loading = false;
+            if (document.getElementById("overlays")?.innerHTML) openModal("privacy-policy");
+          });
+        }
+      } else if (target.dataset.action === "acknowledge-privacy-policy") {
+        const version = target.dataset.policyVersion || "2026-12-05-v1";
+        if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
+          apiResourceState.privacy.ackSaving = true;
+          openModal("privacy-policy");
+          window.CareSphereAPI.acknowledgePrivacyPolicy(version).then(res => {
+            apiResourceState.privacy.ackSaving = false;
+            if (res.success && res.data) {
+              const currentUser = window.CareSphereAPI.getUser() || {};
+              window.CareSphereAPI.setSession(window.CareSphereAPI.getToken(), {
+                ...currentUser,
+                privacyPolicyVersion: res.data.privacyPolicyVersion || version,
+                privacyPolicyAcceptedAt: res.data.privacyPolicyAcceptedAt || new Date().toISOString()
+              });
+              document.getElementById("overlays").innerHTML = "";
+              render();
+              showToast("Privacy Policy acknowledgement recorded.");
+            } else {
+              openModal("privacy-policy");
+              showToast(res.error || "Unable to save privacy acknowledgement.");
+            }
+          }).catch(() => {
+            apiResourceState.privacy.ackSaving = false;
+            openModal("privacy-policy");
+            showToast("Network error saving privacy acknowledgement.");
+          });
+        }
       } else if (target.dataset.action === "refresh-records") {
         showToast("Fetching encrypted health vault from municipal node...");
         fetchMedicalRecordsFromAPI(true);
@@ -4592,8 +5850,7 @@
         showToast("Connecting to CareSphere health vault API...");
         fetchMedicalRecordsFromAPI(true);
       } else if (target.dataset.action === "close") document.getElementById("overlays").innerHTML = "";
-      else if (target.dataset.action === "confirm-booking") { document.getElementById("overlays").innerHTML = ""; showToast("Appointment consultation request saved in system."); }
-      else if (target.dataset.action === "confirm-emergency") { document.getElementById("overlays").innerHTML = ""; showToast("Emergency alert transmitted to hospital triage network."); }
+      else if (target.dataset.action === "confirm-emergency") { document.getElementById("overlays").innerHTML = ""; showToast("Emergency readiness preview logged locally. No live 108/112 dispatch was triggered — dial 108 or 112 immediately for real emergencies."); }
       else if (target.dataset.action === "notifications") showToast("You’re all caught up on regional health notifications.");
       else if (target.dataset.action === "help") { if (window.CareSphereGuide) window.CareSphereGuide.openDrawer(); else showToast("CareSphere user support is here to help."); }
       else if (target.dataset.action === "guide") { if (window.CareSphereGuide) window.CareSphereGuide.openDrawer(); }
@@ -4616,6 +5873,18 @@
     });
 
     document.getElementById("content").addEventListener("change", event => {
+      const toggle = event.target.closest("[data-pref-toggle]");
+      if (toggle) {
+        const key = toggle.dataset.prefToggle;
+        persistAppPreferencesPatch({ [key]: Boolean(toggle.checked) });
+        return;
+      }
+      const notif = event.target.closest("[data-pref-notif]");
+      if (notif) {
+        const key = notif.dataset.prefNotif;
+        persistAppPreferencesPatch({ notificationPreferences: { [key]: Boolean(notif.checked) } });
+        return;
+      }
       const input = event.target.closest("[data-service-filter]");
       if (!input) return;
       if (input.dataset.serviceFilter === "medicineAvailableOnly") serviceState.medicineAvailableOnly = input.checked;
@@ -4692,33 +5961,406 @@
           apiResourceState.ambulances.dispatchError = "CareSphere API client not loaded. Dial 108 or 112 immediately.";
           render();
         }
+      } else if (event.target.id === "patientLoginForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const identifier = String(values.get("identifier") || "").trim();
+        const password = String(values.get("password") || "");
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+
+        const showAuthError = (msg) => {
+          if (errEl) {
+            errEl.textContent = msg;
+            errEl.style.display = "block";
+          }
+        };
+
+        if (!identifier || !password) {
+          showAuthError("Mobile/email identifier and password are required.");
+          return;
+        }
+        if (!window.CareSphereAPI) {
+          showAuthError("CareSphere API client unavailable.");
+          return;
+        }
+
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Signing in...";
+        }
+
+        window.CareSphereAPI.login(identifier, password).then(res => {
+          if (res.success && res.data?.token) {
+            document.getElementById("overlays").innerHTML = "";
+            syncPreferencesOnUserSession(res.data.user);
+            updateAuthUI();
+            fetchMedicalRecordsFromAPI(true);
+            if (serviceState.page === "profile") fetchMyProfileFromAPI(true);
+            render();
+            showToast("Signed in to CareSphere successfully.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Sign In";
+            }
+            showAuthError(res.error || "Invalid credentials. Please verify your mobile/email and password.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Sign In";
+          }
+          showAuthError("Unable to reach CareSphere authentication server.");
+        });
+      } else if (event.target.id === "patientRegisterForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const fullName = String(values.get("fullName") || "").trim();
+        const mobile = String(values.get("mobile") || "").trim();
+        const email = String(values.get("email") || "").trim() || undefined;
+        const password = String(values.get("password") || "");
+        const pinCode = String(values.get("pinCode") || "").trim() || "560001";
+        const address = String(values.get("address") || "").trim();
+        const cityId = String(values.get("cityId") || "bengaluru").trim();
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+
+        const showAuthError = (msg) => {
+          if (errEl) {
+            errEl.textContent = msg;
+            errEl.style.display = "block";
+          }
+        };
+
+        if (!fullName || !mobile || !address || password.length < 6) {
+          showAuthError("Full name, mobile number, address, and password (min 6 characters) are required.");
+          return;
+        }
+        if (!window.CareSphereAPI) {
+          showAuthError("CareSphere API client unavailable.");
+          return;
+        }
+
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Creating account...";
+        }
+
+        // Patient registration never sends or assigns privileged roles
+        window.CareSphereAPI.register({ fullName, mobile, email, password, pinCode, address, cityId }).then(res => {
+          if (res.success && res.data?.token) {
+            document.getElementById("overlays").innerHTML = "";
+            syncPreferencesOnUserSession(res.data.user);
+            updateAuthUI();
+            fetchMedicalRecordsFromAPI(true);
+            if (serviceState.page === "profile") fetchMyProfileFromAPI(true);
+            render();
+            showToast("Patient account created and signed in.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Create Patient Account";
+            }
+            showAuthError(res.error || "Registration failed. Please check your details and try again.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Create Patient Account";
+          }
+          showAuthError("Unable to reach CareSphere registration server.");
+        });
+      } else if (event.target.id === "patientProfileForm") {
+        event.preventDefault();
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to update your profile.");
+          return;
+        }
+        const values = new FormData(event.target);
+        const fullName = String(values.get("fullName") || "").trim();
+        const email = String(values.get("email") || "").trim();
+        const mobile = String(values.get("mobile") || "").trim();
+        const dateOfBirth = String(values.get("dateOfBirth") || "").trim();
+        const gender = String(values.get("gender") || "").trim();
+        const pinCode = String(values.get("pinCode") || "").trim();
+        const address = String(values.get("address") || "").trim();
+
+        if (fullName.length < 2 || !mobile || !address) {
+          apiResourceState.profile.error = "Full name, mobile number, and address are required.";
+          render();
+          return;
+        }
+
+        apiResourceState.profile.saving = true;
+        apiResourceState.profile.error = null;
+        apiResourceState.profile.successMsg = null;
+        render();
+
+        window.CareSphereAPI.updateMyProfile({
+          fullName,
+          email: email || null,
+          mobile,
+          dateOfBirth: dateOfBirth || null,
+          gender,
+          pinCode,
+          address
+        }).then(res => {
+          apiResourceState.profile.saving = false;
+          if (res.success && res.data) {
+            apiResourceState.profile.editMode = false;
+            apiResourceState.profile.successMsg = "Profile changes saved successfully.";
+            updateAuthUI();
+            render();
+            showToast("Profile updated.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            apiResourceState.profile.error = res.error || "Unable to update profile details.";
+            render();
+          }
+        }).catch(() => {
+          apiResourceState.profile.saving = false;
+          apiResourceState.profile.error = "Network error while saving profile changes.";
+          render();
+        });
+      } else if (event.target.id === "patientPreferencesForm") {
+        event.preventDefault();
+        const values = new FormData(event.target);
+        const preferredLanguage = String(values.get("preferredLanguage") || "en").trim();
+
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          if (window.CareSphereLocalization && typeof window.CareSphereLocalization.setLanguage === "function") {
+            window.CareSphereLocalization.setLanguage(preferredLanguage);
+          }
+          apiResourceState.profile.prefError = null;
+          apiResourceState.profile.prefSuccessMsg = "Language preference saved locally on this device.";
+          render();
+          showToast("Language preference saved locally.");
+          return;
+        }
+
+        apiResourceState.profile.saving = true;
+        apiResourceState.profile.prefError = null;
+        apiResourceState.profile.prefSuccessMsg = null;
+        render();
+
+        window.CareSphereAPI.updateMyProfile({ preferredLanguage }).then(res => {
+          apiResourceState.profile.saving = false;
+          if (res.success && res.data) {
+            apiResourceState.profile.prefSuccessMsg = "Language preference saved to your account.";
+            applyUserPreferredLanguage(res.data);
+            render();
+            showToast("Preferences saved.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            apiResourceState.profile.prefError = res.error || "Unable to save preferences.";
+            render();
+          }
+        }).catch(() => {
+          apiResourceState.profile.saving = false;
+          apiResourceState.profile.prefError = "Network error while saving preferences.";
+          render();
+        });
+      } else if (event.target.id === "patientPasswordForm") {
+        event.preventDefault();
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showToast("Please sign in to change your password.");
+          return;
+        }
+        const values = new FormData(event.target);
+        const currentPassword = String(values.get("currentPassword") || "");
+        const newPassword = String(values.get("newPassword") || "");
+        const confirmNewPassword = String(values.get("confirmNewPassword") || "");
+
+        apiResourceState.profile.passwordError = null;
+        apiResourceState.profile.passwordSuccessMsg = null;
+
+        if (!currentPassword || newPassword.length < 8) {
+          apiResourceState.profile.passwordError = "Current password and a new password (min 8 characters) are required.";
+          render();
+          return;
+        }
+        if (newPassword !== confirmNewPassword) {
+          apiResourceState.profile.passwordError = "New password and confirmation do not match.";
+          render();
+          return;
+        }
+
+        apiResourceState.profile.passwordSaving = true;
+        render();
+
+        window.CareSphereAPI.changePassword(currentPassword, newPassword).then(res => {
+          apiResourceState.profile.passwordSaving = false;
+          if (res.success) {
+            if (res.data?.sessionsRevoked) {
+              clearAuthenticatedUiState();
+              render();
+              openModal("auth", { mode: "login" });
+              showToast("Password updated. All previous sessions revoked — please sign in again.");
+            } else {
+              apiResourceState.profile.passwordSuccessMsg = "Password changed successfully.";
+              render();
+              showToast("Password updated.");
+            }
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            apiResourceState.profile.passwordError = res.error || "Unable to update password.";
+            render();
+          }
+        }).catch(() => {
+          apiResourceState.profile.passwordSaving = false;
+          apiResourceState.profile.passwordError = "Network error while updating password.";
+          render();
+        });
       } else if (event.target.id === "uploadDocForm") {
         event.preventDefault();
         const form = event.target;
         const values = new FormData(form);
-        const title = String(values.get("docTitle") || "Uploaded_Report.pdf").trim();
+        const title = String(values.get("docTitle") || "").trim();
         const category = String(values.get("docCategory") || "Lab Report").trim();
         const fileInput = form.querySelector('input[type="file"]');
         const file = fileInput?.files?.[0];
-        const fileSize = file ? (file.size > 1024 * 1024 ? (file.size / (1024 * 1024)).toFixed(1) + " MB" : Math.max(1, Math.round(file.size / 1024)) + " KB") : "350 KB";
+        const errBox = document.getElementById("uploadDocError");
+        const submitBtn = document.getElementById("uploadDocSubmitBtn");
 
-        const records = getMedicalRecords();
-        const newDoc = { id: `doc-${Date.now()}`, name: title, category: category, date: "Today", size: fileSize, access: "Protected" };
-        records.documents.unshift(newDoc);
-        saveMedicalRecords(records);
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast(`Document "${title}" saved to encrypted health vault.`);
+        const showUploadError = (msg) => {
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.style.display = "block";
+          } else {
+            showToast(msg);
+          }
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          window.CareSphereAPI.uploadMedicalDocument(title, category, fileSize).then(res => {
-            if (res.success && res.data) {
-              newDoc.id = res.data.id;
-              saveMedicalRecords(records);
-            }
-          }).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showUploadError("Please sign in with your patient account to upload medical documents.");
+          return;
         }
+        if (!file || file.size === 0) {
+          showUploadError("Please choose a valid non-empty PDF, PNG, or JPEG file.");
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          showUploadError("File exceeds maximum allowed size of 5 MB.");
+          return;
+        }
+
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Uploading...";
+        }
+
+        window.CareSphereAPI.uploadMedicalDocument(file, title || file.name, category).then(res => {
+          if (res.success && res.data) {
+            document.getElementById("overlays").innerHTML = "";
+            showToast(`Document "${res.data.name}" uploaded to CareSphere Health Vault.`);
+            fetchMedicalRecordsFromAPI(true);
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Upload to Health Vault";
+            }
+            if (res.status === 401) {
+              window.CareSphereAPI.clearSession();
+            }
+            showUploadError(res.error || "Upload failed. Please check file type and try again.");
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Upload to Health Vault";
+          }
+          showUploadError("Network error while uploading document.");
+        });
+      } else if (event.target.id === "bookAppointmentForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const doctorSelect = form.querySelector('select[name="doctorId"]');
+        const selectedOption = doctorSelect ? doctorSelect.options[doctorSelect.selectedIndex] : null;
+        const doctorId = String(values.get("doctorId") || form.dataset.doctorId || "").trim();
+        const hospitalId = String(selectedOption?.dataset?.hospitalId || form.dataset.hospitalId || "").trim();
+        const appointmentDate = String(values.get("appointmentDate") || "").trim();
+        const timeSlot = String(values.get("timeSlot") || "").trim();
+        const reason = String(values.get("reason") || "").trim();
+        const errBox = document.getElementById("bookAppointmentError");
+        const submitBtn = document.getElementById("bookAppointmentSubmitBtn");
+
+        const showBookError = (msg) => {
+          if (errBox) {
+            errBox.textContent = msg;
+            errBox.style.display = "block";
+          } else {
+            showToast(msg);
+          }
+        };
+
+        const currentUser = window.CareSphereAPI ? window.CareSphereAPI.getUser() : null;
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken() || currentUser?.role !== "PATIENT") {
+          showBookError("Please sign in as a patient to request an appointment.");
+          return;
+        }
+        if (!doctorId || !appointmentDate || !timeSlot) {
+          showBookError("Please select a clinician, date, and time slot.");
+          return;
+        }
+
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Submitting...";
+        }
+
+        window.CareSphereAPI.bookAppointment({
+          doctorId,
+          hospitalId: hospitalId || undefined,
+          appointmentDate,
+          timeSlot,
+          reason: reason || "General Consultation"
+        }).then(res => {
+          if (res.success && res.data) {
+            document.getElementById("overlays").innerHTML = "";
+            apiResourceState.appointments.items = [res.data, ...apiResourceState.appointments.items];
+            apiResourceState.appointments.loadedForUserId = currentUser.id;
+            render();
+            showToast("Appointment consultation request confirmed.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Confirm Booking Request";
+            }
+            if (res.offline) {
+              showBookError("CareSphere backend is unreachable. Appointment request was NOT saved.");
+            } else {
+              showBookError(res.error || "Unable to submit appointment request.");
+            }
+          }
+        }).catch(() => {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Confirm Booking Request";
+          }
+          showBookError("Network error while submitting appointment request.");
+        });
       } else if (event.target.id === "simBedsForm") {
         event.preventDefault();
         const form = event.target;
@@ -4728,64 +6370,139 @@
         const genAvail = Number(values.get("genAvail") || 0);
         const icuAvail = Number(values.get("icuAvail") || 0);
         const emgAvail = Number(values.get("emgAvail") || 0);
-        if (hosp) {
-          hosp.beds.General[0] = genAvail;
-          hosp.beds.ICU[0] = icuAvail;
-          hosp.beds.Emergency[0] = emgAvail;
-          hosp.updated = "Just now (Staff verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast("Hospital bed availability synchronized live across the city grid.");
+        const errBox = document.getElementById("simBedsError");
+        const submitBtn = document.getElementById("simBedsSubmitBtn");
+        const showBedsErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateBeds(hospId, {
-            General: [genAvail, hosp?.beds?.General?.[1] || 50],
-            ICU: [icuAvail, hosp?.beds?.ICU?.[1] || 12],
-            Emergency: [emgAvail, hosp?.beds?.Emergency?.[1] || 6]
-          }).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showBedsErr("Please sign in with an authorized hospital staff account to publish bed updates.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Updating..."; }
+
+        window.CareSphereAPI.updateBeds(hospId, {
+          General: [genAvail, hosp?.beds?.General?.[1] || 50],
+          ICU: [icuAvail, hosp?.beds?.ICU?.[1] || 12],
+          Emergency: [emgAvail, hosp?.beds?.Emergency?.[1] || 6]
+        }).then(res => {
+          if (res.success) {
+            if (hosp) {
+              hosp.beds.General[0] = genAvail;
+              hosp.beds.ICU[0] = icuAvail;
+              hosp.beds.Emergency[0] = emgAvail;
+              hosp.updated = "Just now (Staff verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Hospital bed availability synchronized with CareSphere registry.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Publish Bed Updates"; }
+            showBedsErr(res.offline ? "Backend offline: bed changes were NOT saved." : (res.error || "Unable to update hospital bed counts."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Publish Bed Updates"; }
+          showBedsErr("Network error while updating hospital bed counts.");
+        });
       } else if (event.target.id === "simBloodForm") {
         event.preventDefault();
         const form = event.target;
+        const bloodId = form.dataset.bloodId || "";
         const group = form.dataset.group;
         const values = new FormData(form);
         const units = Number(values.get("bloodUnits") || 0);
-        const item = bloodAvailability.find(b => b.group === group);
-        if (item) {
-          item.units = units;
-          item.updated = "Just now (Verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast(`Blood bank stock for group ${group} updated.`);
+        const errBox = document.getElementById("simBloodError");
+        const submitBtn = document.getElementById("simBloodSubmitBtn");
+        const showBloodErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateBloodStock(group, units).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showBloodErr("Please sign in with an authorized blood bank staff account to update stock units.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving..."; }
+
+        window.CareSphereAPI.updateBloodStock(bloodId || group, units).then(res => {
+          if (res.success && res.data) {
+            const item = bloodAvailability.find(b => (bloodId && b.id === bloodId) || b.id === res.data.id || b.group === group);
+            if (item) {
+              item.units = typeof res.data.units === "number" ? res.data.units : units;
+              item.status = res.data.status || item.status;
+              item.updated = "Just now (Staff verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast(`Blood bank stock for group ${group} synchronized.`);
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Save Stock Update"; }
+            showBloodErr(res.offline ? "Backend offline: blood stock update was NOT saved." : (res.error || "Unable to update blood bank stock."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Save Stock Update"; }
+          showBloodErr("Network error while updating blood bank stock.");
+        });
       } else if (event.target.id === "simMedsForm") {
         event.preventDefault();
         const form = event.target;
         const medId = form.dataset.medicineId;
-        const med = serviceMedicines.find(m => m.id === medId);
+        const inventoryId = form.dataset.inventoryId || medId;
         const values = new FormData(form);
         const avail = String(values.get("availability") || "Available");
         const qty = String(values.get("quantity") || "In stock");
-        if (med) {
-          med.availability = avail;
-          med.quantity = qty;
-          med.updated = "Just now (Pharmacy verified)";
-        }
-        document.getElementById("overlays").innerHTML = "";
-        render();
-        showToast("Pharmacy inventory status updated.");
+        const errBox = document.getElementById("simMedsError");
+        const submitBtn = document.getElementById("simMedsSubmitBtn");
+        const showMedErr = (msg) => {
+          if (errBox) { errBox.textContent = msg; errBox.style.display = "block"; }
+          else showToast(msg);
+        };
 
-        // Synchronize with CareSphere REST API
-        if (window.CareSphereAPI) {
-          window.CareSphereAPI.updateMedicineStock(medId, avail, qty).catch(() => {});
+        if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) {
+          showMedErr("Please sign in with an authorized pharmacy or hospital staff account to update inventory.");
+          return;
         }
+        if (errBox) errBox.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Updating..."; }
+
+        window.CareSphereAPI.updateMedicineStock(inventoryId, avail, qty).then(res => {
+          if (res.success && res.data) {
+            const med = serviceMedicines.find(m => m.id === medId || m.inventoryId === inventoryId);
+            if (med) {
+              med.availability = res.data.availability || avail;
+              med.quantity = res.data.quantity || qty;
+              med.updated = "Just now (Pharmacy verified)";
+            }
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Pharmacy inventory status synchronized with CareSphere registry.");
+          } else if (res.status === 401) {
+            clearAuthenticatedUiState();
+            document.getElementById("overlays").innerHTML = "";
+            render();
+            showToast("Your session has expired. Please sign in again.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Update Pharmacy Inventory"; }
+            showMedErr(res.offline ? "Backend offline: pharmacy update was NOT saved." : (res.error || "Unable to update pharmacy inventory."));
+          }
+        }).catch(() => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Update Pharmacy Inventory"; }
+          showMedErr("Network error while updating pharmacy inventory.");
+        });
       }
     });
 
@@ -4836,6 +6553,41 @@
         if (online && apiResourceState.records.source !== "api") {
           fetchMedicalRecordsFromAPI();
         }
+        if (online && window.CareSphereAPI.getToken()) {
+          window.CareSphereAPI.getMe().then(meRes => {
+            if (meRes.success && meRes.data) {
+              window.CareSphereAPI.setUser(meRes.data);
+              syncPreferencesOnUserSession(meRes.data);
+              updateAuthUI();
+              render();
+            } else if (meRes.status === 401) {
+              clearAuthenticatedUiState();
+              render();
+              showToast("Your session has expired. Please sign in again.");
+            }
+          }).catch(() => {});
+        } else {
+          updateAuthUI();
+        }
+      });
+      window.addEventListener("caresphere:preferenceschange", () => {
+        if (serviceState.page === "profile") render();
+      });
+      document.getElementById("sideProfileCard")?.addEventListener("click", () => {
+        if (window.CareSphereAPI?.getToken()) {
+          serviceState.page = "profile";
+          activeNav = "Profile & Settings";
+          fetchMyProfileFromAPI(true);
+          render();
+        } else {
+          openModal("auth", { mode: "login" });
+        }
+      });
+      document.getElementById("sideProfileCard")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          document.getElementById("sideProfileCard")?.click();
+        }
       });
       document.getElementById("apiStatusBadge")?.addEventListener("click", () => {
         showToast("Checking CareSphere backend connection...");
@@ -4856,14 +6608,22 @@
     }
 
     document.getElementById("locationBadge")?.addEventListener("click", openCityModal);
+    document.getElementById("locationBadge")?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openCityModal();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      const roleBtn = event.target?.closest?.('[role="button"][data-action]');
+      if (roleBtn && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        roleBtn.click();
+      }
+    });
     document.getElementById("closeCityModalBtn")?.addEventListener("click", closeCityModal);
     document.getElementById("cityModalOverlay")?.addEventListener("click", (e) => {
       if (e.target.id === "cityModalOverlay") closeCityModal();
-    });
-    document.getElementById("roleSelect").addEventListener("change", event => {
-      currentRole = event.target.value;
-      activeNav = roleInfo[currentRole].nav[0][0];
-      render();
     });
     document.getElementById("searchInput").addEventListener("keydown", event => {
       if (event.key === "Enter" && event.target.value.trim()) {
@@ -4891,7 +6651,10 @@
       }
     });
     document.getElementById("continueButton")?.addEventListener("click", enterCareSphere);
-    document.getElementById("replayIntroBtn")?.addEventListener("click", replayIntroAnimation);
+    document.getElementById("splashSignInBtn")?.addEventListener("click", () => {
+      openPatientDashboard();
+      openModal("auth", { mode: "login" });
+    });
     document.getElementById("brandLogoBtn")?.addEventListener("click", (e) => { e.preventDefault(); replayIntroAnimation(); });
     document.querySelector(".mobile-brand")?.addEventListener("click", replayIntroAnimation);
     document.querySelectorAll("[data-lang-pick]").forEach(btn => {
@@ -4903,6 +6666,7 @@
         window.dispatchEvent(new CustomEvent("caresphere:language", { detail: { language: lang } }));
       });
     });
+    updateAuthUI();
     const dashboardRequested = new URLSearchParams(window.location.search).get("dashboard") === "1";
     if (dashboardRequested) {
       let profile = null;
@@ -4917,10 +6681,10 @@
       }
       const navParam = new URLSearchParams(window.location.search).get("nav");
       if (navParam) {
-        const navMap = { "records": "records", "hospitals": "hospitals", "beds": "beds", "doctors": "doctors", "blood": "blood", "medicines": "medicines", "ambulances": "ambulances" };
+        const navMap = { "records": "records", "profile": "profile", "hospitals": "hospitals", "beds": "beds", "doctors": "doctors", "blood": "blood", "medicines": "medicines", "ambulances": "ambulances" };
         if (navMap[navParam]) {
           serviceState.page = navMap[navParam];
-          activeNav = navParam === "records" ? "Medical Records" : navParam === "hospitals" ? "Hospitals" : navParam === "beds" ? "Beds" : navParam === "doctors" ? "Doctors" : navParam === "blood" ? "Blood Bank" : navParam === "medicines" ? "Medicines" : "Ambulance";
+          activeNav = navParam === "records" ? "Medical Records" : navParam === "profile" ? "Profile & Settings" : navParam === "hospitals" ? "Hospitals" : navParam === "beds" ? "Beds" : navParam === "doctors" ? "Doctors" : navParam === "blood" ? "Blood Bank" : navParam === "medicines" ? "Medicines" : "Ambulance";
           if (serviceState.page === "hospitals" || serviceState.page === "beds") {
             fetchHospitalsFromAPI(getActiveCity().id);
           } else if (serviceState.page === "doctors") {
@@ -4933,6 +6697,8 @@
             fetchAmbulancesFromAPI(getActiveCity().id);
           } else if (serviceState.page === "records") {
             fetchMedicalRecordsFromAPI();
+          } else if (serviceState.page === "profile") {
+            fetchMyProfileFromAPI();
           }
         }
       }
@@ -4943,7 +6709,7 @@
         document.querySelector(".profile-name").textContent = name;
         document.querySelector(".avatar").textContent = name.split(/\s+/).map(part => part[0]).slice(0,2).join("").toUpperCase();
         document.getElementById("profileRole").textContent = roleInfo[currentRole].label;
-        document.getElementById("roleSelect").value = currentRole;
+        updateRoleDisplay(currentRole);
         const languages = {English:"en",Kannada:"kn",Hindi:"hi"};
         document.querySelectorAll("[data-language]").forEach(selector => { selector.value = languages[profile.language] || "en"; });
         document.getElementById("profileReminder").hidden = profile.incomplete !== true;
@@ -4972,10 +6738,57 @@
       }
     }
 
-    // Initialize Intelligent 3D User Guide System
+    window.CareSphereAppNav = {
+      getActiveCityId() {
+        return getActiveCity().id || "bengaluru";
+      },
+      navigateTo(route) {
+        const navMap = {
+          hospitals: "Hospitals",
+          beds: "Beds",
+          doctors: "Doctors",
+          blood: "Blood Bank",
+          medicines: "Medicines",
+          ambulances: "Ambulance",
+          records: "Medical Records",
+          profile: "Profile & Settings"
+        };
+        if (route === "help") {
+          activeNav = "Help";
+          serviceState.page = null;
+          render();
+          return;
+        }
+        if (!navMap[route]) return;
+        serviceState.page = route;
+        activeNav = navMap[route];
+        const cityId = getActiveCity().id;
+        if (route === "hospitals" || route === "beds") fetchHospitalsFromAPI(cityId);
+        else if (route === "doctors") fetchDoctorsFromAPI(cityId);
+        else if (route === "blood") fetchBloodFromAPI(cityId);
+        else if (route === "medicines") fetchMedicinesFromAPI(cityId);
+        else if (route === "ambulances") fetchAmbulancesFromAPI(cityId);
+        else if (route === "records") fetchMedicalRecordsFromAPI();
+        else if (route === "profile") fetchMyProfileFromAPI();
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      },
+      openSOS() {
+        openModal("sos");
+      }
+    };
+
+    // Initialize Intelligent 3D User Guide System & Floating Chatbot
+    if (window.CareSphereAPI?.getToken()) {
+      updateAuthUI();
+    }
     if (window.CareSphereGuide) {
       window.CareSphereGuide.init();
       window.CareSphereGuide.updateContext(serviceState.page || activeNav.toLowerCase(), currentRole);
+    }
+    if (window.CareSphereChatbot) {
+      window.CareSphereChatbot.init();
+      window.CareSphereChatbot.updateVisibility();
     }
   </script>
 </body>

@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { checkDatabaseHealth } = require("../config/database");
 
 const authRoutes = require("./authRoutes");
 const userRoutes = require("./userRoutes");
@@ -13,14 +14,25 @@ const medicineRoutes = require("./medicineRoutes");
 const ambulanceRoutes = require("./ambulanceRoutes");
 const medicalRecordRoutes = require("./medicalRecordRoutes");
 const prescriptionRoutes = require("./prescriptionRoutes");
+const privacyRoutes = require("./privacyRoutes");
+const chatRoutes = require("./chatRoutes");
 
 // Health check endpoint
-router.get("/health", (req, res) => {
+router.get("/health", async (req, res) => {
+  const dbConnected = await checkDatabaseHealth();
   res.json({
     status: "healthy",
     service: "CareSphere Government Healthcare Resource Management API",
     version: "1.0.0",
     activeNode: "bengaluru",
+    database: dbConnected ? "connected" : "unavailable",
+    integrations: {
+      postgresqlPersistence: dbConnected,
+      realTimeHospitalTelemetry: false,
+      liveEmergency108Dispatch: false,
+      realAadhaarAbdmVerification: false,
+      externalSmsPushGateway: false
+    },
     timestamp: new Date().toISOString()
   });
 });
@@ -41,5 +53,7 @@ router.use("/ambulances", ambulanceRoutes);
 router.use("/ambulance-requests", ambulanceRoutes);
 router.use("/medical-records", medicalRecordRoutes);
 router.use("/prescriptions", prescriptionRoutes);
+router.use("/privacy", privacyRoutes);
+router.use("/chat", chatRoutes);
 
 module.exports = router;

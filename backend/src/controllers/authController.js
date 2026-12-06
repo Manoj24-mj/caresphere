@@ -1,61 +1,57 @@
+const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { success, error } = require("../utils/response");
 const { recordAudit } = require("../middleware/audit");
-const store = require("../services/store");
-
-const JWT_SECRET = process.env.JWT_SECRET || "caresphere-dev-secret-key-32chars-min-security-test";
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
+const { getJwtSecret, getJwtExpiresIn } = require("../config/jwt");
+const userRepository = require("../repositories/userRepository");
 
 /**
  * Register User
  * POST /api/auth/register
+ * Security: Public registration always assigns PATIENT regardless of client input.
  */
 async function register(req, res, next) {
   try {
-    const { email, mobile, password, role = "PATIENT", fullName, address, pinCode, cityId = "bengaluru", gender } = req.body;
+    const { email, mobile, password, fullName, address, pinCode, cityId = "bengaluru", gender } = req.body || {};
 
     if (!mobile || !password || !fullName || !address) {
       return error(res, "Missing required fields: mobile, password, fullName, address are required.", 400);
     }
 
-    if (password.length < 6) {
+    if (typeof password !== "string" || password.length < 6) {
       return error(res, "Password must be at least 6 characters.", 400);
     }
 
-    // Check existing
-    const existing = store.users.find(u => u.mobile === mobile || (email && u.email === email));
+    const existing = await userRepository.findDuplicateUser({ mobile, email });
     if (existing) {
       return error(res, "A user with this mobile number or email already exists.", 409);
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const normalizedRole = String(role).toUpperCase();
 
-    const newUser = {
-      id: `usr-${Date.now()}`,
-      email: email || null,
+    const newUser = await userRepository.createPatientAccount({
+      email,
       mobile,
       passwordHash,
-      role: normalizedRole,
       cityId,
-      isVerified: normalizedRole === "PATIENT",
-      createdAt: new Date().toISOString(),
-      profile: {
-        fullName,
-        gender: gender || "Not specified",
-        address,
-        pinCode: pinCode || "560001",
-        preferredLanguage: "en"
-      }
-    };
-
-    store.users.push(newUser);
+      fullName,
+      address,
+      pinCode,
+      gender
+    });
 
     const token = jwt.sign(
-      { id: newUser.id, role: newUser.role, mobile: newUser.mobile, cityId: newUser.cityId },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
+      {
+        id: newUser.id,
+        role: newUser.role,
+        mobile: newUser.mobile,
+        cityId: newUser.cityId,
+        tv: newUser.tokenVersion ?? 0,
+        jti: crypto.randomUUID()
+      },
+      getJwtSecret(),
+      { expiresIn: getJwtExpiresIn() }
     );
 
     await recordAudit(newUser.id, "USER_REGISTER", "USER", newUser.id, req, { role: newUser.role });
@@ -68,6 +64,10 @@ async function register(req, res, next) {
         mobile: newUser.mobile,
         role: newUser.role,
         cityId: newUser.cityId,
+        isVerified: newUser.isVerified,
+        privacyPolicyVersion: newUser.privacyPolicyVersion,
+        privacyPolicyAcceptedAt: newUser.privacyPolicyAcceptedAt,
+        createdAt: newUser.createdAt,
         profile: newUser.profile
       }
     }, "Account successfully created.", 201);
@@ -82,30 +82,39 @@ async function register(req, res, next) {
  */
 async function login(req, res, next) {
   try {
-    const { identifier, password } = req.body; // identifier can be mobile or email
+    const { identifier, mobile, email, password } = req.body || {};
+    const loginIdentifier = identifier || mobile || email;
 
-    if (!identifier || !password) {
+    if (!loginIdentifier || !password) {
       return error(res, "Mobile/email identifier and password are required.", 400);
     }
 
-    const user = store.users.find(u => u.mobile === identifier || u.email === identifier);
-    if (!user) {
+    const userRecord = await userRepository.findByMobileOrEmail(loginIdentifier);
+    if (!userRecord) {
       return error(res, "Invalid credentials.", 401);
     }
 
-    const isMatch = await bcrypt.compare(password, user.passwordHash);
+    const isMatch = await bcrypt.compare(String(password), userRecord.passwordHash);
     if (!isMatch) {
       return error(res, "Invalid credentials.", 401);
     }
 
     const token = jwt.sign(
-      { id: user.id, role: user.role, mobile: user.mobile, cityId: user.cityId },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN }
+      {
+        id: userRecord.id,
+        role: userRecord.role,
+        mobile: userRecord.mobile,
+        cityId: userRecord.cityId,
+        tv: typeof userRecord.tokenVersion === "number" ? userRecord.tokenVersion : 0,
+        jti: crypto.randomUUID()
+      },
+      getJwtSecret(),
+      { expiresIn: getJwtExpiresIn() }
     );
 
-    await recordAudit(user.id, "USER_LOGIN", "USER", user.id, req);
+    await recordAudit(userRecord.id, "USER_LOGIN", "USER", userRecord.id, req);
 
+    const user = userRepository.formatUser(userRecord);
     return success(res, {
       token,
       user: {
@@ -114,6 +123,10 @@ async function login(req, res, next) {
         mobile: user.mobile,
         role: user.role,
         cityId: user.cityId,
+        isVerified: user.isVerified,
+        privacyPolicyVersion: user.privacyPolicyVersion,
+        privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt,
+        createdAt: user.createdAt,
         profile: user.profile
       }
     }, "Login successful.");
@@ -128,7 +141,7 @@ async function login(req, res, next) {
  */
 async function me(req, res, next) {
   try {
-    const user = store.users.find(u => u.id === req.user.id);
+    const user = await userRepository.findById(req.user.id);
     if (!user) {
       return error(res, "User profile not found.", 404);
     }
@@ -139,6 +152,10 @@ async function me(req, res, next) {
       mobile: user.mobile,
       role: user.role,
       cityId: user.cityId,
+      isVerified: user.isVerified,
+      privacyPolicyVersion: user.privacyPolicyVersion,
+      privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt,
+      createdAt: user.createdAt,
       profile: user.profile
     });
   } catch (err) {
@@ -147,15 +164,16 @@ async function me(req, res, next) {
 }
 
 /**
- * Logout
+ * Logout — revokes all existing sessions for the user by rotating server-side tokenVersion
  * POST /api/auth/logout
  */
 async function logout(req, res, next) {
   try {
     if (req.user?.id) {
+      await userRepository.incrementTokenVersion(req.user.id);
       await recordAudit(req.user.id, "USER_LOGOUT", "USER", req.user.id, req);
     }
-    return success(res, null, "Logged out successfully.");
+    return success(res, { sessionRevoked: true }, "Logged out successfully.");
   } catch (err) {
     next(err);
   }

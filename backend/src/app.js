@@ -4,41 +4,108 @@ const helmet = require("helmet");
 const morgan = require("morgan");
 const routes = require("./routes");
 const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
+const { validateJwtConfig } = require("./config/jwt");
+const { validateEncryptionConfig } = require("./config/encryption");
+
+// Fail fast if JWT or production document encryption configuration is missing or weak
+validateJwtConfig();
+validateEncryptionConfig();
 
 const app = express();
+app.disable("x-powered-by");
 
-// Security Headers
+if (process.env.TRUST_PROXY === "1" || process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
+const isProduction = String(process.env.NODE_ENV || "").toLowerCase() === "production";
+
+if (isProduction && String(process.env.ENFORCE_HTTPS || "").toLowerCase() === "true") {
+  app.use((req, res, next) => {
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+      return next();
+    }
+    if (req.path.startsWith("/api")) {
+      return res.status(403).json({
+        success: false,
+        message: "HTTPS is required in production."
+      });
+    }
+    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+  });
+}
+
+// Build strict CORS allowlist from CLIENT_URL plus local dev origins only in non-production
+const configuredOrigins = String(process.env.CLIENT_URL || "")
+  .split(",")
+  .map(o => o.trim())
+  .filter(Boolean);
+
+const devOrigins = isProduction
+  ? []
+  : [
+      "http://localhost:5500",
+      "http://127.0.0.1:5500",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:5000",
+      "http://127.0.0.1:5000"
+    ];
+
+const allowedOrigins = Array.from(new Set([...configuredOrigins, ...devOrigins]));
+
+// Security Headers with explicit Content Security Policy
 app.use(helmet({
-  contentSecurityPolicy: false // Allows frontend SPA embedding and dev tools
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+      imgSrc: ["'self'", "data:", "blob:"],
+      connectSrc: ["'self'", ...allowedOrigins],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"]
+    }
+  },
+  frameguard: { action: "deny" },
+  hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true } : false,
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" }
 }));
 
-// Cross-Origin Resource Sharing
-const allowedOrigins = [
-  process.env.CLIENT_URL,
-  "http://localhost:5500",
-  "http://127.0.0.1:5500",
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-  "http://localhost:5000",
-  "http://127.0.0.1:5000"
-].filter(Boolean);
+// Explicit Origin Rejection before CORS headers are reflected
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin)) {
+    return res.status(403).json({
+      success: false,
+      message: "Origin not allowed by CareSphere CORS policy."
+    });
+  }
+  return next();
+});
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.length === 0) {
+    if (!origin) {
       return callback(null, true);
     }
-    // Permissive for local dev workflows
-    return callback(null, true);
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
   },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Tracking-Token"],
   credentials: true
 }));
 
-// Request Logging
+// Request Logging (redacts query strings to avoid leaking search/tracking tokens in server logs)
 if (process.env.NODE_ENV !== "test") {
-  app.use(morgan("dev"));
+  morgan.token("safe-url", req => String(req.originalUrl || req.url || "").split("?")[0]);
+  app.use(morgan(":method :safe-url :status :res[content-length] - :response-time ms"));
 }
 
 // Body Parsing
@@ -62,5 +129,7 @@ app.use("/api", routes);
 // Error Handling
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+app.allowedOrigins = allowedOrigins;
 
 module.exports = app;

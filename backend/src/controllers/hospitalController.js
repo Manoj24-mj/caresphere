@@ -1,5 +1,5 @@
 const { success, error } = require("../utils/response");
-const store = require("../services/store");
+const hospitalRepository = require("../repositories/hospitalRepository");
 
 /**
  * List Hospitals with City Filtering
@@ -8,26 +8,7 @@ const store = require("../services/store");
 async function getHospitals(req, res, next) {
   try {
     const { city = "bengaluru", facility, status, query } = req.query;
-
-    let hospitals = store.hospitals.filter(h => h.cityId.toLowerCase() === String(city).toLowerCase());
-
-    if (facility && facility !== "All") {
-      hospitals = hospitals.filter(h => h.facilities.some(f => f.toLowerCase().includes(facility.toLowerCase())));
-    }
-
-    if (status && status !== "All") {
-      hospitals = hospitals.filter(h => h.status.toLowerCase() === status.toLowerCase());
-    }
-
-    if (query) {
-      const q = query.toLowerCase();
-      hospitals = hospitals.filter(h =>
-        h.name.toLowerCase().includes(q) ||
-        h.address.toLowerCase().includes(q) ||
-        h.locationArea.toLowerCase().includes(q)
-      );
-    }
-
+    const hospitals = await hospitalRepository.listHospitals({ city, facility, status, query });
     return success(res, hospitals, `Found ${hospitals.length} hospitals in ${city}.`);
   } catch (err) {
     next(err);
@@ -41,18 +22,11 @@ async function getHospitals(req, res, next) {
 async function getHospitalById(req, res, next) {
   try {
     const { id } = req.params;
-    const hospital = store.hospitals.find(h => h.id.toLowerCase() === id.toLowerCase());
+    const hospital = await hospitalRepository.getHospitalById(id);
     if (!hospital) {
       return error(res, `Hospital with ID '${id}' not found.`, 404);
     }
-
-    // Attach connected doctors
-    const doctors = store.doctors.filter(d => d.hospitalId === hospital.id);
-
-    return success(res, {
-      ...hospital,
-      doctors
-    });
+    return success(res, hospital);
   } catch (err) {
     next(err);
   }

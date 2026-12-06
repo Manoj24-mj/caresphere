@@ -44,21 +44,47 @@
 
     /**
      * Token & Session Management
+     * Uses tab-scoped sessionStorage only (never long-term localStorage) to reduce XSS/shared-browser token exposure.
      */
     getToken() {
       try {
-        return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || null;
+        return sessionStorage.getItem(TOKEN_KEY) || null;
       } catch {
         return null;
       }
     }
 
-    setToken(token, persist = false) {
+    setToken(token) {
       try {
-        if (persist) {
-          localStorage.setItem(TOKEN_KEY, token);
-        } else {
+        if (token) {
           sessionStorage.setItem(TOKEN_KEY, token);
+        } else {
+          sessionStorage.removeItem(TOKEN_KEY);
+        }
+        // Ensure no legacy long-term localStorage token persists
+        if (typeof localStorage !== "undefined") {
+          localStorage.removeItem(TOKEN_KEY);
+        }
+      } catch (err) {
+        console.warn("Storage warning:", err);
+      }
+    }
+
+    getUser() {
+      try {
+        const raw = sessionStorage.getItem(USER_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    setUser(user) {
+      try {
+        if (user) {
+          sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+        } else {
+          sessionStorage.removeItem(USER_KEY);
         }
       } catch (err) {
         console.warn("Storage warning:", err);
@@ -112,10 +138,11 @@
     async request(endpoint, options = {}) {
       const url = `${this.baseURL}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
       const token = this.getToken();
+      const isMultipart = typeof FormData !== "undefined" && options.body instanceof FormData;
 
       const headers = {
         "Accept": "application/json",
-        "Content-Type": "application/json",
+        ...(isMultipart ? {} : { "Content-Type": "application/json" }),
         ...(token ? { "Authorization": `Bearer ${token}` } : {}),
         ...(options.headers || {})
       };
@@ -182,11 +209,22 @@
     }
 
     /* =================================================================
-     * 3. DOCTOR AVAILABILITY
+     * 3. DOCTOR AVAILABILITY & APPOINTMENTS
      * ================================================================= */
     async getDoctors(city = "bengaluru", params = {}) {
       const q = new URLSearchParams({ city, ...params }).toString();
       return this.request(`/doctors?${q}`);
+    }
+
+    async bookAppointment(payload = {}) {
+      return this.request("/appointments", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    }
+
+    async getMyAppointments() {
+      return this.request("/appointments/my");
     }
 
     /* =================================================================
@@ -237,8 +275,14 @@
       });
     }
 
-    async getAmbulanceTracking(requestId) {
-      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`);
+    async getAmbulanceTracking(requestId, trackingToken = null) {
+      const headers = {};
+      if (trackingToken) {
+        headers["X-Tracking-Token"] = trackingToken;
+      }
+      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`, {
+        headers
+      });
     }
 
     /* =================================================================
@@ -261,40 +305,192 @@
       });
     }
 
-    async uploadMedicalDocument(title, category = "Lab Report", fileSize = "350 KB") {
+    async getAccessGrants() {
+      return this.request("/medical-records/access-grants");
+    }
+
+    async revokeAccessGrant(grantId) {
+      return this.request(`/medical-records/access-grants/${encodeURIComponent(grantId)}/revoke`, {
+        method: "POST"
+      });
+    }
+
+    async getAccessHistory() {
+      return this.request("/medical-records/access-history");
+    }
+
+    async getPrivacyPolicy() {
+      return this.request("/privacy/policy");
+    }
+
+    async acknowledgePrivacyPolicy(version) {
+      return this.request("/users/me/privacy-ack", {
+        method: "POST",
+        body: JSON.stringify({ version })
+      });
+    }
+
+    async listMedicalDocuments() {
+      return this.request("/medical-records/documents");
+    }
+
+    async uploadMedicalDocument(file, title, category = "Lab Report") {
+      if (!file || typeof FormData === "undefined") {
+        return {
+          success: false,
+          status: 400,
+          error: "A valid file (PDF, PNG, or JPEG) is required."
+        };
+      }
+
+      const formData = new FormData();
+      formData.append("file", file);
+      if (title) formData.append("title", String(title));
+      if (category) formData.append("category", String(category));
+
       return this.request("/medical-records/documents", {
         method: "POST",
-        body: JSON.stringify({ title, category, fileSize })
+        body: formData
+      });
+    }
+
+    async downloadMedicalDocument(docId) {
+      const url = `${this.baseURL}/medical-records/documents/${encodeURIComponent(docId)}/download`;
+      const token = this.getToken();
+
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          headers: token ? { "Authorization": `Bearer ${token}` } : {}
+        });
+
+        if (!res.ok) {
+          const json = await res.json().catch(() => null);
+          return {
+            success: false,
+            status: res.status,
+            error: json?.message || json?.error || `Download failed with status ${res.status}`
+          };
+        }
+
+        const blob = await res.blob();
+        const disposition = res.headers.get("content-disposition") || "";
+        const match = disposition.match(/filename="([^"]+)"/i);
+        return {
+          success: true,
+          status: res.status,
+          blob,
+          filename: match ? match[1] : `medical-document-${docId}`,
+          contentType: res.headers.get("content-type") || "application/octet-stream"
+        };
+      } catch (err) {
+        return {
+          success: false,
+          offline: true,
+          error: `Network connection failed: ${err.message}`
+        };
+      }
+    }
+
+    async deleteMedicalDocument(docId) {
+      return this.request(`/medical-records/documents/${encodeURIComponent(docId)}`, {
+        method: "DELETE"
       });
     }
 
     /* =================================================================
      * 8. AUTHENTICATION & REGISTRATION
      * ================================================================= */
-    async login(mobile, password) {
+    async login(identifier, password) {
       const res = await this.request("/auth/login", {
         method: "POST",
-        body: JSON.stringify({ mobile, password })
+        body: JSON.stringify({ identifier, password })
       });
       if (res.success && res.data?.token) {
         this.setToken(res.data.token);
+        if (res.data.user) {
+          this.setUser(res.data.user);
+        }
       }
       return res;
     }
 
     async register(userData) {
+      const { role: _ignoredRole, ...safePayload } = userData || {};
       const res = await this.request("/auth/register", {
         method: "POST",
-        body: JSON.stringify(userData)
+        body: JSON.stringify(safePayload)
       });
       if (res.success && res.data?.token) {
         this.setToken(res.data.token);
+        if (res.data.user) {
+          this.setUser(res.data.user);
+        }
       }
       return res;
     }
 
+    async getMe() {
+      return this.request("/auth/me");
+    }
+
+    async logout() {
+      const token = this.getToken();
+      if (token) {
+        await this.request("/auth/logout", { method: "POST" }).catch(() => {});
+      }
+      this.clearSession();
+      return { success: true };
+    }
+
+    /* =================================================================
+     * 9. PATIENT PROFILE & ACCOUNT SETTINGS
+     * ================================================================= */
+    async getMyProfile() {
+      const res = await this.request("/users/me");
+      if (res.success && res.data) {
+        this.setUser(res.data);
+      }
+      return res;
+    }
+
+    async updateMyProfile(updates) {
+      const {
+        id: _ignoredId,
+        userId: _ignoredUserId,
+        role: _ignoredRole,
+        isVerified: _ignoredVerified,
+        passwordHash: _ignoredHash,
+        createdAt: _ignoredCreated,
+        updatedAt: _ignoredUpdated,
+        ...safeUpdates
+      } = updates || {};
+      const res = await this.request("/users/me", {
+        method: "PATCH",
+        body: JSON.stringify(safeUpdates)
+      });
+      if (res.success && res.data) {
+        this.setUser(res.data);
+      }
+      return res;
+    }
+
+    async changePassword(currentPassword, newPassword) {
+      return this.request("/users/me/password", {
+        method: "PATCH",
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+    }
+
     async getCities() {
       return this.request("/cities");
+    }
+
+    async sendChatQuery(payload) {
+      return this.request("/chat", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
     }
   }
 

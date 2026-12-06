@@ -130,6 +130,9 @@ model User {
   role               UserRole            @default(PATIENT)
   cityId             String?
   isVerified         Boolean             @default(false)
+  tokenVersion       Int                 @default(0)
+  privacyPolicyVersion String?           @db.VarChar(40)
+  privacyPolicyAcceptedAt DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -145,6 +148,8 @@ model User {
   appointmentRequests AppointmentRequest[] @relation("PatientAppointments")
   ambulanceRequests  AmbulanceRequest[]  @relation("PatientAmbulanceRequests")
   grantedAccesses    MedicalRecordAccess[] @relation("PatientAccessGrants")
+  emergencyGrantsReceived EmergencyAccessGrant[] @relation("PatientEmergencyGrants")
+  emergencyGrantsRequested EmergencyAccessGrant[] @relation("RequesterEmergencyGrants")
   auditLogs          AuditLog[]
 
   @@index([role])
@@ -162,6 +167,7 @@ model UserProfile {
   pinCode            String              @db.VarChar(10)
   profilePhotoUrl    String?             @db.VarChar(500)
   preferredLanguage  String              @default("en") @db.VarChar(20) // "en", "kn", "hi"
+  appPreferences     Json?               // Non-sensitive UI & accessibility preferences
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -525,6 +531,8 @@ model AmbulanceRequest {
   patientName        String?             @db.VarChar(150)
   notes              String?             @db.Text
   status             EmergencyRequestStatus @default(REQUESTED)
+  trackingTokenHash  String?             @db.VarChar(128)
+  trackingTokenExpiresAt DateTime?
   requestedAt        DateTime            @default(now())
   completedAt        DateTime?
 
@@ -607,6 +615,11 @@ model MedicalDocument {
   fileSize           String              @db.VarChar(50)
   mimeType           String              @db.VarChar(100)
   accessLevel        String              @default("PROTECTED") @db.VarChar(50)
+  encryptionAlgorithm String?            @db.VarChar(40)
+  encryptionKeyId    String?             @db.VarChar(64)
+  encryptionIv       String?             @db.VarChar(64)
+  encryptionAuthTag  String?             @db.VarChar(64)
+  wrappedDek         String?             @db.Text
   uploadedAt         DateTime            @default(now())
 
   patient            User                @relation(fields: [patientId], references: [id], onDelete: Cascade)
@@ -620,6 +633,8 @@ model MedicalRecordAccess {
   patientId          String
   doctorId           String?
   accessPassCode     String              @unique @db.VarChar(20) // e.g. "CS-829143"
+  scope              String              @default("READ_VAULT") @db.VarChar(60)
+  redeemedByUserId   String?             @db.VarChar(100)
   expiresAt          DateTime
   isActive           Boolean             @default(true)
   isRevoked          Boolean             @default(false)
@@ -632,6 +647,28 @@ model MedicalRecordAccess {
   @@index([accessPassCode])
   @@index([patientId])
   @@map("medical_record_accesses")
+}
+
+model EmergencyAccessGrant {
+  id                 String              @id @default(uuid())
+  patientId          String
+  requesterId        String
+  reason             String              @db.Text
+  caseReference      String              @db.VarChar(100)
+  scope              String              @default("EMERGENCY_MINIMUM") @db.VarChar(60)
+  grantedAt          DateTime            @default(now())
+  expiresAt          DateTime
+  revokedAt          DateTime?
+  reviewedAt         DateTime?
+  reviewedByUserId   String?             @db.VarChar(100)
+  reviewStatus       String              @default("PENDING_REVIEW") @db.VarChar(30)
+
+  patient            User                @relation("PatientEmergencyGrants", fields: [patientId], references: [id], onDelete: Cascade)
+  requester          User                @relation("RequesterEmergencyGrants", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, expiresAt])
+  @@index([requesterId])
+  @@map("emergency_access_grants")
 }
 
 model AuditLog {
