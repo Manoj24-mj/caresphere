@@ -1,6 +1,21 @@
 const crypto = require("node:crypto");
 const { getPrisma } = require("../config/database");
-const { withDb } = require("../utils/errors");
+const { AppError, withDb } = require("../utils/errors");
+
+const EMERGENCY_ACCESS_DURATION_MS = 30 * 60 * 1000; // 30 minutes strict maximum
+
+const PATIENT_HISTORY_ACTIONS = [
+  "VIEW_OWN_MEDICAL_RECORDS",
+  "UPLOAD_MEDICAL_DOCUMENT",
+  "DOWNLOAD_MEDICAL_DOCUMENT",
+  "DELETE_MEDICAL_DOCUMENT",
+  "GENERATE_DOCTOR_ACCESS_PASS",
+  "REVOKE_DOCTOR_ACCESS_PASS",
+  "DOCTOR_REDEEM_ACCESS_PASS",
+  "EMERGENCY_BREAK_GLASS_ACCESS",
+  "DENIED_DOCUMENT_DOWNLOAD",
+  "DENIED_DOCUMENT_DELETE"
+];
 
 function formatDisplayDate(dateValue) {
   if (!dateValue) return "";
@@ -40,7 +55,8 @@ function formatDocumentRow(doc) {
     date: formatDisplayDate(doc.uploadedAt),
     size: doc.fileSize,
     mimeType: doc.mimeType,
-    access: doc.accessLevel === "PROTECTED" ? "Protected" : doc.accessLevel
+    access: doc.accessLevel === "PROTECTED" ? "Protected" : doc.accessLevel,
+    encrypted: Boolean(doc.encryptionAlgorithm)
   };
 }
 
@@ -244,14 +260,15 @@ async function verifyAndRedeemAccessPass({ passCode, doctorUserId = null }) {
       return null;
     }
 
-    if (doctorUserId && !matchedPass.doctorId) {
+    if (doctorUserId) {
       const doctor = await prisma.doctor.findUnique({ where: { userId: doctorUserId } });
-      if (doctor) {
-        await prisma.medicalRecordAccess.update({
-          where: { id: matchedPass.id },
-          data: { doctorId: doctor.id }
-        });
-      }
+      await prisma.medicalRecordAccess.update({
+        where: { id: matchedPass.id },
+        data: {
+          ...(doctor && !matchedPass.doctorId ? { doctorId: doctor.id } : {}),
+          redeemedByUserId: doctorUserId
+        }
+      });
     }
 
     const patientUser = await prisma.user.findUnique({
@@ -291,7 +308,12 @@ async function createMedicalDocumentRecord({
   storagePath,
   fileSize,
   mimeType,
-  accessLevel = "PROTECTED"
+  accessLevel = "PROTECTED",
+  encryptionAlgorithm = null,
+  encryptionKeyId = null,
+  encryptionIv = null,
+  encryptionAuthTag = null,
+  wrappedDek = null
 }) {
   return withDb(async () => {
     const prisma = getPrisma();
@@ -304,7 +326,12 @@ async function createMedicalDocumentRecord({
         storagePath,
         fileSize,
         mimeType,
-        accessLevel
+        accessLevel,
+        encryptionAlgorithm,
+        encryptionKeyId,
+        encryptionIv,
+        encryptionAuthTag,
+        wrappedDek
       }
     });
     return {
@@ -347,10 +374,7 @@ async function canAccessMedicalDocument(doc, user) {
   if (!doc || !user) return false;
   const role = String(user.role || "").toUpperCase();
 
-  if (role === "ADMINISTRATOR") {
-    return true;
-  }
-
+  // Least privilege: ADMINISTRATOR, HOSPITAL_STAFF, and AMBULANCE_STAFF never receive blanket document download access
   if (role === "PATIENT") {
     return doc.patientId === user.id;
   }
@@ -358,23 +382,281 @@ async function canAccessMedicalDocument(doc, user) {
   if (role === "DOCTOR") {
     return withDb(async () => {
       const prisma = getPrisma();
+      const now = new Date();
       const doctor = await prisma.doctor.findUnique({ where: { userId: user.id } });
-      if (!doctor) return false;
+
+      const orFilters = [{ redeemedByUserId: user.id }];
+      if (doctor) {
+        orFilters.push({ doctorId: doctor.id });
+      }
 
       const activeGrant = await prisma.medicalRecordAccess.findFirst({
         where: {
           patientId: doc.patientId,
-          doctorId: doctor.id,
           isActive: true,
           isRevoked: false,
-          expiresAt: { gt: new Date() }
+          expiresAt: { gt: now },
+          OR: orFilters
         }
       });
-      return Boolean(activeGrant);
+      if (activeGrant) return true;
+
+      const activeEmergencyGrant = await prisma.emergencyAccessGrant.findFirst({
+        where: {
+          patientId: doc.patientId,
+          requesterId: user.id,
+          revokedAt: null,
+          expiresAt: { gt: now }
+        }
+      });
+      return Boolean(activeEmergencyGrant);
     });
   }
 
   return false;
+}
+
+async function listPatientAccessGrants(patientId) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const now = new Date();
+    const [passes, emergencyGrants] = await Promise.all([
+      prisma.medicalRecordAccess.findMany({
+        where: { patientId: String(patientId) },
+        orderBy: { grantedAt: "desc" },
+        take: 15,
+        include: {
+          doctor: {
+            include: { hospital: true }
+          }
+        }
+      }),
+      prisma.emergencyAccessGrant.findMany({
+        where: { patientId: String(patientId) },
+        orderBy: { grantedAt: "desc" },
+        take: 15,
+        include: {
+          requester: {
+            select: {
+              id: true,
+              role: true,
+              profile: { select: { fullName: true } }
+            }
+          }
+        }
+      })
+    ]);
+
+    return {
+      clinicianPasses: passes.map(p => {
+        const activeNow = Boolean(p.isActive && !p.isRevoked && p.expiresAt > now);
+        return {
+          id: p.id,
+          scope: p.scope || "READ_VAULT",
+          status: p.isRevoked ? "REVOKED" : p.expiresAt <= now ? "EXPIRED" : p.isActive ? "ACTIVE" : "INACTIVE",
+          active: activeNow,
+          passCode: activeNow ? p.accessPassCode : null,
+          doctorName: p.doctor?.name || (p.redeemedByUserId ? "Verified Clinician" : "Pending Redemption"),
+          facility: p.doctor?.hospital?.name || null,
+          grantedAt: p.grantedAt.toISOString(),
+          expiresAt: p.expiresAt.toISOString(),
+          revokedAt: p.revokedAt ? p.revokedAt.toISOString() : null
+        };
+      }),
+      emergencyGrants: emergencyGrants.map(e => ({
+        id: e.id,
+        scope: e.scope,
+        caseReference: e.caseReference,
+        reason: e.reason,
+        requesterRole: e.requester?.role || "CLINICIAN",
+        requesterName: e.requester?.profile?.fullName || "Emergency Responder",
+        grantedAt: e.grantedAt.toISOString(),
+        expiresAt: e.expiresAt.toISOString(),
+        active: Boolean(!e.revokedAt && e.expiresAt > now),
+        reviewStatus: e.reviewStatus
+      }))
+    };
+  });
+}
+
+async function revokeSpecificAccessGrant(patientId, grantId) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const grant = await prisma.medicalRecordAccess.findUnique({
+      where: { id: String(grantId) }
+    });
+    if (!grant) return null;
+    if (grant.patientId !== String(patientId)) {
+      throw new AppError("Access denied. You may only revoke your own access grants.", 403);
+    }
+
+    const updated = await prisma.medicalRecordAccess.update({
+      where: { id: grant.id },
+      data: {
+        isActive: false,
+        isRevoked: true,
+        revokedAt: new Date()
+      }
+    });
+    return updated;
+  });
+}
+
+async function listPatientAccessHistory(patientId) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const pid = String(patientId);
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        action: { in: PATIENT_HISTORY_ACTIONS },
+        OR: [
+          { resourceId: pid },
+          { userId: pid }
+        ]
+      },
+      orderBy: { timestamp: "desc" },
+      take: 30,
+      include: {
+        user: {
+          select: {
+            role: true,
+            profile: { select: { fullName: true } }
+          }
+        }
+      }
+    });
+
+    return logs.map(l => ({
+      id: l.id,
+      action: l.action,
+      resourceType: l.resourceType,
+      actorRole: l.user?.role || "SYSTEM",
+      actorName: l.user?.profile?.fullName || l.user?.role || "System",
+      timestamp: l.timestamp.toISOString()
+    }));
+  });
+}
+
+async function createEmergencyBreakGlassAccess({ patientIdentifier, requesterId, reason, caseReference }) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const key = String(patientIdentifier || "").trim();
+    const targetPatient = await prisma.user.findFirst({
+      where: {
+        role: "PATIENT",
+        OR: [{ id: key }, { mobile: key }, { email: key }]
+      },
+      include: {
+        profile: true,
+        medicalProfile: true
+      }
+    });
+
+    if (!targetPatient) {
+      return null;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + EMERGENCY_ACCESS_DURATION_MS);
+
+    const grant = await prisma.emergencyAccessGrant.create({
+      data: {
+        patientId: targetPatient.id,
+        requesterId: String(requesterId),
+        reason: String(reason).trim(),
+        caseReference: String(caseReference).trim(),
+        scope: "EMERGENCY_MINIMUM",
+        expiresAt,
+        reviewStatus: "PENDING_REVIEW"
+      }
+    });
+
+    return {
+      grant: {
+        id: grant.id,
+        scope: grant.scope,
+        caseReference: grant.caseReference,
+        grantedAt: grant.grantedAt.toISOString(),
+        expiresAt: grant.expiresAt.toISOString(),
+        reviewStatus: grant.reviewStatus
+      },
+      patient: {
+        id: targetPatient.id,
+        fullName: targetPatient.profile?.fullName || "Verified Patient",
+        gender: targetPatient.profile?.gender || "Not specified",
+        dateOfBirth: targetPatient.profile?.dateOfBirth
+          ? targetPatient.profile.dateOfBirth.toISOString().slice(0, 10)
+          : null
+      },
+      emergencySummary: {
+        bloodGroup: targetPatient.medicalProfile?.bloodGroup || "Unknown",
+        allergies: targetPatient.medicalProfile?.allergies || "None reported",
+        chronicConditions: targetPatient.medicalProfile?.chronicConditions || "None reported",
+        emergencyContactName: targetPatient.medicalProfile?.emergencyContactName || "Not assigned",
+        emergencyContactPhone: targetPatient.medicalProfile?.emergencyContactPhone || null
+      }
+    };
+  });
+}
+
+async function listEmergencyAccessForReview() {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const rows = await prisma.emergencyAccessGrant.findMany({
+      orderBy: { grantedAt: "desc" },
+      take: 50,
+      include: {
+        requester: {
+          select: {
+            id: true,
+            role: true,
+            profile: { select: { fullName: true } }
+          }
+        }
+      }
+    });
+
+    return rows.map(r => ({
+      id: r.id,
+      patientId: r.patientId,
+      requesterId: r.requesterId,
+      requesterRole: r.requester?.role || "UNKNOWN",
+      requesterName: r.requester?.profile?.fullName || "Clinician",
+      caseReference: r.caseReference,
+      reason: r.reason,
+      scope: r.scope,
+      grantedAt: r.grantedAt.toISOString(),
+      expiresAt: r.expiresAt.toISOString(),
+      reviewStatus: r.reviewStatus,
+      reviewedAt: r.reviewedAt ? r.reviewedAt.toISOString() : null
+    }));
+  });
+}
+
+async function reviewEmergencyAccessGrant({ grantId, reviewerId, status }) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const existing = await prisma.emergencyAccessGrant.findUnique({
+      where: { id: String(grantId) }
+    });
+    if (!existing) return null;
+
+    const updated = await prisma.emergencyAccessGrant.update({
+      where: { id: existing.id },
+      data: {
+        reviewStatus: status,
+        reviewedAt: new Date(),
+        reviewedByUserId: String(reviewerId)
+      }
+    });
+
+    return {
+      id: updated.id,
+      reviewStatus: updated.reviewStatus,
+      reviewedAt: updated.reviewedAt.toISOString(),
+      reviewedByUserId: updated.reviewedByUserId
+    };
+  });
 }
 
 module.exports = {
@@ -387,5 +669,11 @@ module.exports = {
   listMedicalDocumentsForPatient,
   findMedicalDocumentById,
   deleteMedicalDocumentById,
-  canAccessMedicalDocument
+  canAccessMedicalDocument,
+  listPatientAccessGrants,
+  revokeSpecificAccessGrant,
+  listPatientAccessHistory,
+  createEmergencyBreakGlassAccess,
+  listEmergencyAccessForReview,
+  reviewEmergencyAccessGrant
 };

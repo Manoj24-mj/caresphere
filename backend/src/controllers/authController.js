@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { success, error } = require("../utils/response");
@@ -41,7 +42,14 @@ async function register(req, res, next) {
     });
 
     const token = jwt.sign(
-      { id: newUser.id, role: newUser.role, mobile: newUser.mobile, cityId: newUser.cityId },
+      {
+        id: newUser.id,
+        role: newUser.role,
+        mobile: newUser.mobile,
+        cityId: newUser.cityId,
+        tv: newUser.tokenVersion ?? 0,
+        jti: crypto.randomUUID()
+      },
       getJwtSecret(),
       { expiresIn: getJwtExpiresIn() }
     );
@@ -57,6 +65,8 @@ async function register(req, res, next) {
         role: newUser.role,
         cityId: newUser.cityId,
         isVerified: newUser.isVerified,
+        privacyPolicyVersion: newUser.privacyPolicyVersion,
+        privacyPolicyAcceptedAt: newUser.privacyPolicyAcceptedAt,
         createdAt: newUser.createdAt,
         profile: newUser.profile
       }
@@ -90,7 +100,14 @@ async function login(req, res, next) {
     }
 
     const token = jwt.sign(
-      { id: userRecord.id, role: userRecord.role, mobile: userRecord.mobile, cityId: userRecord.cityId },
+      {
+        id: userRecord.id,
+        role: userRecord.role,
+        mobile: userRecord.mobile,
+        cityId: userRecord.cityId,
+        tv: typeof userRecord.tokenVersion === "number" ? userRecord.tokenVersion : 0,
+        jti: crypto.randomUUID()
+      },
       getJwtSecret(),
       { expiresIn: getJwtExpiresIn() }
     );
@@ -107,6 +124,8 @@ async function login(req, res, next) {
         role: user.role,
         cityId: user.cityId,
         isVerified: user.isVerified,
+        privacyPolicyVersion: user.privacyPolicyVersion,
+        privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt,
         createdAt: user.createdAt,
         profile: user.profile
       }
@@ -134,6 +153,8 @@ async function me(req, res, next) {
       role: user.role,
       cityId: user.cityId,
       isVerified: user.isVerified,
+      privacyPolicyVersion: user.privacyPolicyVersion,
+      privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt,
       createdAt: user.createdAt,
       profile: user.profile
     });
@@ -143,15 +164,16 @@ async function me(req, res, next) {
 }
 
 /**
- * Logout
+ * Logout — revokes all existing sessions for the user by rotating server-side tokenVersion
  * POST /api/auth/logout
  */
 async function logout(req, res, next) {
   try {
     if (req.user?.id) {
+      await userRepository.incrementTokenVersion(req.user.id);
       await recordAudit(req.user.id, "USER_LOGOUT", "USER", req.user.id, req);
     }
-    return success(res, null, "Logged out successfully.");
+    return success(res, { sessionRevoked: true }, "Logged out successfully.");
   } catch (err) {
     next(err);
   }

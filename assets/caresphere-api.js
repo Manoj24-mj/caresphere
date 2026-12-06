@@ -264,8 +264,14 @@
       });
     }
 
-    async getAmbulanceTracking(requestId) {
-      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`);
+    async getAmbulanceTracking(requestId, trackingToken = null) {
+      const headers = {};
+      if (trackingToken) {
+        headers["X-Tracking-Token"] = trackingToken;
+      }
+      return this.request(`/ambulance-requests/${encodeURIComponent(requestId)}/tracking`, {
+        headers
+      });
     }
 
     /* =================================================================
@@ -285,6 +291,31 @@
       return this.request("/medical-records/access-pass/revoke", {
         method: "POST",
         body: JSON.stringify({ passId })
+      });
+    }
+
+    async getAccessGrants() {
+      return this.request("/medical-records/access-grants");
+    }
+
+    async revokeAccessGrant(grantId) {
+      return this.request(`/medical-records/access-grants/${encodeURIComponent(grantId)}/revoke`, {
+        method: "POST"
+      });
+    }
+
+    async getAccessHistory() {
+      return this.request("/medical-records/access-history");
+    }
+
+    async getPrivacyPolicy() {
+      return this.request("/privacy/policy");
+    }
+
+    async acknowledgePrivacyPolicy(version) {
+      return this.request("/users/me/privacy-ack", {
+        method: "POST",
+        body: JSON.stringify({ version })
       });
     }
 

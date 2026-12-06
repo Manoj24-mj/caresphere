@@ -5,6 +5,10 @@ process.env.NODE_ENV = process.env.NODE_ENV || "test";
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "caresphere-test-suite-explicit-secret-32chars-2026";
 }
+if (!process.env.DOCUMENT_ENCRYPTION_KEY) {
+  process.env.DOCUMENT_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+}
+process.env.JWT_EXPIRES_IN = "1h";
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,10 +17,13 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 const app = require("../src/app");
 const { prisma, connectDatabase, disconnectDatabase } = require("../src/config/database");
-const { validateJwtConfig, getJwtSecret } = require("../src/config/jwt");
+const { validateJwtConfig, getJwtSecret, getJwtExpiresIn } = require("../src/config/jwt");
 const documentStorage = require("../src/services/documentStorage");
+const authRoutes = require("../src/routes/authRoutes");
+const userRoutes = require("../src/routes/userRoutes");
 const medicalRecordRoutes = require("../src/routes/medicalRecordRoutes");
 
 function buildSamplePdfBuffer(label = "CareSphere") {
@@ -58,6 +65,15 @@ test.before(async () => {
   });
 });
 
+test.beforeEach(() => {
+  authRoutes.rateLimiters?.loginRateLimiter?.reset?.();
+  authRoutes.rateLimiters?.registerRateLimiter?.reset?.();
+  userRoutes.rateLimiters?.passwordChangeRateLimiter?.reset?.();
+  medicalRecordRoutes.rateLimiters?.generateAccessPassRateLimiter?.reset?.();
+  medicalRecordRoutes.rateLimiters?.verifyAccessPassRateLimiter?.reset?.();
+  medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
+});
+
 test.after(async () => {
   // Clean up only synthetic test fixtures created during this suite (never touch seeded baseline rows)
   try {
@@ -67,6 +83,14 @@ test.after(async () => {
       });
     }
     if (createdUserIds.length > 0) {
+      await prisma.emergencyAccessGrant.deleteMany({
+        where: {
+          OR: [
+            { patientId: { in: createdUserIds } },
+            { requesterId: { in: createdUserIds } }
+          ]
+        }
+      }).catch(() => {});
       const docsToClean = await prisma.medicalDocument.findMany({
         where: { patientId: { in: createdUserIds } },
         select: { storagePath: true }
@@ -466,6 +490,48 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
   });
   const staffToken = (await staffLogin.json()).data.token;
 
+  // Create a temporary second DOCTOR + ADMINISTRATOR for strict RBAC and per-clinician rate limit checks
+  const secondDocHash = await bcrypt.hash("CareSphere@2026", 10);
+  const secondDocUser = await prisma.user.create({
+    data: {
+      mobile: `+91 98111 ${Math.floor(10000 + Math.random() * 89999)}`,
+      email: `doc2-${Date.now()}@dgh.caresphere.gov.in`,
+      passwordHash: secondDocHash,
+      role: "DOCTOR",
+      cityId: "bengaluru",
+      profile: {
+        create: { fullName: "Dr. Second Clinician", address: "DGH Clinical Wing, Bengaluru", pinCode: "560001" }
+      }
+    }
+  });
+  createdUserIds.push(secondDocUser.id);
+  const doc2Login = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: secondDocUser.email, password: "CareSphere@2026" })
+  });
+  const doc2Token = (await doc2Login.json()).data.token;
+
+  const adminUser = await prisma.user.create({
+    data: {
+      mobile: `+91 98222 ${Math.floor(10000 + Math.random() * 89999)}`,
+      email: `admin-p15-${Date.now()}@caresphere.gov.in`,
+      passwordHash: secondDocHash,
+      role: "ADMINISTRATOR",
+      cityId: "bengaluru",
+      profile: {
+        create: { fullName: "Phase 15 SysAdmin", address: "Gov Operations Hub, Bengaluru", pinCode: "560001" }
+      }
+    }
+  });
+  createdUserIds.push(adminUser.id);
+  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: adminUser.email, password: "CareSphere@2026" })
+  });
+  const adminToken = (await adminLogin.json()).data.token;
+
   // Capture stdout audit logs to confirm access-pass codes are never logged
   const capturedLogs = [];
   const origLog = console.log;
@@ -483,16 +549,18 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
     const passCode = (await genRes.json()).data.passCode;
     assert.match(passCode, /^CS-\d{6}$/);
 
-    // B. Unauthorized role (PATIENT) cannot verify access pass (403)
-    const patVerifyRes = await fetch(`${baseUrl}/api/medical-records/access-pass/verify`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${patientToken}`
-      },
-      body: JSON.stringify({ passCode })
-    });
-    assert.equal(patVerifyRes.status, 403);
+    // B. Non-DOCTOR roles (PATIENT, HOSPITAL_STAFF, ADMINISTRATOR) cannot verify access pass (403)
+    for (const nonDocToken of [patientToken, staffToken, adminToken]) {
+      const blockedVerifyRes = await fetch(`${baseUrl}/api/medical-records/access-pass/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${nonDocToken}`
+        },
+        body: JSON.stringify({ passCode })
+      });
+      assert.equal(blockedVerifyRes.status, 403);
+    }
 
     // C. Valid access-pass verification by DOCTOR succeeds (200)
     const validRes = await fetch(`${baseUrl}/api/medical-records/access-pass/verify`, {
@@ -563,7 +631,7 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
     const revokedMsg = (await revokedRes.json()).message;
     assert.equal(revokedMsg, invalidMsg, "Revoked error must be identical to invalid error");
 
-    // G. Rate limiting triggers 429 for staff clinician after max attempts, without blocking doctor on same IP
+    // G. Rate limiting triggers 429 for second clinician after max attempts, without blocking first doctor on same IP
     const genRes3 = await fetch(`${baseUrl}/api/medical-records/access-pass/generate`, {
       method: "POST",
       headers: { Authorization: `Bearer ${patientToken}` }
@@ -575,7 +643,7 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${staffToken}`
+          Authorization: `Bearer ${doc2Token}`
         },
         body: JSON.stringify({ passCode: "CS-111111" })
       });
@@ -586,14 +654,14 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${staffToken}`
+        Authorization: `Bearer ${doc2Token}`
       },
       body: JSON.stringify({ passCode: passCode3 })
     });
     assert.equal(rateLimited.status, 429, "6th verification attempt by same clinician must be rate-limited (429)");
     assert.ok(rateLimited.headers.get("retry-after"));
 
-    // Verify another clinician (usr-doctor-1) from the same localhost IP can still verify valid pass
+    // Verify first clinician (usr-doctor-1) from the same localhost IP can still verify valid pass
     const otherClinicianRes = await fetch(`${baseUrl}/api/medical-records/access-pass/verify`, {
       method: "POST",
       headers: {
@@ -1330,4 +1398,567 @@ test("APPLICATION SETTINGS: Persists theme, accessibility, and notification pref
   assert.equal(loginUser.profile.preferredLanguage, "hi");
   assert.equal(loginUser.profile.appPreferences.theme, "dark");
   assert.equal(loginUser.profile.appPreferences.layoutDensity, "compact");
+});
+
+test("PHASE 15 P0 - CORS & SECURITY HEADERS: Untrusted origin rejected (403) and strict headers present", async () => {
+  const untrustedRes = await fetch(`${baseUrl}/api/health`, {
+    headers: { Origin: "https://untrusted-attacker.example" }
+  });
+  assert.equal(untrustedRes.status, 403);
+  assert.equal(untrustedRes.headers.get("access-control-allow-origin"), null);
+
+  const trustedOrigin = (process.env.CLIENT_URL || "http://127.0.0.1:5500").split(",")[0].trim();
+  const trustedRes = await fetch(`${baseUrl}/api/health`, {
+    headers: { Origin: trustedOrigin }
+  });
+  assert.equal(trustedRes.status, 200);
+  assert.equal(trustedRes.headers.get("access-control-allow-origin"), trustedOrigin);
+  assert.ok(trustedRes.headers.get("content-security-policy"), "CSP header must be enabled");
+  assert.equal(trustedRes.headers.get("x-frame-options"), "DENY");
+});
+
+test("PHASE 15 P0 - AUTH RATE LIMITING: Login, Register, and Password Change enforce 429 without account enumeration", async () => {
+  // 1. Login rate limit (10 attempts per identifier/IP) + generic message check
+  const missingUserAttempt = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: "no-such-user-p15@example.com", password: "WrongPassword1!" })
+  });
+  assert.equal(missingUserAttempt.status, 401);
+  const missingMsg = (await missingUserAttempt.json()).error;
+
+  let existingMsg = "";
+  for (let i = 0; i < 10; i++) {
+    const attempt = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "patient@caresphere.gov.in", password: "WrongPassword1!" })
+    });
+    assert.equal(attempt.status, 401);
+    existingMsg = (await attempt.json()).error;
+  }
+  assert.equal(existingMsg, missingMsg, "Login failure must return identical generic message");
+
+  const blockedLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: "patient@caresphere.gov.in", password: "WrongPassword1!" })
+  });
+  assert.equal(blockedLogin.status, 429);
+  assert.ok(blockedLogin.headers.get("retry-after"));
+
+  // 2. Register rate limit (10 per hour per IP)
+  authRoutes.rateLimiters.registerRateLimiter.reset();
+  for (let i = 0; i < 10; i++) {
+    const regAttempt = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullName: "Bad", mobile: "123", password: "123" })
+    });
+    assert.equal(regAttempt.status, 400);
+  }
+  const blockedRegister = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fullName: "Bad", mobile: "123", password: "123" })
+  });
+  assert.equal(blockedRegister.status, 429);
+  assert.ok(blockedRegister.headers.get("retry-after"));
+  authRoutes.rateLimiters.registerRateLimiter.reset();
+
+  // 3. Password change rate limit (5 per 15m per authenticated user)
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 90 + 10)}`;
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Rate Limit Tester",
+      mobile: `+91 97111 ${suffix.slice(-5)}`,
+      password: "ValidPass@2026",
+      address: "12 MG Road, Bengaluru",
+      cityId: "bengaluru"
+    })
+  });
+  const regJson = await regRes.json();
+  createdUserIds.push(regJson.data.user.id);
+  const tok = regJson.data.token;
+
+  for (let i = 0; i < 5; i++) {
+    const pwdAttempt = await fetch(`${baseUrl}/api/users/me/password`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+      body: JSON.stringify({ currentPassword: "WrongCurrent1!", newPassword: "NewValid@2026" })
+    });
+    assert.equal(pwdAttempt.status, 400);
+  }
+  const blockedPwd = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ currentPassword: "ValidPass@2026", newPassword: "NewValid@2026" })
+  });
+  assert.equal(blockedPwd.status, 429);
+  assert.ok(blockedPwd.headers.get("retry-after"));
+});
+
+test("PHASE 15 P0 - AMBULANCE TRACKING PRIVACY: Public endpoints strip PII while token/owner/ambulance staff receive authorized details", async () => {
+  const hash = await bcrypt.hash("CareSphere@2026", 10);
+  const ts = Date.now();
+  const [owner, otherPatient, ambStaff] = await Promise.all([
+    prisma.user.create({
+      data: {
+        mobile: `+91 96111 ${String(ts).slice(-5)}`,
+        email: `amb-owner-${ts}@example.com`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Dispatch Owner", address: "42 Indiranagar, Bengaluru", pinCode: "560038" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 96222 ${String(ts).slice(-5)}`,
+        email: `amb-other-${ts}@example.com`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Other Citizen", address: "18 Koramangala, Bengaluru", pinCode: "560034" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 96333 ${String(ts).slice(-5)}`,
+        email: `amb-staff-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "AMBULANCE_STAFF",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "EMRI Dispatcher", address: "EMRI Command Center, Bengaluru", pinCode: "560001" } }
+      }
+    })
+  ]);
+  createdUserIds.push(owner.id, otherPatient.id, ambStaff.id);
+
+  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
+  })).json()).data.token;
+
+  const [ownerToken, otherToken, staffToken] = await Promise.all([
+    login(owner.email),
+    login(otherPatient.email),
+    login(ambStaff.email)
+  ]);
+
+  const dispatchRes = await fetch(`${baseUrl}/api/ambulance-requests`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerToken}` },
+    body: JSON.stringify({
+      cityId: "bengaluru",
+      ambulanceId: "AMB-01",
+      pickup: "Secret Home Address 42, Indiranagar",
+      emergencyType: "Cardiac / chest pain",
+      destination: "District General Hospital",
+      patientName: "Confidential Patient Name",
+      contact: "+91 99999 88888",
+      notes: "Severe allergic history"
+    })
+  });
+  assert.equal(dispatchRes.status, 201);
+  const created = (await dispatchRes.json()).data;
+  createdDispatchIds.push(created.id);
+  assert.ok(created.trackingToken, "Dispatch must issue scoped tracking token");
+
+  // 1. Public unauthenticated tracking exposes ONLY non-PII operational status
+  const publicRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`);
+  assert.equal(publicRes.status, 200);
+  const pubData = (await publicRes.json()).data;
+  assert.equal(pubData.accessScope, "PUBLIC_MINIMUM");
+  assert.equal(pubData.patientName, undefined);
+  assert.equal(pubData.contactPhone, undefined);
+  assert.equal(pubData.pickupAddress, undefined);
+  assert.equal(pubData.notes, undefined);
+  assert.ok(pubData.ambulance.id);
+  assert.equal(pubData.ambulance.id, created.ambulance.id);
+
+  // 2. Unrelated authenticated patient without tracking token ALSO only receives PUBLIC_MINIMUM
+  const otherRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`, {
+    headers: { Authorization: `Bearer ${otherToken}` }
+  });
+  assert.equal(otherRes.status, 200);
+  assert.equal((await otherRes.json()).data.accessScope, "PUBLIC_MINIMUM");
+
+  // 3. Invalid tracking token returns 403
+  const badTokRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`, {
+    headers: { "X-Tracking-Token": "invalid-token-value" }
+  });
+  assert.equal(badTokRes.status, 403);
+
+  // 4. Valid tracking token returns AUTHORIZED full details
+  const tokRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`, {
+    headers: { "X-Tracking-Token": created.trackingToken }
+  });
+  assert.equal(tokRes.status, 200);
+  const tokData = (await tokRes.json()).data;
+  assert.equal(tokData.accessScope, "AUTHORIZED");
+  assert.equal(tokData.patientName, "Confidential Patient Name");
+
+  // 5. Dispatch owner and AMBULANCE_STAFF receive AUTHORIZED via Bearer JWT
+  for (const authTok of [ownerToken, staffToken]) {
+    const authRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`, {
+      headers: { Authorization: `Bearer ${authTok}` }
+    });
+    assert.equal(authRes.status, 200);
+    assert.equal((await authRes.json()).data.accessScope, "AUTHORIZED");
+  }
+
+  // 6. Expired tracking token returns 403
+  await prisma.ambulanceRequest.update({
+    where: { id: created.id },
+    data: { trackingTokenExpiresAt: new Date(Date.now() - 60000) }
+  });
+  const expTokRes = await fetch(`${baseUrl}/api/ambulance-requests/${created.id}/tracking`, {
+    headers: { "X-Tracking-Token": created.trackingToken }
+  });
+  assert.equal(expTokRes.status, 403);
+});
+
+test("PHASE 15 P0 - JWT REVOCATION & EXPIRY: 1h default lifetime, immediate invalidation on logout and password change", async () => {
+  const ts = Date.now();
+  const mobile = `+91 95111 ${String(ts).slice(-5)}`;
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "JWT Revocation User",
+      mobile,
+      password: "InitialPass@2026",
+      address: "100 Feet Road, Bengaluru",
+      cityId: "bengaluru"
+    })
+  });
+  const regData = (await regRes.json()).data;
+  createdUserIds.push(regData.user.id);
+  const token1 = regData.token;
+
+  assert.equal(getJwtExpiresIn({}), "1h");
+  const decoded = jwt.decode(token1);
+  assert.equal(decoded.exp - decoded.iat, 3600, "Default JWT lifetime must be 1h (3600s)");
+  assert.equal(typeof decoded.tv, "number");
+
+  // Logout immediately revokes token1
+  const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token1}` }
+  });
+  assert.equal(logoutRes.status, 200);
+
+  const afterLogoutMe = await fetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${token1}` }
+  });
+  assert.equal(afterLogoutMe.status, 401);
+
+  // Re-login and change password -> old token2 immediately revoked
+  const login2 = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: mobile, password: "InitialPass@2026" })
+  });
+  const token2 = (await login2.json()).data.token;
+
+  const pwdRes = await fetch(`${baseUrl}/api/users/me/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token2}` },
+    body: JSON.stringify({ currentPassword: "InitialPass@2026", newPassword: "RotatedPass@2026" })
+  });
+  assert.equal(pwdRes.status, 200);
+  assert.equal((await pwdRes.json()).data.sessionsRevoked, true);
+
+  const afterPwdMe = await fetch(`${baseUrl}/api/users/me`, {
+    headers: { Authorization: `Bearer ${token2}` }
+  });
+  assert.equal(afterPwdMe.status, 401);
+
+  const login3 = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: mobile, password: "RotatedPass@2026" })
+  });
+  assert.equal(login3.status, 200);
+});
+
+test("PHASE 15 P1 - STRICT RBAC, CONSENT GRANTS, ACCESS HISTORY, BREAK-GLASS, POLICE DISABLED, PRIVACY POLICY & ENCRYPTION AT REST", async () => {
+  const hash = await bcrypt.hash("CareSphere@2026", 10);
+  const ts = Date.now();
+  const [patient, doctor, admin, staff, ambStaff, govt] = await Promise.all([
+    prisma.user.create({
+      data: {
+        mobile: `+91 94111 ${String(ts).slice(-5)}`,
+        email: `p15-pat-${ts}@example.com`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Phase 15 Patient", address: "55 Jayanagar, Bengaluru", pinCode: "560011" } },
+        medicalProfile: {
+          create: {
+            bloodGroup: "O+",
+            allergies: "Sulfa drugs",
+            chronicConditions: "Asthma"
+          }
+        }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 94222 ${String(ts).slice(-5)}`,
+        email: `p15-doc-${ts}@dgh.caresphere.gov.in`,
+        passwordHash: hash,
+        role: "DOCTOR",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Dr. P15 Clinician", address: "DGH Cardiology, Bengaluru", pinCode: "560001" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 94333 ${String(ts).slice(-5)}`,
+        email: `p15-adm-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "ADMINISTRATOR",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "P15 Admin", address: "Admin Block, Bengaluru", pinCode: "560001" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 94444 ${String(ts).slice(-5)}`,
+        email: `p15-stf-${ts}@dgh.caresphere.gov.in`,
+        passwordHash: hash,
+        role: "HOSPITAL_STAFF",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "P15 Staff", address: "DGH Desk, Bengaluru", pinCode: "560001" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 94555 ${String(ts).slice(-5)}`,
+        email: `p15-amb-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "AMBULANCE_STAFF",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "P15 Ambulance", address: "EMRI Bay 2, Bengaluru", pinCode: "560001" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 94666 ${String(ts).slice(-5)}`,
+        email: `p15-gov-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "GOVERNMENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "P15 Official", address: "Vikasa Soudha, Bengaluru", pinCode: "560001" } }
+      }
+    })
+  ]);
+  createdUserIds.push(patient.id, doctor.id, admin.id, staff.id, ambStaff.id, govt.id);
+
+  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
+  })).json()).data.token;
+
+  const [patTok, docTok, admTok, stfTok, ambTok, govTok] = await Promise.all([
+    login(patient.email),
+    login(doctor.email),
+    login(admin.email),
+    login(staff.email),
+    login(ambStaff.email),
+    login(govt.email)
+  ]);
+
+  // 1. Upload document -> verify AES-256-GCM encryption on disk + plaintext roundtrip download
+  const pdfBytes = buildSamplePdfBuffer("Phase15-Confidential-Report");
+  const formData = new FormData();
+  formData.append("title", "Encrypted Cardio Report");
+  formData.append("category", "Lab Report");
+  formData.append("file", new Blob([pdfBytes], { type: "application/pdf" }), "cardio.pdf");
+
+  const upRes = await fetch(`${baseUrl}/api/medical-records/documents`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${patTok}` },
+    body: formData
+  });
+  assert.equal(upRes.status, 201);
+  const upDoc = (await upRes.json()).data;
+
+  const dbDoc = await prisma.medicalDocument.findUnique({ where: { id: upDoc.id } });
+  assert.equal(dbDoc.encryptionAlgorithm, "aes-256-gcm");
+  assert.ok(dbDoc.encryptionKeyId && dbDoc.encryptionIv && dbDoc.encryptionAuthTag && dbDoc.wrappedDek);
+
+  const diskPath = documentStorage.resolveSafePath(dbDoc.storagePath);
+  const cipherBytes = fs.readFileSync(diskPath);
+  assert.equal(cipherBytes.equals(pdfBytes), false, "Disk bytes must be encrypted ciphertext");
+  assert.notEqual(cipherBytes.toString("utf8", 0, 5), "%PDF-", "Encrypted file must not expose PDF magic header");
+
+  const dlRes = await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}/download`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(dlRes.status, 200);
+  const dlBuf = Buffer.from(await dlRes.arrayBuffer());
+  assert.equal(dlBuf.equals(pdfBytes), true, "Authenticated download must decrypt back to original bytes");
+
+  // Tampered disk ciphertext must fail authentication cleanly
+  const backupCipher = Buffer.from(cipherBytes);
+  cipherBytes[0] = cipherBytes[0] ^ 0xff;
+  fs.writeFileSync(diskPath, cipherBytes);
+  const tamperedRes = await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}/download`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(tamperedRes.status >= 400, true, "Tampered ciphertext must fail GCM authentication");
+  fs.writeFileSync(diskPath, backupCipher);
+
+  // Backward-compatible legacy unencrypted document fallback
+  const legacyFilename = `${crypto.randomUUID()}.pdf`;
+  const legacyDiskPath = documentStorage.resolveSafePath(legacyFilename);
+  fs.writeFileSync(legacyDiskPath, pdfBytes);
+  const legacyDoc = await prisma.medicalDocument.create({
+    data: {
+      patientId: patient.id,
+      title: "Legacy Pre-Phase15 PDF",
+      category: "Lab Report",
+      mimeType: "application/pdf",
+      fileSize: "1 KB",
+      storagePath: legacyFilename,
+      accessLevel: "PROTECTED"
+    }
+  });
+  const legacyDl = await fetch(`${baseUrl}/api/medical-records/documents/${legacyDoc.id}/download`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(legacyDl.status, 200);
+  assert.equal(Buffer.from(await legacyDl.arrayBuffer()).equals(pdfBytes), true);
+
+  // 2. ADMINISTRATOR and HOSPITAL_STAFF must NEVER view/download/delete patient PHI
+  for (const deniedTok of [admTok, stfTok]) {
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/me`, { headers: { Authorization: `Bearer ${deniedTok}` } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/documents`, { headers: { Authorization: `Bearer ${deniedTok}` } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}/download`, { headers: { Authorization: `Bearer ${deniedTok}` } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${deniedTok}` } })).status, 403);
+  }
+
+  // 3. Police / Law-enforcement access disabled by default (403)
+  for (const roleTok of [admTok, govTok]) {
+    const polGet = await fetch(`${baseUrl}/api/privacy/police-access`, {
+      headers: { Authorization: `Bearer ${roleTok}` }
+    });
+    assert.equal(polGet.status, 403);
+    const polJson = await polGet.json();
+    assert.equal(polJson.errors?.code, "POLICE_ACCESS_DISABLED");
+  }
+
+  // 4. Consent Grants, Doctor Scoped Download & Grant Revocation, Access History
+  const passCode = (await (await fetch(`${baseUrl}/api/medical-records/access-pass/generate`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${patTok}` }
+  })).json()).data.passCode;
+
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/access-pass/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({ passCode })
+  })).status, 200);
+
+  // Doctor with active grant can download document; after patient revokes grant, doctor is denied (403)
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}/download`, {
+    headers: { Authorization: `Bearer ${docTok}` }
+  })).status, 200);
+
+  const grantsRes = await fetch(`${baseUrl}/api/medical-records/access-grants`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(grantsRes.status, 200);
+  const grantsData = (await grantsRes.json()).data;
+  const grantsList = grantsData.clinicianPasses || [];
+  assert.ok(grantsList.length >= 1);
+  const activeGrant = grantsList.find(g => g.active && !g.revokedAt);
+  assert.ok(activeGrant);
+
+  const revGrantRes = await fetch(`${baseUrl}/api/medical-records/access-grants/${activeGrant.id}/revoke`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(revGrantRes.status, 200);
+
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/documents/${upDoc.id}/download`, {
+    headers: { Authorization: `Bearer ${docTok}` }
+  })).status, 403);
+
+  const histRes = await fetch(`${baseUrl}/api/medical-records/access-history`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  });
+  assert.equal(histRes.status, 200);
+  const histJson = await histRes.json();
+  assert.ok(Array.isArray(histJson.data) && histJson.data.length >= 1);
+  assert.equal(JSON.stringify(histJson).includes(passCode), false);
+
+  // 5. Break-Glass Emergency Access + Admin Metadata-Only Compliance Review
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${stfTok}` },
+    body: JSON.stringify({ patientId: patient.id, reason: "Unconscious patient", caseReference: "INC-900" })
+  })).status, 403);
+
+  const bgRes = await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${ambTok}` },
+    body: JSON.stringify({
+      patientId: patient.id,
+      reason: "Unresponsive cardiac trauma patient arriving via 108",
+      caseReference: "EMRI-2026-991"
+    })
+  });
+  assert.equal(bgRes.status, 201);
+  const bgJson = (await bgRes.json()).data;
+  assert.equal(bgJson.grant.scope, "EMERGENCY_MINIMUM");
+  assert.equal(bgJson.emergencySummary.allergies, "Sulfa drugs");
+
+  // Admin review returns metadata ONLY without clinical allergies/chronic conditions/documents
+  const admRevRes = await fetch(`${baseUrl}/api/medical-records/emergency-access/review`, {
+    headers: { Authorization: `Bearer ${admTok}` }
+  });
+  assert.equal(admRevRes.status, 200);
+  const admRevText = JSON.stringify(await admRevRes.json());
+  assert.equal(admRevText.includes("Sulfa drugs"), false, "Admin compliance review must never leak PHI");
+
+  const markRev = await fetch(`${baseUrl}/api/medical-records/emergency-access/${bgJson.grant.id}/review`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${admTok}` },
+    body: JSON.stringify({ reviewStatus: "ACKNOWLEDGED" })
+  });
+  assert.equal(markRev.status, 200);
+
+  // 6. Privacy Policy & Patient Acknowledgement
+  const polRes = await fetch(`${baseUrl}/api/privacy/policy`);
+  assert.equal(polRes.status, 200);
+  const polJson = (await polRes.json()).data;
+  assert.equal(polJson.version, "2026-12-05-v1");
+
+  const ackRes = await fetch(`${baseUrl}/api/users/me/privacy-ack`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${patTok}` },
+    body: JSON.stringify({ version: polJson.version })
+  });
+  assert.equal(ackRes.status, 200);
+  assert.equal((await ackRes.json()).data.privacyPolicyVersion, polJson.version);
+
+  // 7. Production startup refuses to start when DOCUMENT_ENCRYPTION_KEY is missing
+  const prodNoKey = await runNodeSubprocess(["-e", "require('./src/app')"], {
+    cwd: path.resolve(__dirname, ".."),
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      JWT_SECRET: "caresphere-production-jwt-secret-long-enough-for-test-1234",
+      DOCUMENT_ENCRYPTION_KEY: ""
+    }
+  });
+  assert.notEqual(prodNoKey.status, 0, "Production startup without DOCUMENT_ENCRYPTION_KEY must fail-fast");
 });

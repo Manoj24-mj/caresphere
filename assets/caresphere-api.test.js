@@ -1397,4 +1397,69 @@ describe("CareSphere Frontend API Client", () => {
 
     api.clearSession();
   });
+
+  test("Phase 15 Privacy, Consent Grants, History & Scoped Ambulance Tracking methods", async () => {
+    api.setToken("test-token-p15");
+    api.setUser({ id: "usr-p15", role: "PATIENT" });
+
+    let capturedTrackHeaders = null;
+    global.fetch = async (url, options) => {
+      if (url.endsWith("/ambulance-requests/AMB-REQ-1/tracking")) {
+        capturedTrackHeaders = options.headers;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: { id: "AMB-REQ-1", status: "DISPATCHED", accessScope: "AUTHORIZED" }
+          })
+        };
+      }
+      if (url.endsWith("/medical-records/access-grants")) {
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { clinicianPasses: [{ id: "g1", scope: "READ_VAULT" }], emergencyGrants: [] } }) };
+      }
+      if (url.endsWith("/medical-records/access-grants/g1/revoke")) {
+        assert.equal(options.method, "POST");
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { revoked: true } }) };
+      }
+      if (url.endsWith("/medical-records/access-history")) {
+        return { ok: true, status: 200, json: async () => ({ success: true, data: [{ action: "ACCESS_PASS_GENERATED" }] }) };
+      }
+      if (url.endsWith("/privacy/policy")) {
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { version: "2026-12-05-v1", sections: [] } }) };
+      }
+      if (url.endsWith("/users/me/privacy-ack")) {
+        assert.equal(options.method, "POST");
+        const body = JSON.parse(options.body);
+        assert.equal(body.version, "2026-12-05-v1");
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { privacyPolicyVersion: body.version } }) };
+      }
+      return { ok: false, status: 404, json: async () => ({ success: false }) };
+    };
+
+    const trackRes = await api.getAmbulanceTracking("AMB-REQ-1", "tok-abc-123");
+    assert.equal(trackRes.success, true);
+    assert.equal(capturedTrackHeaders["X-Tracking-Token"], "tok-abc-123");
+
+    const grantsRes = await api.getAccessGrants();
+    assert.equal(grantsRes.success, true);
+    assert.equal(grantsRes.data.clinicianPasses[0].id, "g1");
+
+    const revRes = await api.revokeAccessGrant("g1");
+    assert.equal(revRes.success, true);
+
+    const histRes = await api.getAccessHistory();
+    assert.equal(histRes.success, true);
+    assert.equal(histRes.data[0].action, "ACCESS_PASS_GENERATED");
+
+    const polRes = await api.getPrivacyPolicy();
+    assert.equal(polRes.success, true);
+    assert.equal(polRes.data.version, "2026-12-05-v1");
+
+    const ackRes = await api.acknowledgePrivacyPolicy("2026-12-05-v1");
+    assert.equal(ackRes.success, true);
+    assert.equal(ackRes.data.privacyPolicyVersion, "2026-12-05-v1");
+
+    api.clearSession();
+  });
 });

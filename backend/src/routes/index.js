@@ -14,6 +14,7 @@ const medicineRoutes = require("./medicineRoutes");
 const ambulanceRoutes = require("./ambulanceRoutes");
 const medicalRecordRoutes = require("./medicalRecordRoutes");
 const prescriptionRoutes = require("./prescriptionRoutes");
+const privacyRoutes = require("./privacyRoutes");
 
 // Health check endpoint
 router.get("/health", async (req, res) => {
@@ -44,5 +45,6 @@ router.use("/ambulances", ambulanceRoutes);
 router.use("/ambulance-requests", ambulanceRoutes);
 router.use("/medical-records", medicalRecordRoutes);
 router.use("/prescriptions", prescriptionRoutes);
+router.use("/privacy", privacyRoutes);
 
 module.exports = router;

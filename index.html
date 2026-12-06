@@ -1640,7 +1640,20 @@
         loading: false,
         error: null,
         source: "baseline",
-        lastFetchTime: null
+        lastFetchTime: null,
+        grants: [],
+        emergencyGrants: [],
+        grantsLoading: false,
+        grantsError: null,
+        history: [],
+        historyLoading: false,
+        revokingGrantId: null
+      },
+      privacy: {
+        loading: false,
+        policy: null,
+        error: null,
+        ackSaving: false
       },
       profile: {
         loading: false,
@@ -2271,7 +2284,20 @@
         loading: false,
         error: null,
         source: "baseline",
-        lastFetchTime: null
+        lastFetchTime: null,
+        grants: [],
+        emergencyGrants: [],
+        grantsLoading: false,
+        grantsError: null,
+        history: [],
+        historyLoading: false,
+        revokingGrantId: null
+      };
+      apiResourceState.privacy = {
+        loading: false,
+        policy: null,
+        error: null,
+        ackSaving: false
       };
       apiResourceState.profile = {
         loading: false,
@@ -2364,7 +2390,7 @@
           clearAuthenticatedUiState();
         } else if (res.status === 403) {
           apiResourceState.records.source = "baseline";
-          apiResourceState.records.error = "Access denied. Only registered patients and administrators can access this medical vault.";
+          apiResourceState.records.error = "Access denied. Only the owning registered patient can open the full Health Vault.";
         } else if (res.offline) {
           apiResourceState.records.source = "baseline";
           apiResourceState.records.error = null;
@@ -2377,7 +2403,53 @@
         apiResourceState.records.source = "baseline";
         apiResourceState.records.error = err.message || "Failed to communicate with medical records vault API.";
       }
+      render();
+    }
 
+    async function fetchMedicalConsentDataFromAPI(force = false) {
+      if (!window.CareSphereAPI || !window.CareSphereAPI.getToken()) return;
+      if (apiResourceState.records.grantsLoading && !force) return;
+
+      apiResourceState.records.grantsLoading = true;
+      apiResourceState.records.historyLoading = true;
+      apiResourceState.records.grantsError = null;
+      render();
+
+      try {
+        const [grantsRes, historyRes] = await Promise.all([
+          window.CareSphereAPI.getAccessGrants(),
+          window.CareSphereAPI.getAccessHistory()
+        ]);
+        apiResourceState.records.grantsLoading = false;
+        apiResourceState.records.historyLoading = false;
+
+        if (grantsRes.status === 401 || historyRes.status === 401) {
+          clearAuthenticatedUiState();
+          render();
+          return;
+        }
+
+        if (grantsRes.success && grantsRes.data) {
+          apiResourceState.records.grants = Array.isArray(grantsRes.data.clinicianPasses)
+            ? grantsRes.data.clinicianPasses
+            : [];
+          apiResourceState.records.emergencyGrants = Array.isArray(grantsRes.data.emergencyGrants)
+            ? grantsRes.data.emergencyGrants
+            : [];
+        } else if (!grantsRes.offline && grantsRes.error) {
+          apiResourceState.records.grantsError = grantsRes.error;
+        }
+
+        if (historyRes.success) {
+          apiResourceState.records.history = Array.isArray(historyRes.data)
+            ? historyRes.data
+            : [];
+        }
+      } catch (err) {
+        apiResourceState.records.grantsLoading = false;
+        apiResourceState.records.historyLoading = false;
+        apiResourceState.records.grantsError = "Unable to load consent grants and access history.";
+      }
       render();
     }
 
@@ -4117,6 +4189,11 @@
       const etaDisplay = lastDispatch?.ambulance?.etaMinutes ? `~${lastDispatch.ambulance.etaMinutes} minutes` : (a.eta ? `~${a.eta} minutes` : "Calculating");
       const unitDisplay = lastDispatch?.ambulance?.id || a.id;
       const providerDisplay = lastDispatch?.ambulance?.provider || a.provider;
+      const isPublicMinimal = lastDispatch?.accessScope === "PUBLIC_MINIMUM";
+      const pickupDisplay = isPublicMinimal ? "Protected (sign in or tracking token required)" : (lastDispatch?.pickupAddress || r.pickup || "Central Bengaluru");
+      const destinationDisplay = lastDispatch?.destinationHospital || r.destination || "District General Hospital";
+      const patientDisplay = isPublicMinimal ? "Protected (private)" : (lastDispatch?.patientName || r.patientName || "Reported Patient");
+      const emergencyTypeDisplay = lastDispatch?.emergencyType || r.emergencyType || "Medical emergency";
 
       return `${sectionHeading("Emergency Dispatch Status", `Unit: Ambulance ${escapeHtml(unitDisplay)}`)}${serviceBackLink("Back to ambulances")}
         <section class="detail-panel">
@@ -4125,16 +4202,16 @@
             <span class="service-hub-icon">↗</span>
             <div>
               <strong style="font-size:16px;">Dispatch Request Active</strong>
-              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} assigned · Estimated arrival ${etaDisplay}</p>
+              <p style="margin:4px 0 0;color:#64748B;">Unit ${escapeHtml(unitDisplay)} assigned · Estimated arrival ${etaDisplay}${lastDispatch?.trackingToken ? " · Scoped dispatch token active" : ""}</p>
             </div>
           </div>
           <div class="detail-facts" style="margin-top:16px;">
             <div class="detail-fact"><span>Ambulance Unit</span><strong>${escapeHtml(unitDisplay)}</strong></div>
             <div class="detail-fact"><span>Provider</span><strong>${escapeHtml(providerDisplay)}</strong></div>
-            <div class="detail-fact"><span>Pickup Location</span><strong>${escapeHtml(r.pickup || "Central Bengaluru")}</strong></div>
-            <div class="detail-fact"><span>Destination</span><strong>${escapeHtml(r.destination || "District General Hospital")}</strong></div>
-            <div class="detail-fact"><span>Patient</span><strong>${escapeHtml(r.patientName || "Reported Patient")}</strong></div>
-            <div class="detail-fact"><span>Emergency Type</span><strong>${escapeHtml(r.emergencyType || "Medical emergency")}</strong></div>
+            <div class="detail-fact"><span>Pickup Location</span><strong>${escapeHtml(pickupDisplay)}</strong></div>
+            <div class="detail-fact"><span>Destination</span><strong>${escapeHtml(destinationDisplay)}</strong></div>
+            <div class="detail-fact"><span>Patient</span><strong>${escapeHtml(patientDisplay)}</strong></div>
+            <div class="detail-fact"><span>Emergency Type</span><strong>${escapeHtml(emergencyTypeDisplay)}</strong></div>
           </div>
           <div class="status-timeline" style="margin-top:20px;">
             <div class="is-done">✓ Incident triage details recorded</div>
@@ -4180,7 +4257,7 @@
         ? `🔒 Authenticated Citizen Health Vault · Live Node Synchronized`
         : `🔒 Citizen Health Vault · Sign In Required for Personal Records`;
       const vaultDescription = isLiveVault
-        ? `Your medical records, prescriptions and lab summaries are retrieved from your authenticated CareSphere account. Clinicians can view them only with an active 6-digit access pass.`
+        ? `Only you own your Health Vault. Doctors can view records only when you generate a temporary 6-digit pass, or in a logged emergency break-glass event.`
         : `Sign in or create a Patient account to access, upload, and manage your personal health records. Showing sample demonstration baseline data below until signed in.`;
       const vaultAuthBar = !isSignedIn ? `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:13px;">
@@ -4346,6 +4423,95 @@
             </tbody>
           </table>
         </section>`;
+      } else if (tab === "consent") {
+        const grants = Array.isArray(apiResourceState.records.grants) ? apiResourceState.records.grants : [];
+        const emergencyGrants = Array.isArray(apiResourceState.records.emergencyGrants) ? apiResourceState.records.emergencyGrants : [];
+        const history = Array.isArray(apiResourceState.records.history) ? apiResourceState.records.history : [];
+        const grantRows = !isSignedIn
+          ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Sign in to manage active clinician access grants and view your Health Vault access audit log.</p>`
+          : apiResourceState.records.grantsLoading
+            ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Loading active access grants...</p>`
+            : grants.length > 0
+              ? `<table class="med-docs-table" style="margin-top:10px;">
+                  <thead><tr><th>Scope / Clinician</th><th>Status</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${grants.map(g => `
+                      <tr>
+                        <td><strong>${escapeHtml(g.scope || "READ_VAULT")}</strong><div style="font-size:11.5px;color:var(--cs-ink-muted,#64748B);">${escapeHtml(g.doctorName || "Clinician")}${g.facility ? ` · ${escapeHtml(g.facility)}` : ""}</div></td>
+                        <td><span class="med-badge ${g.active && !g.revokedAt ? "active" : "completed"}">${escapeHtml(g.status || (g.revokedAt ? "REVOKED" : g.active ? "ACTIVE" : "EXPIRED"))}</span></td>
+                        <td>${escapeHtml(formatProfileDate(g.grantedAt || g.createdAt))}</td>
+                        <td>${escapeHtml(formatProfileDate(g.expiresAt))}</td>
+                        <td>
+                          ${!g.revokedAt && new Date(g.expiresAt) > new Date()
+                            ? `<button class="button emergency small" type="button" data-action="revoke-access-grant" data-grant-id="${escapeHtml(g.id)}">Revoke Access</button>`
+                            : `<span style="color:var(--cs-ink-muted,#64748B);font-size:12px;">Inactive</span>`}
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>`
+              : `<div class="service-notice" style="margin-top:8px;">No clinician access grants have been generated yet. Your Health Vault remains strictly private.</div>`;
+
+        const emergencySection = !isSignedIn || emergencyGrants.length === 0 ? "" : `
+          <section class="detail-panel" style="margin-bottom:18px;">
+            <h3 style="margin-top:0;">Break-Glass Emergency Access Events</h3>
+            <table class="med-docs-table" style="margin-top:10px;">
+              <thead><tr><th>Case Ref</th><th>Responder</th><th>Clinical Reason</th><th>Status</th><th>Expires</th></tr></thead>
+              <tbody>
+                ${emergencyGrants.map(e => `
+                  <tr>
+                    <td><strong>${escapeHtml(e.caseReference)}</strong></td>
+                    <td>${escapeHtml(e.requesterName || "Clinician")} (${escapeHtml(e.requesterRole || "EMERGENCY")})</td>
+                    <td>${escapeHtml(e.reason || "")}</td>
+                    <td><span class="med-badge ${e.active ? "alert" : "completed"}">${escapeHtml(e.reviewStatus || "LOGGED")}</span></td>
+                    <td>${escapeHtml(formatProfileDate(e.expiresAt))}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </section>`;
+
+        const historyRows = !isSignedIn
+          ? ""
+          : apiResourceState.records.historyLoading
+            ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Loading access history...</p>`
+            : history.length > 0
+              ? `<table class="med-docs-table" style="margin-top:10px;">
+                  <thead><tr><th>Event</th><th>Role / Actor</th><th>Resource Scope</th><th>Timestamp</th></tr></thead>
+                  <tbody>
+                    ${history.slice(0, 15).map(h => `
+                      <tr>
+                        <td><strong>${escapeHtml(h.action || "ACCESS_EVENT")}</strong></td>
+                        <td>${escapeHtml(h.actorName || h.actorRole || "PATIENT")} (${escapeHtml(h.actorRole || "SYSTEM")})</td>
+                        <td>${escapeHtml(h.resourceType || "MEDICAL_VAULT")}</td>
+                        <td>${escapeHtml(new Date(h.timestamp || h.createdAt).toLocaleString("en-IN"))}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>`
+              : `<div class="service-notice" style="margin-top:8px;">No external access or break-glass events recorded on your Health Vault.</div>`;
+
+        tabContent = `
+        <div class="service-notice" style="margin-bottom:16px;border-left:4px solid #3B82F6;">
+          <strong>Patient Rights &amp; Strict Access Control:</strong> Administrators and non-clinical hospital staff cannot browse your medical documents. Police and law-enforcement access APIs remain disabled by default.
+        </div>
+        <section class="detail-panel" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 style="margin:0;">Active &amp; Recent Clinician Access Grants</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
+              <button class="button small" type="button" data-action="grant-doctor-access">Grant Doctor Access (6-Digit Pass)</button>
+            </div>
+          </div>
+          ${apiResourceState.records.grantsError ? `<p style="color:#B91C1C;font-size:12.5px;margin:8px 0 0;">${escapeHtml(apiResourceState.records.grantsError)}</p>` : ""}
+          ${grantRows}
+        </section>
+        ${emergencySection}
+        <section class="detail-panel">
+          <h3 style="margin-top:0;">Medical Record Access History</h3>
+          <p style="font-size:12.5px;color:var(--cs-ink-muted,#64748B);margin-top:0;">Audit trail of pass generations, revocations, document reads/uploads, and any logged break-glass emergency reviews.</p>
+          ${historyRows}
+        </section>`;
       }
 
       return `${sectionHeading("Personal Medical Records Management", "Private-by-default citizen health vault: diagnoses, prescriptions, lab reports and clinician access control.")}${serviceBackLink()}${serviceFreshness("records")}${errorNotice}${vaultAuthBar}
@@ -4372,6 +4538,7 @@
             <button class="med-tab-btn ${tab === "prescriptions" ? "is-active" : ""}" type="button" data-records-tab="prescriptions">💊 Active Prescriptions (${records.prescriptions.length})</button>
             <button class="med-tab-btn ${tab === "labs" ? "is-active" : ""}" type="button" data-records-tab="labs">🧪 Verified Lab Reports (${records.labReports.length})</button>
             <button class="med-tab-btn ${tab === "consultations" ? "is-active" : ""}" type="button" data-records-tab="consultations">📋 Consultations &amp; Documents</button>
+            <button class="med-tab-btn ${tab === "consent" ? "is-active" : ""}" type="button" data-records-tab="consent">🛡️ Consent &amp; Access Log</button>
           </div>
 
           <div>${tabContent}</div>
@@ -4591,6 +4758,7 @@
             <h2 id="guestPrivacyTitle" style="margin-top:0;">Privacy &amp; Local Preferences</h2>
             <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Reset local display, theme, accessibility, and language choices on this device without affecting any server account data.</p>
             <div class="service-actions" style="margin-top:12px;">
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
               <button class="button small secondary" type="button" data-action="confirm-clear-local-prefs">Clear Local Preferences</button>
             </div>
             ${clearConfirmBox}
@@ -4758,16 +4926,21 @@
 
           <section class="detail-panel" aria-labelledby="settingsPrivacyTitle" style="margin:0;">
             <h2 id="settingsPrivacyTitle" style="margin-top:0;">Privacy &amp; Medical Record Access</h2>
-            <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Control temporary clinician Health Vault access or reset local device preferences.</p>
+            <p style="font-size:13px;color:var(--cs-ink-muted,#475569);margin-top:0;">Control temporary clinician Health Vault access, review consent history, or reset local device preferences.</p>
             <div class="service-notice" style="margin:12px 0;">
               ${isPassActive
                 ? `<strong>Active Clinician Access Pass:</strong> ${escapeHtml(records.doctorAccess.code)}`
                 : `<strong>Health Vault Status:</strong> Private (no active clinician access pass).`}
+              ${user.privacyPolicyAcceptedAt
+                ? `<div style="font-size:12px;margin-top:6px;color:var(--cs-ink-muted,#475569);">Privacy Policy acknowledged (${escapeHtml(user.privacyPolicyVersion || "latest")} · ${escapeHtml(formatProfileDate(user.privacyPolicyAcceptedAt))})</div>`
+                : `<div style="font-size:12px;margin-top:6px;color:var(--cs-ink-muted,#475569);">Review and acknowledge the CareSphere Privacy Policy below.</div>`}
             </div>
             <div class="service-actions" style="margin-top:10px;">
               ${isPassActive
                 ? `<button class="button emergency small" type="button" data-action="revoke-doctor-access">Revoke Doctor Pass</button>`
                 : `<button class="button small" type="button" data-action="grant-doctor-access">Grant Doctor Access (6-Digit Pass)</button>`}
+              <button class="button small secondary" type="button" data-service-route="records" data-records-tab="consent">Review Access Log &amp; Grants</button>
+              <button class="button small secondary" type="button" data-action="open-privacy-policy">Privacy Policy</button>
               <button class="button small secondary" type="button" data-service-route="records">Open Health Vault</button>
             </div>
             <hr style="border:0;border-top:1px solid var(--cs-border,#E2E8F0);margin:16px 0;">
@@ -5135,6 +5308,43 @@
             </div>
           </form>
         </section></div>`;
+      } else if (kind === "privacy-policy") {
+        const policy = apiResourceState.privacy.policy;
+        const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
+        const user = isSignedIn ? window.CareSphereAPI.getUser() : null;
+        const sections = Array.isArray(policy?.sections) && policy.sections.length > 0
+          ? policy.sections
+          : [
+              { title: "Patient Ownership & Least Privilege", body: "Your Health Vault records and uploaded files belong strictly to your patient account. System administrators and non-clinical hospital staff cannot read or delete your medical documents." },
+              { title: "Time-Limited Doctor Consent & Emergency Break-Glass", body: "Doctors only access your vault with a patient-generated 6-digit pass you can revoke anytime. Logged 30-minute break-glass emergency access is restricted to minimum clinical emergency fields." },
+              { title: "Law Enforcement Access Disabled", body: "Automated police and law-enforcement access APIs remain disabled by default pending statutory authorization and independent privacy oversight." },
+              { title: "Encryption, Session Security & Dispatch Privacy", body: "Uploaded medical documents are encrypted at rest with AES-256-GCM envelope encryption. Password changes and Sign Out revoke active sessions immediately, and public ambulance tracking never exposes patient PII." }
+            ];
+        overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <div class="modal-head">
+            <div>
+              <div class="modal-eyebrow">CARESPHERE DATA GOVERNANCE</div>
+              <h2 id="modalTitle">${escapeHtml(policy?.title || "CareSphere Privacy & Patient Rights Policy")}</h2>
+              <p>Policy Version: ${escapeHtml(policy?.version || "2026-12-05-v1")}</p>
+            </div>
+            <button class="close-button" type="button" aria-label="Close" data-action="close">×</button>
+          </div>
+          ${apiResourceState.privacy.loading ? `<p style="font-size:13px;color:#64748B;">Loading live policy document...</p>` : ""}
+          ${policy?.noticeSummary ? `<p style="font-size:12.5px;color:var(--cs-ink-muted,#475569);margin:6px 0 10px;line-height:1.5;">${escapeHtml(policy.noticeSummary)}</p>` : ""}
+          <div style="display:grid;gap:10px;max-height:52vh;overflow:auto;padding-right:4px;margin:10px 0 14px;">
+            ${sections.map(s => `
+              <div class="service-notice" style="margin:0;">
+                <strong style="display:block;margin-bottom:4px;">${escapeHtml(s.heading || s.title || "")}</strong>
+                <span style="font-size:12.5px;line-height:1.5;display:block;">${escapeHtml(s.body || s.summary || "")}</span>
+              </div>
+            `).join("")}
+          </div>
+          ${user?.privacyPolicyAcceptedAt ? `<p style="font-size:12px;color:#065F46;margin:0 0 10px;">✓ Acknowledged on ${escapeHtml(formatProfileDate(user.privacyPolicyAcceptedAt))} (${escapeHtml(user.privacyPolicyVersion || "current")})</p>` : ""}
+          <div class="modal-actions">
+            <button class="button secondary" type="button" data-action="close">Close</button>
+            ${isSignedIn ? `<button class="button" type="button" data-action="acknowledge-privacy-policy" data-policy-version="${escapeHtml(policy?.version || "2026-12-05-v1")}" ${apiResourceState.privacy.ackSaving ? "disabled" : ""}>${apiResourceState.privacy.ackSaving ? "Saving..." : "Acknowledge Privacy Policy"}</button>` : ""}
+          </div>
+        </section></div>`;
       }
     }
 
@@ -5153,6 +5363,10 @@
         serviceState.recordsTab = target.dataset.recordsTab;
         serviceState.page = "records";
         activeNav = "Medical Records";
+        if (target.dataset.recordsTab === "consent") {
+          fetchMedicalRecordsFromAPI();
+          fetchMedicalConsentDataFromAPI(true);
+        }
         render();
         return;
       }
@@ -5269,10 +5483,11 @@
       else if (target.dataset.action === "refresh-tracking") {
         const lastDispatch = apiResourceState.ambulances.lastDispatch;
         if (lastDispatch?.id && window.CareSphereAPI) {
+          const prevToken = lastDispatch.trackingToken || null;
           showToast("Updating dispatch tracking status...");
-          window.CareSphereAPI.getAmbulanceTracking(lastDispatch.id).then(res => {
+          window.CareSphereAPI.getAmbulanceTracking(lastDispatch.id, prevToken).then(res => {
             if (res.success && res.data) {
-              apiResourceState.ambulances.lastDispatch = res.data;
+              apiResourceState.ambulances.lastDispatch = { ...res.data, trackingToken: prevToken || res.data.trackingToken || null };
               render();
               showToast(`Tracking refreshed: ${res.data.status || "Active"}`);
             } else {
@@ -5434,13 +5649,79 @@
         }
       } else if (target.dataset.action === "revoke-doctor-access") {
         if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
-          window.CareSphereAPI.revokeDoctorAccessPass().catch(() => {});
+          window.CareSphereAPI.revokeDoctorAccessPass().then(() => {
+            fetchMedicalConsentDataFromAPI(true);
+          }).catch(() => {});
         }
         const records = getMedicalRecords();
         records.doctorAccess = { code: null, expiresAt: null, active: false };
         saveMedicalRecords(records);
         render();
         showToast("Doctor access pass revoked. Vault secured.");
+      } else if (target.dataset.action === "revoke-access-grant") {
+        const grantId = target.dataset.grantId;
+        if (grantId && window.CareSphereAPI && window.CareSphereAPI.getToken()) {
+          showToast("Revoking clinician access grant...");
+          window.CareSphereAPI.revokeAccessGrant(grantId).then(res => {
+            if (res.success) {
+              const records = getMedicalRecords();
+              if (records?.doctorAccess) {
+                records.doctorAccess = { code: null, expiresAt: null, active: false };
+                saveMedicalRecords(records);
+              }
+              fetchMedicalRecordsFromAPI(true);
+              fetchMedicalConsentDataFromAPI(true);
+              showToast("Clinician access grant revoked.");
+            } else {
+              showToast(res.error || "Unable to revoke access grant.");
+            }
+          }).catch(() => {
+            showToast("Network error while revoking access grant.");
+          });
+        }
+      } else if (target.dataset.action === "open-privacy-policy") {
+        openModal("privacy-policy");
+        if (window.CareSphereAPI && !apiResourceState.privacy.policy && !apiResourceState.privacy.loading) {
+          apiResourceState.privacy.loading = true;
+          openModal("privacy-policy");
+          window.CareSphereAPI.getPrivacyPolicy().then(res => {
+            apiResourceState.privacy.loading = false;
+            if (res.success && res.data) {
+              apiResourceState.privacy.policy = res.data;
+            }
+            if (document.getElementById("overlays")?.innerHTML) openModal("privacy-policy");
+          }).catch(() => {
+            apiResourceState.privacy.loading = false;
+            if (document.getElementById("overlays")?.innerHTML) openModal("privacy-policy");
+          });
+        }
+      } else if (target.dataset.action === "acknowledge-privacy-policy") {
+        const version = target.dataset.policyVersion || "2026-12-05-v1";
+        if (window.CareSphereAPI && window.CareSphereAPI.getToken()) {
+          apiResourceState.privacy.ackSaving = true;
+          openModal("privacy-policy");
+          window.CareSphereAPI.acknowledgePrivacyPolicy(version).then(res => {
+            apiResourceState.privacy.ackSaving = false;
+            if (res.success && res.data) {
+              const currentUser = window.CareSphereAPI.getUser() || {};
+              window.CareSphereAPI.setSession(window.CareSphereAPI.getToken(), {
+                ...currentUser,
+                privacyPolicyVersion: res.data.privacyPolicyVersion || version,
+                privacyPolicyAcceptedAt: res.data.privacyPolicyAcceptedAt || new Date().toISOString()
+              });
+              document.getElementById("overlays").innerHTML = "";
+              render();
+              showToast("Privacy Policy acknowledgement recorded.");
+            } else {
+              openModal("privacy-policy");
+              showToast(res.error || "Unable to save privacy acknowledgement.");
+            }
+          }).catch(() => {
+            apiResourceState.privacy.ackSaving = false;
+            openModal("privacy-policy");
+            showToast("Network error saving privacy acknowledgement.");
+          });
+        }
       } else if (target.dataset.action === "refresh-records") {
         showToast("Fetching encrypted health vault from municipal node...");
         fetchMedicalRecordsFromAPI(true);
@@ -5801,9 +6082,16 @@
         window.CareSphereAPI.changePassword(currentPassword, newPassword).then(res => {
           apiResourceState.profile.passwordSaving = false;
           if (res.success) {
-            apiResourceState.profile.passwordSuccessMsg = "Password changed successfully.";
-            render();
-            showToast("Password updated.");
+            if (res.data?.sessionsRevoked) {
+              clearAuthenticatedUiState();
+              render();
+              openModal("auth", { mode: "login" });
+              showToast("Password updated. All previous sessions revoked — please sign in again.");
+            } else {
+              apiResourceState.profile.passwordSuccessMsg = "Password changed successfully.";
+              render();
+              showToast("Password updated.");
+            }
           } else if (res.status === 401) {
             clearAuthenticatedUiState();
             render();
