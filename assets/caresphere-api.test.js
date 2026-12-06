@@ -1397,4 +1397,26 @@ describe("CareSphere Frontend API Client", () => {
 
     api.clearSession();
   });
+
+  test("POST /api/chat sends grounded assistant query payload cleanly", async () => {
+    let capturedChatPayload = null;
+    global.fetch = async (url, options) => {
+      assert.ok(url.endsWith("/api/chat"));
+      assert.equal(options.method, "POST");
+      capturedChatPayload = JSON.parse(options.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { intent: "beds", suggestedRoute: "beds", reply: "18 General beds available." }
+        })
+      };
+    };
+
+    const chatRes = await api.sendChatQuery({ message: "ICU beds?", quickAction: "beds", cityId: "bengaluru" });
+    assert.equal(chatRes.success, true);
+    assert.equal(capturedChatPayload.cityId, "bengaluru");
+    assert.equal(chatRes.data.suggestedRoute, "beds");
+  });
 });

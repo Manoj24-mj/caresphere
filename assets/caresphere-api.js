@@ -443,6 +443,13 @@
     async getCities() {
       return this.request("/cities");
     }
+
+    async sendChatQuery(payload) {
+      return this.request("/chat", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
   }
 
   // Export singleton to global window scope

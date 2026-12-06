@@ -553,7 +553,18 @@
         console.warn('CareSphere Guide progress could not be parsed from localStorage.');
       }
 
-      // Read current language from document or data-language selectors
+      // Read current language from document, localStorage, or legacy data-language selectors
+      const htmlLang = String(document.documentElement?.lang || '').toLowerCase();
+      if (htmlLang === 'kn' || htmlLang === 'hi' || htmlLang === 'en') {
+        this.state.language = htmlLang;
+      } else {
+        try {
+          const savedLang = localStorage.getItem('caresphere-language');
+          if (savedLang === 'kn' || savedLang === 'hi' || savedLang === 'en') {
+            this.state.language = savedLang;
+          }
+        } catch {}
+      }
       const langSel = document.querySelector('[data-language]');
       if (langSel && langSel.value) {
         this.state.language = langSel.value;
@@ -566,8 +577,14 @@
           this.updateLanguage(e.detail.language);
         }
       });
+      document.addEventListener('caresphere-languagechange', (e) => {
+        if (e.detail && e.detail.language) {
+          this.state.language = e.detail.language;
+          this.updateLanguage(e.detail.language);
+        }
+      });
 
-      // Inject floating assistant trigger button
+      // Avoid duplicate bottom-right floating launchers: delegate floating launcher to CareSphereChatbot
       this.injectFloatingAssistant();
 
       // Inject slide-over guide drawer
@@ -617,12 +634,14 @@
 
     updateVisibility: function() {
       const trigger = document.getElementById('floatingGuideAssistant');
-      if (!trigger) return;
+      if (trigger) {
+        trigger.remove();
+      }
       const isMain = this.isMainAppVisible();
-      trigger.style.display = isMain ? 'flex' : 'none';
       if (!isMain && this.state.drawerOpen) {
         this.closeDrawer();
       }
+      window.CareSphereChatbot?.updateVisibility?.();
     },
 
     // Helper: translate registry string
@@ -857,37 +876,10 @@
       }
     },
 
-    // 5. Inject Floating 3D Assistant Trigger Button
+    // 5. Ensure no duplicate floating assistant launcher collides with CareSphereChatbot
     injectFloatingAssistant: function() {
-      if (document.getElementById('floatingGuideAssistant')) return;
-
-      const trigger = document.createElement('button');
-      trigger.id = 'floatingGuideAssistant';
-      trigger.className = 'guide-floating-trigger';
-      trigger.type = 'button';
-      trigger.setAttribute('aria-label', 'Open CareSphere Intelligent User Guide');
-      trigger.title = 'Need help on this page? Tap to open CareGuide (or press "?")';
-
-      const iconSvg = (window.CareSphere3D && typeof window.CareSphere3D.svg === 'function')
-        ? window.CareSphere3D.svg('assistant', { width: 32, height: 32 })
-        : '🤖';
-
-      trigger.innerHTML = `
-        <div class="guide-floating-icon" aria-hidden="true">
-          ${iconSvg}
-          <span class="guide-floating-dot"></span>
-        </div>
-        <div style="text-align:left">
-          <span class="guide-floating-text">CareGuide</span>
-          <span class="guide-floating-hint">Tap for help (?)</span>
-        </div>
-      `;
-
-      trigger.addEventListener('click', () => {
-        this.toggleDrawer();
-      });
-
-      document.body.appendChild(trigger);
+      const stale = document.getElementById('floatingGuideAssistant');
+      if (stale) stale.remove();
       this.updateVisibility();
     },
 
@@ -968,7 +960,11 @@
 
     openDrawer: function(contextKey) {
       if (!this.isMainAppVisible()) return;
+      if (window.CareSphereChatbot?.isOpen?.()) {
+        window.CareSphereChatbot.close({ restoreFocus: false });
+      }
       this.state.drawerOpen = true;
+      document.body.classList.add('cs-guide-drawer-open');
       const backdrop = document.getElementById('careGuideBackdrop');
       const drawer = document.getElementById('careGuideDrawer');
 
@@ -980,6 +976,7 @@
 
     closeDrawer: function() {
       this.state.drawerOpen = false;
+      document.body.classList.remove('cs-guide-drawer-open');
       const backdrop = document.getElementById('careGuideBackdrop');
       const drawer = document.getElementById('careGuideDrawer');
 

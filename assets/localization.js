@@ -13,6 +13,9 @@
     "Replay intro": ["ಅನಿಮೇಶನ್ ಮರುಪ್ಲೇ", "एनिमेशन दोबारा"],
     "User Guide": ["ಬಳಕೆದಾರರ ಮಾರ್ಗದರ್ಶಿ", "उपयोगकर्ता गाइड"],
     "CareGuide": ["ಕೇರ್‌ಗೈಡ್", "केयरगाइड"],
+    "Ask CareSphere": ["CareSphere ಕೇಳಿ", "CareSphere से पूछें"],
+    "CareSphere AI Assistant": ["CareSphere AI ಸಹಾಯಕ", "CareSphere AI सहायक"],
+    "Chat with CareSphere AI": ["CareSphere AI ಜೊತೆ ಚಾಟ್ ಮಾಡಿ", "CareSphere AI से चैट करें"],
     "Start Interactive Walkthrough": ["ಇಂಟರ್ಯಾಕ್ಟಿವ್ ಟೂರ್ ಪ್ರಾರಂಭಿಸಿ", "इंटरेक्टिव टूर शुरू करें"],
     "Let's make healthcare easier.": ["ಆರೋಗ್ಯ ಸೇವೆಯನ್ನು ಸುಲಭಗೊಳಿಸೋಣ.", "स्वास्थ्य सेवा को आसान बनाएं।"],
     "Enter CareSphere Dashboard": ["ಕೇರ್‌ಸ್ಪಿಯರ್ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಪ್ರವೇಶಿಸಿ", "केयरस्फीयर डैशबोर्ड में प्रवेश करें"],
@@ -1139,18 +1142,7 @@
   window.CareSphereLocalization = { setLanguage };
 
   function addLanguageControl() {
-    let selectors = document.querySelectorAll("[data-language]");
-    if (!selectors.length) {
-      const header = document.querySelector(".site-header, .header, .onboarding-header");
-      if (!header) return;
-      const selector = document.createElement("select");
-      selector.dataset.language = "";
-      selector.className = "caresphere-language";
-      selector.setAttribute("aria-label", "Choose your language");
-      selector.innerHTML = '<option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option>';
-      header.append(selector);
-      selectors = document.querySelectorAll("[data-language]");
-    }
+    const selectors = document.querySelectorAll("[data-language]");
     for (const selector of selectors) {
       selector.value = language;
       selector.addEventListener("change", () => setLanguage(selector.value));

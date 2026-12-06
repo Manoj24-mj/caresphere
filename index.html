@@ -11,9 +11,11 @@
   <link rel="stylesheet" href="assets/caresphere-theme.css">
   <link rel="stylesheet" href="assets/predictai.css">
   <link rel="stylesheet" href="assets/caresphere-guide.css">
+  <link rel="stylesheet" href="assets/caresphere-chatbot.css">
   <script src="assets/caresphere-preferences.js"></script>
   <script src="assets/caresphere-3d.js"></script>
   <script src="assets/caresphere-guide.js"></script>
+  <script src="assets/caresphere-chatbot.js"></script>
   <script src="assets/caresphere-api.js"></script>
   <script src="assets/predictai-core.js"></script>
   <script src="assets/predictai.js"></script>
@@ -1221,13 +1223,8 @@
           <span id="currentCityLabel">Bengaluru, KA</span>
           <span class="city-chevron" aria-hidden="true">▾</span>
         </div>
-        <div id="apiStatusBadge" class="api-status-badge" role="button" tabindex="0" title="CareSphere REST API status (Click to refresh)" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;padding:5px 10px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;color:#64748B;cursor:pointer;transition:all 0.15s ease;">
-          <span id="apiStatusDot" style="width:7px;height:7px;border-radius:50%;background:#94A3B8;display:inline-block;"></span>
-          <span id="apiStatusText">Checking API...</span>
-        </div>
         <div class="top-spacer"></div>
         <div class="role-switch" aria-label="Active role view"><span>Viewing as</span><span class="role-badge" id="roleDisplay">Patient / Citizen</span></div>
-        <select class="language" data-language aria-label="Language"><option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिंदी</option></select>
         <button class="icon-button" type="button" aria-label="Notifications" data-action="notifications" title="System Notifications">🔔<span class="notification-dot"></span></button>
         <button class="button small secondary" type="button" id="authActionBtn" data-action="open-login" style="min-height:36px;padding:0 12px;white-space:nowrap;">Sign In</button>
         <button class="topbar-emergency-btn" type="button" aria-label="Emergency SOS" data-action="sos">🚨&nbsp; <span>Emergency SOS</span></button>
@@ -2483,6 +2480,8 @@
           experience.hidden = true;
           experience.setAttribute("aria-hidden", "true");
           document.body.classList.remove("has-intro");
+          window.CareSphereGuide?.updateVisibility?.();
+          window.CareSphereChatbot?.updateVisibility?.();
         }, 500);
       }
       document.getElementById("onboarding").setAttribute("aria-hidden", "true");
@@ -2492,6 +2491,7 @@
       document.body.classList.remove("has-intro");
       updateRoleDisplay(currentRole);
       window.CareSphereGuide?.updateVisibility?.();
+      window.CareSphereChatbot?.updateVisibility?.();
     }
 
     function replayIntroAnimation() {
@@ -4886,7 +4886,7 @@
       else if (serviceState.page === "profile" || activeNav === "Profile & Settings") {
         content.innerHTML = renderProfileAndSettings();
       }
-      else if (currentRole === "patient" && serviceState.page) content.innerHTML = renderServicePage();
+      else if (serviceState.page) content.innerHTML = renderServicePage();
       else if (currentRole === "patient" && activeNav === "Home") {
         content.innerHTML = renderPatientHome();
         if (window.CareSphere3D && window.CareSphere3D.initHeroCanvas) {
@@ -6167,13 +6167,57 @@
       }
     }
 
-    // Initialize Intelligent 3D User Guide System
+    window.CareSphereAppNav = {
+      getActiveCityId() {
+        return getActiveCity().id || "bengaluru";
+      },
+      navigateTo(route) {
+        const navMap = {
+          hospitals: "Hospitals",
+          beds: "Beds",
+          doctors: "Doctors",
+          blood: "Blood Bank",
+          medicines: "Medicines",
+          ambulances: "Ambulance",
+          records: "Medical Records",
+          profile: "Profile & Settings"
+        };
+        if (route === "help") {
+          activeNav = "Help";
+          serviceState.page = null;
+          render();
+          return;
+        }
+        if (!navMap[route]) return;
+        serviceState.page = route;
+        activeNav = navMap[route];
+        const cityId = getActiveCity().id;
+        if (route === "hospitals" || route === "beds") fetchHospitalsFromAPI(cityId);
+        else if (route === "doctors") fetchDoctorsFromAPI(cityId);
+        else if (route === "blood") fetchBloodFromAPI(cityId);
+        else if (route === "medicines") fetchMedicinesFromAPI(cityId);
+        else if (route === "ambulances") fetchAmbulancesFromAPI(cityId);
+        else if (route === "records") fetchMedicalRecordsFromAPI();
+        else if (route === "profile") fetchMyProfileFromAPI();
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      },
+      openSOS() {
+        openModal("sos");
+      }
+    };
+
+    // Initialize Intelligent 3D User Guide System & Floating Chatbot
     if (window.CareSphereAPI?.getToken()) {
       updateAuthUI();
     }
     if (window.CareSphereGuide) {
       window.CareSphereGuide.init();
       window.CareSphereGuide.updateContext(serviceState.page || activeNav.toLowerCase(), currentRole);
+    }
+    if (window.CareSphereChatbot) {
+      window.CareSphereChatbot.init();
+      window.CareSphereChatbot.updateVisibility();
     }
   </script>
 </body>

@@ -1331,3 +1331,45 @@ test("APPLICATION SETTINGS: Persists theme, accessibility, and notification pref
   assert.equal(loginUser.profile.appPreferences.theme, "dark");
   assert.equal(loginUser.profile.appPreferences.layoutDensity, "compact");
 });
+
+test("CHATBOT ASSISTANT: POST /api/chat validates input and returns grounded PostgreSQL registry summaries", async () => {
+  const emptyRes = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  });
+  assert.equal(emptyRes.status, 400);
+
+  for (const [quickAction, expectedRoute] of [
+    ["hospitals", "hospitals"],
+    ["beds", "beds"],
+    ["doctors", "doctors"],
+    ["medicines", "medicines"],
+    ["blood", "blood"],
+    ["ambulances", "ambulances"]
+  ]) {
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quickAction, cityId: "bengaluru" })
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.data.grounded, true);
+    assert.equal(json.data.source, "postgresql_registry");
+    assert.equal(json.data.suggestedRoute, expectedRoute);
+    assert.ok(Array.isArray(json.data.items));
+    assert.ok(json.data.reply.length > 20);
+  }
+
+  const naturalRes = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Need O+ blood units", cityId: "bengaluru" })
+  });
+  assert.equal(naturalRes.status, 200);
+  const naturalJson = await naturalRes.json();
+  assert.equal(naturalJson.data.intent, "blood");
+  assert.equal(naturalJson.data.suggestedRoute, "blood");
+});
