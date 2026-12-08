@@ -153,17 +153,19 @@ CareSphere/
     │   ├── seed.js                             # Idempotent non-destructive Bengaluru seed script
     │   └── migrations/                         # Versioned Prisma SQL migrations
     ├── src/
-    │   ├── app.js                              # Express setup, Helmet CSP, CORS, HTTPS & log redaction
-    │   ├── server.js                           # Fail-fast env validation, DB connect & graceful shutdown
-    │   ├── config/                             # database.js, jwt.js, encryption.js
-    │   ├── controllers/                        # Request validation & domain handlers
+    │   ├── app.js                              # Express setup, Helmet CSP, CORS, HTTPS, rawBody & log redaction
+    │   ├── server.js                           # Fail-fast env/integration validation, DB connect & graceful shutdown
+    │   ├── config/                             # database.js, jwt.js, encryption.js, redisClient.js
+    │   ├── controllers/                        # Request validation & domain handlers (including integrations)
+    │   ├── integrations/                       # HMS, CAD 108, ABDM, Aadhaar, Notifications & status registry
     │   ├── middleware/                         # auth.js, audit.js, errorHandler.js, multipartUpload.js, rateLimiter.js
     │   ├── repositories/                       # Prisma queries & domain store helpers
     │   ├── routes/                             # Express route definitions mounted under /api
     │   ├── services/                           # documentStorage.js (AES-256-GCM) & store.js fallback data
     │   └── utils/                              # Standard HTTP response & AppError helpers
     └── tests/
-        └── api.test.js                         # Automated backend + PostgreSQL HTTP integration tests
+        ├── api.test.js                         # Automated Express + PostgreSQL HTTP integration tests
+        └── integrations.test.js                # External adapters, Redis RESP2, webhook & RBAC test suite
 ```
 
 ---
@@ -257,7 +259,14 @@ Variables verified in `backend/src/server.js`, `backend/src/app.js`, `backend/sr
 | `CLIENT_URL` | Comma-separated allowed CORS origins (`http://localhost:5500`, `3000`, `5000` auto-added in non-production) | Required in `production` | `https://caresphere.example.gov.in` |
 | `TRUST_PROXY` | Set `"1"` when behind nginx/ALB/reverse proxy (auto-enabled in `production`) | Optional | `1` |
 | `ENFORCE_HTTPS` | Set `"true"` in `production` to reject plain-HTTP `/api/*` (`403`) & redirect HTTP | Optional | `true` |
-| `REDIS_URL` | Optional connection string placeholder recognized by rate-limiter metadata | Optional | `redis://localhost:6379` |
+| `SERVE_FRONTEND` | Set `"true"` if Express should also serve root SPA static files securely | Optional (default `false`) | `false` |
+| `REDIS_URL` | Optional shared Redis connection URL (`rediss://` TLS enforced in production) | Optional (`fail_closed` in prod) | `rediss://:password@redis.internal:6379/0` |
+| `REDIS_FAIL_POLICY` | Behavior on Redis outage (`fail_closed` -> `503` vs `degraded_memory`) | Optional (default `fail_closed`) | `fail_closed` |
+| `HMS_PROVIDER_TYPE` / `HMS_API_BASE_URL` | External Hospital/HMS adapter config (`REST_HMS` / `FHIR_R4`) | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `REST_HMS` |
+| `AMBULANCE_CAD_ENABLED` / `AMBULANCE_CAD_API_URL` | External 108 CAD dispatch endpoint & HMAC webhook secret | Optional (default `false`) | `false` |
+| `ABDM_ENV` / `ABDM_GATEWAY_URL` | Official ABDM HIP/HIU gateway sandbox/production config | Optional (`blocked` until onboarded) | `blocked` |
+| `AADHAAR_VERIFICATION_ENABLED` | Strictly opt-in UIDAI KUA/AUA flag (disabled by default) | Optional (default `false`) | `false` |
+| `SMS_GATEWAY_URL` / `DLT_ENTITY_ID` | DLT-compliant SMS, email, and push delivery configuration | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `<configured-at-launch>` |
 
 ### Generating Cryptographically Random Secrets
 ```bash
@@ -305,6 +314,7 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 |---|---|---|---|
 | `GET` | `/` | Public | Service metadata and API welcome payload |
 | `GET` | `/api/health` | Public | Server & PostgreSQL connectivity plus honest `integrations` flags |
+| `GET` | `/api/ready` | Public | Strict readiness probe returning `200` when DB is up or `503` when DB is down |
 
 ### Authentication (`/api/auth`)
 | Method | Endpoint | Auth / Role | Description |
@@ -375,12 +385,17 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 | `PATCH` | `/api/medical-records/emergency-access/:id/review` | `ADMINISTRATOR` only | Acknowledge or flag a Break-Glass access event |
 | `GET` | `/api/prescriptions` / `/api/prescriptions/my` | Authenticated | Fetch authenticated patient's prescriptions |
 
-### Privacy, Governance & AI Assistant
+### Privacy, Governance, Integrations & AI Assistant
 | Method | Endpoint | Auth / Role | Description |
 |---|---|---|---|
 | `GET` | `/api/privacy/policy` | Public | Retrieve CareSphere privacy policy & data rights notice (`2026-12-05-v1`) |
 | `ALL` | `/api/privacy/police-access` (`/api/privacy/police-access/*`) | Disabled (`403`) | Intentionally disabled law-enforcement endpoint (`POLICE_ACCESS_DISABLED`) |
 | `POST` | `/api/chat` | Public (rate-limited) | Query CareSphere assistant grounded in PostgreSQL service tables |
+| `GET` | `/api/integrations/status` | `ADMINISTRATOR`, `GOVERNMENT` | Retrieve sanitized integration readiness snapshot (`?verify=true` runs health checks) |
+| `POST` | `/api/integrations/verify` | `ADMINISTRATOR`, `GOVERNMENT` | Run live verification probes on configured external adapters & Redis |
+| `POST` | `/api/integrations/hms/sync` | `ADMINISTRATOR`, `GOVERNMENT` | Sync verified HMS/FHIR bed records into PostgreSQL (`503` while unconfigured) |
+| `POST` | `/api/integrations/webhooks/ambulance-cad` | Signed Webhook (HMAC + timestamp) | Receive verified state 108 CAD dispatch lifecycle callbacks |
+| `POST` | `/api/integrations/webhooks/abdm` | Signed Webhook (HMAC + timestamp) | Receive verified ABDM gateway consent/notification callbacks |
 
 ---
 
@@ -421,14 +436,16 @@ npm test
 ```
 
 ### Verified Test Results (Current Branch)
-- **Frontend Test Suites (`node --test assets/*.test.js`):** `67` tests across `3` suites — **67 passed, 0 failed, 0 skipped**.
-  - Covers `CareSphereAPI` endpoints & offline/error handling, floating chatbot launcher/panel/offline honesty, Health Vault zero-`sessionStorage` regression, Preferences engine (`light`/`dark`/`system`, typography, high contrast, motion), and CSV parser validation.
-- **Backend Integration Suite (`cd backend && npm test`):** `30` live Express + PostgreSQL tests — **30 passed, 0 failed, 0 skipped**.
-  - Covers `/api/health`, city/hospital/bed/doctor/blood/medicine/ambulance endpoints, public registration `PATIENT` role lock, JWT revocation & expiry, patient-only appointments (`401`/`403`/`400`/`409`/`201`), exact blood-stock ID updates (`403`/`400`/`200`), AES-256-GCM encryption & tamper rejection, Break-Glass emergency grants, `POLICE_ACCESS_DISABLED` (`403`), rate limiters, production fail-fast startup checks, and `/api/chat`.
+- **Frontend Test Suites (`node --test assets/*.test.js`):** `74` tests across `3` suites — **74 passed, 0 failed, 0 skipped**.
+  - Covers `CareSphereAPI` endpoints, integration methods, offline/error normalization (`normalizeErrorMessage`, eliminating `[object Object]`), landing page separation of Sign In (Password + Forgot Password + Mobile OTP) vs Create Account (Name+Mobile -> OTP -> Choose Method [Aadhaar/Manual] -> Consent -> Review), floating chatbot launcher/panel/offline honesty, Health Vault zero-`sessionStorage` regression, Preferences engine (`light`/`dark`/`system`, typography, high contrast, motion), and CSV parser validation.
+- **Backend Integration Suites (`cd backend && npm test`):** `39` tests across [`api.test.js`](./backend/tests/api.test.js), [`integrations.test.js`](./backend/tests/integrations.test.js), and [`otp-auth.test.js`](./backend/tests/otp-auth.test.js) — **39 passed, 0 failed, 0 skipped**.
+  - Covers `/api/health`, `/api/ready`, city/hospital/bed/doctor/blood/medicine/ambulance endpoints, public registration `PATIENT` role lock, JWT revocation & expiry, server-side Mobile OTP request/verify/complete-registration, Forgot Password OTP reset with `tokenVersion` revocation, Aadhaar KUA `400`/`503 BLOCKED_EXTERNAL_ACCESS` enforcement, patient-only appointments & prescriptions (`401`/`403`/`400`/`409`/`201`), exact blood-stock ID updates (`403`/`400`/`200`), AES-256-GCM encryption & tamper rejection, Break-Glass emergency grants, `POLICE_ACCESS_DISABLED` (`403`), rate limiters, production fail-fast startup checks, `/api/chat`, external adapter contracts (`BLOCKED_EXTERNAL_ACCESS`, HMS REST/FHIR normalization & staleness, CAD timeouts/webhooks, ABDM consent/FHIR, Aadhaar privacy/emergency bypass, DLT notifications), TCP RESP2 multi-instance Redis rate limiting + `fail_closed` (`503`), and `/api/integrations/*` RBAC.
+- **Total Combined Automated Suite (`npm run test:all`):** **113 passed, 0 failed, 0 skipped**.
 
-### Testing Limitations
+### Testing Limitations & Manual Verification Status
 - Backend HTTP integration tests assume a running PostgreSQL instance matching `backend/.env`.
-- Live interactive Chrome DevTools browser verification was **not** executed in this environment because `DevToolsActivePort` / Chrome remote debugging was unavailable on the host; UI/DOM/privacy regressions are covered via Node unit/markup assertions rather than a live Chromium render.
+- Landing Page Sign In, Forgot Password, Mobile OTP, Create Account, Manual Registration, Review Profile, and Auth Error handling have been manually verified locally by the developer.
+- Live interactive Chrome DevTools automation was unavailable on this host (`DevToolsActivePort` missing); full core healthcare service pages (Hospitals, Beds, Doctors/Appointments, Blood Bank, Medicines, Ambulance preview, Health Vault upload/download/revoke, Integration dashboard, Chatbot, Light/Dark themes, and `390x844` mobile layout) still require live interactive browser verification alongside a restarted local backend server.
 
 ---
 
@@ -466,11 +483,15 @@ CareSphere is suitable for evaluation, academic demonstration, and local integra
 
 ## 17. Deployment and Production Readiness
 
-General deployment requirements and operational checklists are maintained in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md), including:
-- Enforcing `NODE_ENV=production`, TLS PostgreSQL connections (`DATABASE_URL`), strict `CLIENT_URL` allowlist, `TRUST_PROXY=1`, and `ENFORCE_HTTPS=true` behind a reverse proxy (nginx/ALB/Cloudflare).
+**Current Integration Verdict:** **Integration Implementation Complete — External Provider Activation Pending**
+
+General deployment requirements, provider onboarding checklists, Redis HA/outage policy (`REDIS_FAIL_POLICY=fail_closed`), webhook security controls, and rollback runbooks are maintained in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md), including:
+- Enforcing `NODE_ENV=production`, TLS PostgreSQL connections (`DATABASE_URL`), TLS Redis connections (`rediss://`), strict `CLIENT_URL` allowlist, `TRUST_PROXY=1`, and `ENFORCE_HTTPS=true` behind a reverse proxy (nginx/ALB/Cloudflare).
+- Production integration endpoints (`/api/integrations/status`, `/api/integrations/hms/sync`, `/api/integrations/webhooks/ambulance-cad`, `/api/integrations/webhooks/abdm`) backed by adapter status state machines reporting `BLOCKED_EXTERNAL_ACCESS` honestly until institutional credentials are provisioned.
 - Managing high-entropy `JWT_SECRET` and `DOCUMENT_ENCRYPTION_KEY` via secret managers, plus auditing any pre-Phase-15 unencrypted documents before production launch.
 - Running non-destructive `pg_dump --format=custom` backups and staging `pg_restore` verification drills alongside `npx prisma migrate deploy`.
-- Monitoring runtime dependencies (note: `npm audit` in `backend/` reports `4 high` transitive advisories in the `prisma` CLI devDependency path `prisma -> @prisma/config -> {deepmerge-ts (GHSA-ggr8-5vv4-36mx), effect (GHSA-7589-6fvf-x4pw)}`, while direct Express runtime packages reported zero advisories; these remain unresolved until a coordinated Prisma major upgrade can be validated without breaking migrations).
+- Monitoring runtime dependencies (note: `npm audit` in `backend/` reports `4 high` transitive advisories in the `prisma` CLI dependency path `prisma -> @prisma/config -> {deepmerge-ts (GHSA-ggr8-5vv4-36mx), effect (GHSA-7589-6fvf-x4pw)}`, while direct Express/auth/runtime packages reported zero advisories; these remain unresolved until a coordinated Prisma major upgrade can be validated without breaking migrations).
+- Migrating in-memory single-use OTP challenges and `registrationToken` JTIs (`backend/src/services/otpService.js`) to shared Redis/PostgreSQL before horizontal multi-replica backend scaling.
 
 ---
 

@@ -1,5 +1,8 @@
 const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 
 describe("CareSphere Frontend API Client", () => {
   // Mock browser window environment
@@ -1533,5 +1536,604 @@ describe("CareSphere Frontend API Client", () => {
     assert.equal(listRes.data[0].id, "appt-1");
 
     api.clearSession();
+  });
+
+  test("resolveDefaultApiUrl selects localhost:5000 in dev and same-origin /api on deployed HTTPS hosts", () => {
+    assert.equal(
+      api.resolveDefaultApiUrl({ location: { protocol: "http:", hostname: "127.0.0.1", port: "5500", origin: "http://127.0.0.1:5500" } }),
+      "http://localhost:5000/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({ location: { protocol: "https:", hostname: "caresphere.gov.in", port: "", origin: "https://caresphere.gov.in" } }),
+      "https://caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({ CARESPHERE_API_URL: "https://api.caresphere.gov.in/api/" }),
+      "https://api.caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        document: { querySelector: () => ({ getAttribute: () => "https://meta.caresphere.gov.in/api/" }) },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://meta.caresphere.gov.in/api"
+    );
+    // Reject unsafe schemes & untrusted cross-origin sessionStorage overrides on deployed hosts
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        CARESPHERE_API_URL: "javascript:alert(1)",
+        sessionStorage: { getItem: () => "https://evil-attacker.example/api" },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://caresphere.gov.in/api"
+    );
+    assert.equal(
+      api.resolveDefaultApiUrl({
+        CARESPHERE_API_URL: "file:///etc/passwd",
+        sessionStorage: { getItem: () => "https://caresphere.gov.in/v2/api" },
+        location: { protocol: "https:", hostname: "caresphere.gov.in", origin: "https://caresphere.gov.in" }
+      }),
+      "https://caresphere.gov.in/v2/api"
+    );
+  });
+
+  test("Exposes integration readiness and HMS sync client methods cleanly", async () => {
+    assert.equal(typeof api.getIntegrationStatus, "function");
+    assert.equal(typeof api.triggerHmsSync, "function");
+
+    const calls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      calls.push({ url, opts });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { overallStatus: "INTEGRATION_IMPLEMENTATION_COMPLETE_EXTERNAL_ACTIVATION_PENDING" }
+        })
+      };
+    };
+
+    try {
+      const statusRes = await api.getIntegrationStatus({ verify: true });
+      assert.equal(statusRes.success, true);
+      assert.ok(calls[0].url.endsWith("/integrations/status?verify=true"));
+
+      const syncRes = await api.triggerHmsSync({ citySlug: "bengaluru" });
+      assert.equal(syncRes.success, true);
+      assert.ok(calls[1].url.endsWith("/integrations/hms/sync"));
+      assert.equal(calls[1].opts.method, "POST");
+
+      const verifyRes = await api.verifyIntegrations();
+      assert.equal(verifyRes.success, true);
+      assert.ok(calls[2].url.endsWith("/integrations/verify"));
+      assert.equal(calls[2].opts.method, "POST");
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  test("Shared auth state synchronizes immediately on login, register (token vs requiresSignIn), restoreSession, expiry, and logout", async () => {
+    api.clearSession();
+    const events = [];
+    const unsubscribe = api.onAuthChange((state, reason) => {
+      events.push({ authenticated: state.authenticated, reason, role: state.role, userId: state.user?.id || null });
+    });
+
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const validJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ id: "pat-1", role: "PATIENT", exp: futureExp })).toString("base64url")}.sig`;
+    const expiredJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ id: "pat-1", role: "PATIENT", exp: 1000 })).toString("base64url")}.sig`;
+
+    const originalFetch = global.fetch;
+    try {
+      // 1. Login immediately sets authenticated:true and notifies subscribers without reload
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/login")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: { token: validJwt, user: { id: "pat-1", role: "PATIENT", mobile: "+919800000001", profile: { fullName: "Manoj N C" } } }
+            })
+          };
+        }
+        if (url.endsWith("/auth/logout")) {
+          return { ok: true, status: 200, json: async () => ({ success: true }) };
+        }
+        if (url.endsWith("/auth/me")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: { id: "pat-1", role: "PATIENT", mobile: "+919800000001", profile: { fullName: "Manoj N C" } }
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+
+      const loginRes = await api.login("+919800000001", "StrongPass#1");
+      assert.equal(loginRes.success, true);
+      assert.equal(loginRes.authenticated, true);
+      assert.equal(api.isAuthenticated(), true);
+      assert.equal(api.getAuthState().user.id, "pat-1");
+      assert.equal(events.at(-1).reason, "login");
+      assert.equal(events.at(-1).authenticated, true);
+
+      // 2. Reload restoreSession() verifies session from sessionStorage against /auth/me
+      const restoreRes = await api.restoreSession();
+      assert.equal(restoreRes.authenticated, true);
+      assert.equal(restoreRes.verified, true);
+      assert.equal(events.at(-1).reason, "restored");
+
+      // 3. Logout immediately clears authenticated state & storage
+      await api.logout();
+      assert.equal(api.isAuthenticated(), false);
+      assert.equal(api.getToken(), null);
+      assert.equal(events.at(-1).reason, "logout");
+      assert.equal(events.at(-1).authenticated, false);
+
+      // 4. Register WITHOUT token must NOT fake authentication (directs user to sign in)
+      global.fetch = async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({ success: true, data: { user: { id: "pat-2", role: "PATIENT" } } })
+      });
+      const regNoToken = await api.register({ fullName: "Test", mobile: "+919800000002", password: "Password1", address: "BLR" });
+      assert.equal(regNoToken.success, true);
+      assert.equal(regNoToken.authenticated, false);
+      assert.equal(regNoToken.requiresSignIn, true);
+      assert.equal(api.isAuthenticated(), false);
+
+      // 5. Locally expired JWT is rejected immediately on getToken / restoreSession
+      api.setSession(expiredJwt, { id: "pat-1", role: "PATIENT" }, "seed-expired");
+      assert.equal(api.getToken(), null, "Expired JWT must never be treated as active session");
+      const expiredRestore = await api.restoreSession();
+      assert.equal(expiredRestore.authenticated, false);
+      assert.equal(api.isAuthenticated(), false);
+
+      // 6. Server 401 during protected request automatically clears stale session
+      api.setSession(validJwt, { id: "pat-1", role: "PATIENT" }, "seed-valid");
+      global.fetch = async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ message: "Token revoked or expired" })
+      });
+      const vaultRes = await api.getMyMedicalRecords();
+      assert.equal(vaultRes.status, 401);
+      assert.equal(api.isAuthenticated(), false, "401 must immediately clear stale client session");
+    } finally {
+      unsubscribe();
+      global.fetch = originalFetch;
+      api.clearSession();
+    }
+  });
+
+  test("Health Vault, Profile & Settings auth guards, and Patient Review Profile UI render cleanly without concatenation or overflow", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+    const themeCss = fs.readFileSync(path.resolve(__dirname, "./caresphere-theme.css"), "utf8");
+
+    // 1. Health Vault & Profile reactive auth checks never mark signed-in patients as Sign In Required
+    assert.ok(html.includes("window.CareSphereAPI.onAuthChange"));
+    assert.ok(html.includes("Patient Session Active"));
+    assert.ok(!html.includes("apiResourceState.records.source === \"api\" ? `🔒 Private Citizen Health Vault · Encrypted & Node Synchronized` : isRestrictedNonPatient ? `🔒 Health Vault Restricted · Patient Ownership Enforced` : `🔒 Private Citizen Health Vault · Sign In Required`"));
+
+    // 2. Onboarding registration submits to backend /auth/register via CareSphereAPI.register and prevents double submits
+    assert.ok(html.includes("await window.CareSphereAPI.register("));
+    assert.ok(html.includes("if (!form || wizard.submitting) return;"));
+    assert.ok(html.includes("sanitizeDraftValues("));
+
+    // 3. Review Profile CSS includes proper grid spacing, word wrap, and responsive 1-column mobile layout
+    assert.ok(html.includes(".review-section {"));
+    assert.ok(html.includes(".review-values {"));
+    assert.ok(html.includes("overflow-wrap: anywhere"));
+    assert.ok(html.includes(".review-values { grid-template-columns: 1fr; }"));
+    assert.ok(themeCss.includes("html[data-theme=\"dark\"] .review-section"));
+
+    // 4. Verify index.html inline script compiles cleanly AND execute live Review Profile helpers in sandboxed VM
+    const normalizedHtml = html.replace(/\r\n/g, "\n");
+    const lastScriptStart = normalizedHtml.lastIndexOf("<script>");
+    const lastScriptEnd = normalizedHtml.lastIndexOf("</script>");
+    assert.ok(lastScriptStart !== -1 && lastScriptEnd > lastScriptStart);
+    const inlineScriptCode = normalizedHtml.slice(lastScriptStart + "<script>".length, lastScriptEnd);
+    assert.doesNotThrow(() => new vm.Script(inlineScriptCode), "Main index.html inline script must be syntactically valid");
+
+    const sliceBlock = (src, startMarker, endMarker) => {
+      const i1 = src.indexOf(startMarker);
+      const i2 = src.indexOf(endMarker, i1);
+      assert.ok(i1 !== -1 && i2 > i1, `Missing marker ${startMarker} -> ${endMarker}`);
+      return src.slice(i1, i2);
+    };
+    const escapeFnCode = sliceBlock(normalizedHtml, "function escapeHtml(value)", "function openRolePicker()");
+    const ageFnCode = sliceBlock(normalizedHtml, "function ageFromDate(value)", "function fieldsForStep(");
+    const reviewFnCode = sliceBlock(normalizedHtml, "function formatReviewDate(value)", "function renderConsent()");
+
+    const sandbox = {
+      wizard: {
+        role: "patient",
+        step: 6,
+        values: {
+          fullName: "Manoj N C",
+          dateOfBirth: "1998-08-15",
+          gender: "Male",
+          language: "Kannada",
+          mobile: "+91 98450 12345",
+          email: "manoj@example.com",
+          state: "Karnataka",
+          district: "Bengaluru Urban",
+          city: "Bengaluru",
+          pinCode: "560001",
+          address: "Indiranagar 100ft Road",
+          password: "SuperSecretPassword#1",
+          bloodGroup: "Unknown",
+          hasConditions: "No",
+          agreeTerms: true,
+          agreeServices: true,
+          emergencyName: undefined,
+          allergies: ""
+        }
+      },
+      roleDescriptions: { patient: "Patient / Citizen" }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(`${escapeFnCode}\n${ageFnCode}\n${reviewFnCode}`, sandbox);
+
+    const htmlOut = sandbox.reviewMarkup();
+    // Separate readable label & value elements (not concatenated "Full namemanoj n c")
+    assert.ok(htmlOut.includes('<span class="review-label">Full name</span><strong class="review-text">Manoj N C</strong>'));
+    // All 6 required section cards present
+    for (const heading of ["Personal Information", "Contact Information", "Location", "Emergency Contact", "Optional Medical Information", "Account Details"]) {
+      assert.ok(htmlOut.includes(`<h3 class="review-section-title">${heading}</h3>`), `Missing section card: ${heading}`);
+    }
+    // Edit buttons link to exact steps without losing wizard state
+    assert.ok(htmlOut.includes('data-edit-step="0"'));
+    assert.ok(htmlOut.includes('data-edit-step="1"'));
+    assert.ok(htmlOut.includes('data-edit-step="2"'));
+    assert.ok(htmlOut.includes('data-edit-step="3"'));
+    assert.ok(htmlOut.includes('data-edit-step="4"'));
+    // Formatted date + age cleanly rendered
+    assert.ok(htmlOut.includes("15 Aug 1998"));
+    assert.ok(htmlOut.includes("years"));
+    // Privacy banner shown; raw password and empty/undefined/"Unknown" fields strictly omitted
+    assert.ok(htmlOut.includes("Review &amp; Privacy Notice"));
+    assert.ok(htmlOut.includes("Configured (hidden for security)"));
+    assert.ok(!htmlOut.includes("SuperSecretPassword#1"));
+    assert.ok(!htmlOut.includes("undefined"));
+    assert.ok(!htmlOut.includes("Unknown"));
+  });
+
+  test("Mobile OTP client methods & Choose Profile Method UI enforce existing-user skip and new-user conditional options", async () => {
+    api.clearSession();
+    const originalFetch = global.fetch;
+    try {
+      // 1. Existing user OTP verify immediately authenticates & emits login without NEW_REGISTRATION
+      const jwtValid = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ id: "u-exist", role: "PATIENT", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.sig`;
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/otp/request")) {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { challengeId: "ch-1", maskedMobile: "******1234", expiresInSeconds: 300 } }) };
+        }
+        if (url.endsWith("/auth/otp/verify")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                flow: "EXISTING_LOGIN",
+                authenticated: true,
+                token: jwtValid,
+                user: { id: "u-exist", role: "PATIENT", mobile: "+919845001234" }
+              }
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+
+      const reqRes = await api.requestMobileOtp("+919845001234");
+      assert.equal(reqRes.success, true);
+      const existVerify = await api.verifyMobileOtp({ challengeId: "ch-1", mobile: "+919845001234", otp: "123456" });
+      assert.equal(existVerify.authenticated, true);
+      assert.equal(existVerify.data.flow, "EXISTING_LOGIN");
+      assert.equal(api.isAuthenticated(), true);
+
+      await api.logout();
+
+      // 2. New user OTP verify does NOT authenticate yet and returns registrationToken + honest Aadhaar unavailability
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/otp/verify")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                flow: "NEW_REGISTRATION",
+                authenticated: false,
+                mobile: "+919845009999",
+                maskedMobile: "******9999",
+                registrationToken: "reg-tok-abc",
+                aadhaarAvailable: false,
+                aadhaarStatus: { status: "BLOCKED_EXTERNAL_ACCESS", blockingReason: "UIDAI KUA/AUA partner not configured." }
+              }
+            })
+          };
+        }
+        if (url.endsWith("/auth/otp/complete-registration")) {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: {
+                authenticated: true,
+                token: jwtValid,
+                user: { id: "u-new", role: "PATIENT", mobile: "+919845009999" }
+              }
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+
+      const newVerify = await api.verifyMobileOtp({ challengeId: "ch-2", mobile: "+919845009999", otp: "654321" });
+      assert.equal(newVerify.authenticated, false);
+      assert.equal(newVerify.data.flow, "NEW_REGISTRATION");
+      assert.equal(api.isAuthenticated(), false);
+
+      const completed = await api.completeOtpRegistration({ registrationToken: "reg-tok-abc", mobile: "+919845009999", fullName: "New User", password: "Password#1", address: "Bengaluru" });
+      assert.equal(completed.authenticated, true);
+      assert.equal(api.isAuthenticated(), true);
+    } finally {
+      global.fetch = originalFetch;
+      api.clearSession();
+    }
+
+    // 3. Verify index.html compiles cleanly & renderChooseProfileMethod enforces strict conditional display
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8").replace(/\r\n/g, "\n");
+    const lastScriptStart = html.lastIndexOf("<script>");
+    const lastScriptEnd = html.lastIndexOf("</script>");
+    assert.doesNotThrow(() => new vm.Script(html.slice(lastScriptStart + 8, lastScriptEnd)), "index.html inline script must compile cleanly");
+
+    const escBlock = html.slice(html.indexOf("function escapeHtml(value)"), html.indexOf("function openRolePicker()"));
+    const methodBlock = html.slice(html.indexOf("function renderChooseProfileMethod()"), html.indexOf("function renderOnboarding()"));
+    let renderedShell = null;
+    let completedCalled = false;
+    const methodCtx = {
+      wizard: {
+        role: "patient",
+        screen: "choose-method",
+        verifiedRegistration: {
+          mobile: "+919845009999",
+          maskedMobile: "******9999",
+          registrationToken: "reg-tok-abc",
+          aadhaarAvailable: false,
+          aadhaarStatus: { blockingReason: "UIDAI KUA/AUA integration is not configured." }
+        }
+      },
+      window: { CareSphereAPI: { isAuthenticated: () => false } },
+      renderOnboardingShell: (markup) => { renderedShell = markup; },
+      renderOtpVerification: () => { renderedShell = "OTP_FALLBACK"; },
+      completeOnboarding: () => { completedCalled = true; }
+    };
+    vm.createContext(methodCtx);
+    vm.runInContext(`${escBlock}\n${methodBlock}`, methodCtx);
+    methodCtx.renderChooseProfileMethod();
+    assert.ok(renderedShell.includes("Choose Profile Method"));
+    assert.ok(renderedShell.includes("Option A: Register using Aadhaar"));
+    assert.ok(renderedShell.includes("Unavailable"));
+    assert.ok(renderedShell.includes("Option B: Register manually"));
+    assert.ok(renderedShell.includes('data-onboarding-action="select-aadhaar-method"'));
+    assert.ok(renderedShell.includes('data-onboarding-action="select-manual-method"'));
+
+    // Authenticated existing users MUST NEVER see Choose Profile Method
+    renderedShell = null;
+    methodCtx.window.CareSphereAPI.isAuthenticated = () => true;
+    methodCtx.renderChooseProfileMethod();
+    assert.equal(completedCalled, true);
+    assert.equal(renderedShell, null);
+    assert.ok(
+      html.includes('? "choose-method"') && html.includes('data-onboarding-action="${backAction}"'),
+      "Back from Step 0 must preserve Choose Profile Method option"
+    );
+  });
+
+  test("Safe error normalizer eliminates [object Object] across login, OTP, registration, and malformed responses", async () => {
+    api.clearSession();
+    assert.equal(typeof api.normalizeErrorMessage, "function");
+    assert.equal(api.normalizeErrorMessage({ error: { message: "Account locked temporarily." } }), "Account locked temporarily.");
+    assert.equal(api.normalizeErrorMessage({ message: "Validation error", errors: [{ msg: "Mobile invalid" }, { message: "Address required" }] }), "Validation error: Mobile invalid; Address required");
+    assert.equal(api.normalizeErrorMessage({ errors: [{ message: "Field A" }] }), "Field A");
+    assert.equal(api.normalizeErrorMessage("[object Object]", "Safe fallback"), "Safe fallback");
+    assert.equal(api.normalizeErrorMessage({}, "Safe fallback"), "Safe fallback");
+    assert.equal(api.normalizeErrorMessage(new Error("Invalid input\n    at Object.<anonymous> (/app/auth.js:12:3)")), "Invalid input");
+    assert.equal(api.normalizeErrorMessage("SELECT * FROM users WHERE mobile = '+91'"), "A database processing error occurred. Please try again.");
+    assert.equal(api.normalizeErrorMessage("Bearer eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjEifQ.signature"), "Authentication failed. Please sign in again.");
+
+    const originalFetch = global.fetch;
+    try {
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/login")) {
+          return { ok: false, status: 401, json: async () => ({ error: { message: "Nested credential failure." } }) };
+        }
+        if (url.endsWith("/auth/otp/request")) {
+          return { ok: false, status: 503, json: async () => ({ success: false, message: "SMS gateway is not configured.", errors: { code: "BLOCKED_EXTERNAL_ACCESS" } }) };
+        }
+        if (url.endsWith("/auth/otp/complete-registration")) {
+          return { ok: false, status: 400, json: async () => ({ errors: [{ message: "Consent required" }] }) };
+        }
+        return { ok: false, status: 500, json: async () => ({ weird: {} }) };
+      };
+
+      const loginErr = await api.login("+919845000001", "wrong");
+      assert.equal(loginErr.success, false);
+      assert.equal(loginErr.error, "Nested credential failure.");
+      assert.ok(!loginErr.error.includes("[object Object]"));
+
+      const otpErr = await api.requestMobileOtp("+919845000001");
+      assert.equal(otpErr.error, "SMS gateway is not configured.");
+
+      const regErr = await api.completeOtpRegistration({ registrationToken: "x", mobile: "+919845000001", fullName: "Test", password: "Password1", address: "BLR" });
+      assert.equal(regErr.error, "Consent required");
+
+      const weirdErr = await api.request("/broken");
+      assert.equal(weirdErr.error, "CareSphere server error. Please try again shortly.");
+      assert.ok(!weirdErr.error.includes("[object Object]"));
+    } finally {
+      global.fetch = originalFetch;
+      api.clearSession();
+    }
+  });
+
+  test("Landing page separates Sign In (existing users only) from Create Account (OTP -> Aadhaar/Manual -> Consent -> Review)", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8").replace(/\r\n/g, "\n");
+
+    // 1. Landing page has Sign In & Create Account; Quick Registration is completely absent from Sign In modal
+    assert.ok(html.includes('id="splashSignInBtn"'));
+    assert.ok(html.includes('id="continueButton" type="button">Create Account</button>'));
+    assert.ok(!html.includes("Quick Registration"));
+    assert.ok(!html.includes('id="patientRegisterForm"'));
+
+    // Clicking splash Sign In does NOT route straight to dashboard before authentication
+    const splashSignInSlice = html.slice(html.indexOf('document.getElementById("splashSignInBtn")'), html.indexOf('document.getElementById("brandLogoBtn")'));
+    assert.ok(splashSignInSlice.includes('openModal("auth", { mode: "login" })'));
+    assert.ok(!splashSignInSlice.includes("openPatientDashboard"));
+
+    // Create Account starts dedicated registration flow (not Sign In modal)
+    assert.ok(html.includes('document.getElementById("continueButton")?.addEventListener("click", startCreateAccountFlow)'));
+    assert.ok(html.includes("function renderAadhaarVerification()"));
+    assert.ok(html.includes("BLOCKED_EXTERNAL_ACCESS"));
+
+    // Consent checkboxes are never pre-checked in renderConsent or Aadhaar consent UI
+    const consentFn = html.slice(html.indexOf("function renderConsent()"), html.indexOf("function renderCreated()"));
+    assert.ok(consentFn.includes('${wizard.values.agreeTerms ? "checked" : ""}'));
+    assert.ok(!consentFn.includes("checked>"));
+
+    assert.ok(html.includes('id="forgotPasswordLink"'));
+    assert.ok(html.includes('class="auth-forgot-link"'));
+    assert.ok(html.includes("Why Forgot Password is used:"));
+    assert.ok(html.includes('id="modalForgotRequestForm"'));
+    assert.ok(html.includes('id="modalForgotResetForm"'));
+    assert.equal(typeof api.resetPasswordWithOtp, "function");
+
+    const themeCss = fs.readFileSync(path.resolve(__dirname, "./caresphere-theme.css"), "utf8");
+    assert.ok(themeCss.includes(".auth-forgot-link") && themeCss.includes("color: #FFFFFF !important"));
+
+    // Skip buttons present across Sign In modal steps and Create Account steps, with Exit Demo on final steps
+    for (const target of ['data-skip-target="otp"', 'data-skip-target="otp-verify"', 'data-skip-target="forgot"', 'data-skip-target="forgot-reset"']) {
+      assert.ok(html.includes(target), `Sign In flow must expose Skip action targeting ${target}`);
+    }
+    assert.ok(html.includes('data-onboarding-action="demo-skip-step"'));
+    assert.ok(html.includes('data-onboarding-action="demo-exit"'));
+    assert.ok(html.includes("Unverified demo preview (OTP skipped"));
+
+    // Legacy header "Skip this step" control is removed from manual wizard steps
+    assert.ok(!html.includes("Skip this step"));
+    assert.ok(!html.includes("onboarding-skip"));
+    const onboardingHtml = fs.readFileSync(path.resolve(__dirname, "../onboarding.html"), "utf8");
+    assert.ok(!onboardingHtml.includes("Skip this step"));
+    assert.ok(!onboardingHtml.includes("skipSetup"));
+    const onboardingScript = onboardingHtml.slice(onboardingHtml.lastIndexOf("<script>") + 8, onboardingHtml.lastIndexOf("</script>"));
+    assert.doesNotThrow(() => new vm.Script(onboardingScript));
+
+    // Role selection step inserted cleanly between Choose Profile Method and Aadhaar/Manual steps
+    assert.ok(html.includes('function renderChooseRegistrationRole()'));
+    assert.ok(html.includes('const PUBLIC_REGISTRATION_ROLES = Object.freeze(["patient"])'));
+    assert.ok(html.includes('const CARESPHERE_SELECTABLE_ROLES = Object.freeze(roleCards.map(([id]) => id))'));
+    assert.ok(html.includes('data-onboarding-action="continue-after-role"'));
+    assert.ok(html.includes('data-onboarding-action="back-to-choose-role"'));
+    assert.ok(html.includes('data-onboarding-action="back-to-choose-method"'));
+
+    // Save for later button & handler removed from Basic Information / wizard steps
+    assert.ok(!html.includes("Save for later"), "Save for later button must be removed from index.html");
+    assert.ok(!html.includes('data-onboarding-action="save"'));
+    assert.ok(!html.includes('case "save":'));
+    assert.ok(!onboardingHtml.includes("Save for later"), "Save for later button must be removed from onboarding.html");
+    assert.ok(!onboardingHtml.includes('data-action="save"'));
+    assert.ok(!onboardingHtml.includes('case"save":'));
+
+    const escBlock = html.slice(html.indexOf("function escapeHtml(value)"), html.indexOf("function openRolePicker()"));
+    const progressBlock = html.slice(html.indexOf("function getCreateAccountTotalSteps()"), html.indexOf("function renderWizardStep()"));
+    const roleStepBlock = html.slice(html.indexOf("function renderChooseRegistrationRole()"), html.indexOf("function renderOnboarding()"));
+    let roleShell = null;
+    const allNineCards = [
+      ["patient", "◉", "Patient / Citizen", "Patient care access"],
+      ["doctor", "✚", "Doctor", "Clinical care access"],
+      ["nurse", "♡", "Nurse / Medical Staff", "Nursing ward access"],
+      ["hospital", "▦", "Hospital Staff", "Hospital coordination"],
+      ["ambulance", "↗", "Ambulance Staff", "Emergency dispatch"],
+      ["blood", "◉", "Blood Bank Staff", "Blood inventory access"],
+      ["supplier", "▤", "Pharmacy / Medical Supplier", "Medicine supply"],
+      ["government", "⌂", "Government Healthcare Staff", "Public health monitor"],
+      ["admin", "⚙", "System Administrator", "System administration"]
+    ];
+    const roleCtx = {
+      PUBLIC_REGISTRATION_ROLES: ["patient"],
+      CARESPHERE_SELECTABLE_ROLES: allNineCards.map(([id]) => id),
+      roleCards: allNineCards,
+      roleDescriptions: Object.fromEntries(allNineCards.map(([id,,name]) => [id, name])),
+      wizard: {
+        role: "patient",
+        selectedRole: null,
+        selectedMethod: "aadhaar",
+        inCreateAccountFlow: true,
+        demoSkippedSteps: [],
+        verifiedRegistration: { mobile: "+919845009999", maskedMobile: "******9999", registrationToken: "tok" }
+      },
+      window: { CareSphereAPI: { isAuthenticated: () => false } },
+      renderOnboardingShell: (markup) => { roleShell = markup; },
+      renderOtpVerification: () => { roleShell = "OTP"; },
+      renderChooseProfileMethod: () => { roleShell = "CHOOSE_METHOD"; },
+      completeOnboarding: () => {}
+    };
+    vm.createContext(roleCtx);
+    vm.runInContext(`${escBlock}\n${progressBlock}\n${roleStepBlock}`, roleCtx);
+
+    // 1. Before selecting a role: all 9 role cards appear in Choose Your Role and Continue is disabled
+    roleCtx.renderChooseRegistrationRole();
+    assert.ok(roleShell.includes("Choose Your Role"));
+    assert.ok(roleShell.includes("Step 4 of 13"));
+    assert.ok(roleShell.includes("AADHAAR REGISTRATION"));
+    for (const [id,,name] of allNineCards) {
+      assert.ok(roleShell.includes(name), `Choose Your Role must display ${name}`);
+      assert.ok(roleShell.includes(`data-select-public-role="${id}"`), `Choose Your Role must render selectable card for ${id}`);
+    }
+    assert.ok(roleShell.includes('id="chooseRoleContinueBtn" data-onboarding-action="continue-after-role" disabled aria-disabled="true"'));
+    assert.ok(roleShell.includes('id="chooseRoleSkipBtn" data-onboarding-action="demo-skip-step"'));
+
+    // 2. Selecting Manual method + Patient enables Continue, highlights card, and updates progress total to 12
+    roleCtx.wizard.selectedMethod = "manual";
+    roleCtx.wizard.selectedRole = "patient";
+    roleCtx.renderChooseRegistrationRole();
+    assert.ok(roleShell.includes("Step 4 of 12"));
+    assert.ok(roleShell.includes("MANUAL REGISTRATION"));
+    assert.ok(roleShell.includes("Patient / Citizen Selected:"));
+    assert.ok(roleShell.includes('aria-checked="true"'));
+    assert.ok(!roleShell.includes('disabled aria-disabled="true"'));
+
+    // 3. Selecting an organizational role shows verification requirement; System Administrator explicitly blocks public self-registration
+    roleCtx.wizard.selectedRole = "doctor";
+    roleCtx.renderChooseRegistrationRole();
+    assert.ok(roleShell.includes("Organizational Onboarding &amp; Approval Required:"));
+    assert.ok(roleShell.includes("Continue Verification Request"));
+
+    roleCtx.wizard.selectedRole = "admin";
+    roleCtx.renderChooseRegistrationRole();
+    assert.ok(roleShell.includes("Restricted Role — Public Self-Registration Disabled:"));
+    assert.ok(roleShell.includes("View Provisioning Requirements"));
+
+    // 4. Unrecognized role stays rejected and keeps Continue disabled
+    roleCtx.wizard.selectedRole = "superuser";
+    roleCtx.renderChooseRegistrationRole();
+    assert.ok(roleShell.includes('disabled aria-disabled="true"'));
+
+    // All auth form errors normalize messages through safeAuthErrorMessage and render via textContent
+    const scriptBody = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    assert.ok(scriptBody.includes("safeAuthErrorMessage("));
+    assert.ok(!scriptBody.includes('showAuthError(res.error ||'));
+    assert.doesNotThrow(() => new vm.Script(scriptBody));
   });
 });

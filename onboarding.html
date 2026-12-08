@@ -16,8 +16,6 @@
     .shell{width:min(100%,1120px);min-height:100vh;margin:auto;padding:22px 30px 40px}
     .header{display:flex;min-height:48px;align-items:center;justify-content:space-between;gap:15px}
     .header-actions{display:flex;align-items:center;gap:12px}
-    .skip-setup{min-height:36px;padding:0 12px;border:1px solid #dfe7f0;border-radius:9px;background:#fff;color:#526883;font-size:10px;font-weight:680}
-    .skip-setup:hover{border-color:#b9cbea;background:#f8faff}.skip-setup:focus-visible{outline:3px solid rgba(53,109,229,.35);outline-offset:2px}
     .brand{display:inline-flex;align-items:center;gap:9px;color:#182c49;text-decoration:none}.brand img{width:35px;height:35px}.brand strong{font-size:15px;letter-spacing:-.4px}.brand strong span{color:#356de5}
     .security{display:flex;align-items:center;gap:7px;color:#74849a;font-size:10px}.security span{display:grid;width:25px;height:25px;place-items:center;border-radius:8px;background:#eaf7f3;color:#269475}
     .content{width:min(100%,900px);margin:38px auto 0}.content.role-picker{width:min(100%,990px)}
@@ -65,11 +63,13 @@
     .aside-icon{display:grid;width:31px;height:31px;place-items:center;border-radius:9px;background:#fff;color:#4380d5;font-size:15px}
     .aside h3{margin:12px 0 5px;font-size:11px}.aside p{margin:0;color:#74849a;font-size:9px;line-height:1.65}
     .aside ul{display:grid;gap:8px;margin:13px 0 0;padding:0;list-style:none}.aside li{display:flex;gap:7px;color:#63758b;font-size:9px}.aside li span{color:#359c7d}
-    .review{display:grid;gap:9px}.review-card{padding:12px;border:1px solid #edf0f5;border-radius:10px}
-    .review-head{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:9px;color:#405570;font-size:10px;font-weight:700}
-    .edit{padding:4px 6px;border:0;border-radius:5px;background:#f0f5ff;color:#3972d1;font-size:9px;font-weight:670}
-    .review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-    .review-value span{display:block;color:#909cad;font-size:8px}.review-value strong{display:block;margin-top:3px;color:#455a73;font-size:9px;font-weight:620;overflow-wrap:anywhere}
+    .review{display:grid;gap:14px}.review-card{padding:16px 18px;border:1px solid #e2e8f0;border-radius:14px;background:#fff}
+    .review-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid #f1f5f9;color:#0f172a;font-size:14.5px;font-weight:750}
+    .edit{min-height:32px;padding:4px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#1e40af;font-size:12px;font-weight:650;cursor:pointer}
+    .review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
+    .review-value{display:flex;flex-direction:column;gap:4px;min-width:0}
+    .review-value span{display:block;color:#64748b;font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.03em}
+    .review-value strong{display:block;color:#0f172a;font-size:14px;font-weight:600;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
     .privacy{padding:14px 16px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#475569;font-size:12px;line-height:1.6;margin-bottom:14px}.privacy strong{color:#0f172a;font-size:13px}.consents{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:14px}
     .consent{display:flex;flex-direction:row;align-items:flex-start;gap:12px;width:100%;padding:13px 15px;border:1.5px solid #e2e8f0;border-radius:11px;background:#fff;color:#334155;font-size:12px;line-height:1.55;cursor:pointer;transition:all .2s ease;box-sizing:border-box}.consent:hover{border-color:#93c5fd;background:#f8fafc}.consent:has(input:checked){border-color:#3b82f6;background:#eff6ff;color:#1e3a8a}.consent input{margin-top:2px;width:17px;height:17px;min-width:17px;accent-color:#2563eb;cursor:pointer;flex-shrink:0}.consent span{flex:1 1 auto;font-weight:500}
     .error{min-height:15px;margin-top:8px;color:#c45057;font-size:9px}
@@ -78,7 +78,7 @@
     .created-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:21px 0;text-align:left}
     .created-details div{padding:11px;border:1px solid #edf0f5;border-radius:9px}.created-details span{display:block;color:#8996a7;font-size:8px}.created-details strong{display:block;margin-top:5px;color:#425872;font-size:10px}
     @media(max-width:760px){.shell{padding:16px 15px 28px}.content,.content.role-picker{margin-top:27px}.role-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:18px}.role{min-height:139px;padding:11px}.wizard{grid-template-columns:1fr;gap:11px}.aside{display:grid;grid-template-columns:32px 1fr;column-gap:10px;padding:12px}.aside-icon{grid-row:span 2}.aside h3{align-self:end;margin:0 0 3px}.aside p{grid-column:2}.aside ul{display:none}}
-    @media(max-width:460px){.shell{padding-right:12px;padding-left:12px}.header{gap:8px}.header-actions{gap:7px}.security{font-size:0}.security span{font-size:12px}.skip-setup{min-height:34px;padding:0 9px;font-size:9px}.content,.content.role-picker{margin-top:22px}.role-grid{gap:8px}.role{min-height:145px;padding:10px}.role-name{font-size:10px}.role-desc{font-size:8px}.panel{padding:16px 12px}.fields{gap:11px 8px}.field{font-size:9px}.control{padding:0 8px}.wizard-actions{position:sticky;bottom:0;z-index:2;margin:0 -12px -16px;padding:9px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid #edf0f5;background:rgba(255,255,255,.97);backdrop-filter:blur(8px)}.actions{gap:5px}.primary,.back,.secondary{min-height:40px;padding-right:9px;padding-left:9px;font-size:9px}.review-grid{grid-template-columns:1fr 1fr}.created{margin:28px auto;padding:24px 15px}}
+    @media(max-width:460px){.shell{padding-right:12px;padding-left:12px}.header{gap:8px}.header-actions{gap:7px}.security{font-size:0}.security span{font-size:12px}.content,.content.role-picker{margin-top:22px}.role-grid{gap:8px}.role{min-height:145px;padding:10px}.role-name{font-size:10px}.role-desc{font-size:8px}.panel{padding:16px 12px}.fields{gap:11px 8px}.field{font-size:9px}.control{padding:0 8px}.wizard-actions{position:sticky;bottom:0;z-index:2;margin:0 -12px -16px;padding:9px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid #edf0f5;background:rgba(255,255,255,.97);backdrop-filter:blur(8px)}.actions{gap:5px}.primary,.back,.secondary{min-height:40px;padding-right:9px;padding-left:9px;font-size:9px}.review-grid{grid-template-columns:1fr}.created{margin:28px auto;padding:24px 15px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
     :root{color:#183149;background:#f6fafb;font-size:16px}
     body{color:#183149;font-size:16px;line-height:1.55}
@@ -96,7 +96,7 @@
     .role-icon{width:46px;height:46px;font-size:23px}
     .role-name{font-size:16px}
     .role-desc{color:#40596c;font-size:14px;line-height:1.55}
-    .primary,.back,.secondary,.skip-setup{min-height:48px;font-size:14px}
+    .primary,.back,.secondary{min-height:48px;font-size:14px}
     .panel{padding:25px;border-radius:17px}
     .panel h2{font-size:23px}
     .step-description,.hint,.aside p,.aside li,.footnote{color:#40596c;font-size:13px}
@@ -130,7 +130,7 @@
   <div class="shell">
     <header class="header">
       <a class="brand" href="logo-animation.html"><img src="assets/caresphere-symbol.svg" alt=""><strong>Care<span>Sphere</span></strong></a>
-      <div class="header-actions"><button class="skip-setup" id="skipSetup" type="button" hidden>Skip this step</button><div class="security"><span aria-hidden="true">✓</span> One connected CareSphere account</div></div>
+      <div class="header-actions"><div class="security"><span aria-hidden="true">✓</span> One connected CareSphere account</div></div>
     </header>
     <main class="content roles" id="content" aria-live="polite"></main>
   </div>
@@ -212,7 +212,6 @@
     function roleName(){return roleNames[state.role]}
     function ageFromDate(value){if(!value)return "";const born=new Date(`${value}T00:00:00`);if(Number.isNaN(born.getTime()))return "";const now=new Date();let years=now.getFullYear()-born.getFullYear();if(now.getMonth()<born.getMonth()||(now.getMonth()===born.getMonth()&&now.getDate()<born.getDate()))years--;return years>=0&&years<=120?`${years} years`:""}
     function renderRolePicker(){
-      document.getElementById("skipSetup").hidden=true;
       content.className="content role-picker";
       const role3dMap = {
         patient: "heart",
@@ -329,20 +328,18 @@
       return `<div class="review">${sections.map(([title,step,items])=>{const rows=items.filter(([,value])=>value&&(!Array.isArray(value)||value.length));if(!rows.length)return"";return`<section class="review-card"><div class="review-head">${escapeHtml(title)}<button class="edit" type="button" data-edit="${step}">Edit</button></div><div class="review-grid">${rows.map(([label,value])=>`<div class="review-value"><span>${escapeHtml(label)}</span><strong>${escapeHtml(Array.isArray(value)?value.join(", "):value)}</strong></div>`).join("")}</div></section>`}).join("")}<div class="verification"><span class="badge">${state.role==="patient"?"Profile ready · Demo":"Pending verification"}</span><br>${state.role==="patient"?"This is a prototype profile only.":"Selecting this role does not grant professional or administrative access."}</div></div>`
     }
     function renderCreated(){
-      document.getElementById("skipSetup").hidden=true;
       const roleStatus=state.role==="patient"?"Profile ready · Demo":"Pending independent verification";
       content.className="content";
       content.innerHTML=`<section class="created"><div class="created-icon" aria-hidden="true">✓</div><div class="kicker">ONE CARESPHERE PROFILE</div><h1 id="pageTitle" tabindex="-1">Welcome to CareSphere${state.values.fullName?`, ${escapeHtml(state.values.fullName.split(/\s+/)[0])}`:""}</h1><p class="intro" style="margin:9px auto 0">Your profile is ready in this prototype. You’re still part of the one shared CareSphere application.</p><div class="created-details"><div><span>ROLE</span><strong>${escapeHtml(roleName())}</strong></div><div><span>PROFILE COMPLETION</span><strong>100%</strong></div><div><span>VERIFICATION</span><strong>${escapeHtml(roleStatus)}</strong></div><div><span>ACCOUNT</span><strong>One CareSphere account</strong></div></div><button class="primary" type="button" data-action="dashboard">Go to my dashboard&nbsp; →</button><p class="footnote">Demo only: no credentials are verified, and the dashboard uses illustrative data.</p></section>`;
       document.getElementById("pageTitle").focus({preventScroll:true});
     }
     function renderWizard(){
-      document.getElementById("skipSetup").hidden=false;
       const progress=Math.round(state.step/7*100);
       const stepFields=fieldsForStep();
       const hasRequired=stepFields.some(f=>f.required);
       const body=state.step===5?renderConsent():state.step===6?reviewCards():`${hasRequired?'<div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>':""}<div class="fields">${stepFields.map(fieldMarkup).join("")}</div>`;
       content.className="content";
-      content.innerHTML=`<div class="kicker">${escapeHtml(roleName())} · PROFILE SETUP</div><div class="progress"><div class="progress-copy"><span>Step ${state.step+1} of 8</span><strong>${steps[state.step][0]}</strong></div><div class="track" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="8" aria-valuenow="${state.step+1}"><span style="width:${Math.max(progress,8)}%"></span></div></div><div class="wizard"><form class="panel" id="form" novalidate><h2 id="pageTitle" tabindex="-1">${steps[state.step][0]}</h2><p class="step-description">${state.step===3&&state.role==="patient"?"Medical information is sensitive and optional. Add only what you want to share.":steps[state.step][1]}</p>${body}<div class="error" id="message" role="alert"></div><div class="actions wizard-actions"><button class="back" type="button" data-action="${state.step===0?"roles":"back"}">←&nbsp; ${state.step===0?"Change role":"Back"}</button><div class="action-group"><button class="secondary" type="button" data-action="save">Save for later</button><button class="primary" type="submit">${state.step===6?"Create my CareSphere profile":"Save & continue"}&nbsp; →</button></div></div></form><aside class="aside"><span class="aside-icon" aria-hidden="true">${state.step===3?"♡":"✦"}</span><h3>${state.step===3&&state.role==="patient"?"Your choice matters":"One connected platform"}</h3><p>${state.step===3&&state.role==="patient"?"Medical questions are optional. You can update your health profile later.":"Your role shapes your experience; verification protects access across the shared CareSphere network."}</p><ul><li><span>✓</span> Role-specific information</li><li><span>✓</span> Verification protects access</li><li><span>✓</span> Update details later</li></ul></aside></div>`;
+      content.innerHTML=`<div class="kicker">${escapeHtml(roleName())} · PROFILE SETUP</div><div class="progress"><div class="progress-copy"><span>Step ${state.step+1} of 8</span><strong>${steps[state.step][0]}</strong></div><div class="track" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="8" aria-valuenow="${state.step+1}"><span style="width:${Math.max(progress,8)}%"></span></div></div><div class="wizard"><form class="panel" id="form" novalidate><h2 id="pageTitle" tabindex="-1">${steps[state.step][0]}</h2><p class="step-description">${state.step===3&&state.role==="patient"?"Medical information is sensitive and optional. Add only what you want to share.":steps[state.step][1]}</p>${body}<div class="error" id="message" role="alert"></div><div class="actions wizard-actions"><button class="back" type="button" data-action="${state.step===0?"roles":"back"}">←&nbsp; ${state.step===0?"Change role":"Back"}</button><div class="action-group"><button class="primary" type="submit">${state.step===6?"Create my CareSphere profile":"Save & continue"}&nbsp; →</button></div></div></form><aside class="aside"><span class="aside-icon" aria-hidden="true">${state.step===3?"♡":"✦"}</span><h3>${state.step===3&&state.role==="patient"?"Your choice matters":"One connected platform"}</h3><p>${state.step===3&&state.role==="patient"?"Medical questions are optional. You can update your health profile later.":"Your role shapes your experience; verification protects access across the shared CareSphere network."}</p><ul><li><span>✓</span> Role-specific information</li><li><span>✓</span> Verification protects access</li><li><span>✓</span> Update details later</li></ul></aside></div>`;
       updateConditional();document.getElementById("pageTitle").focus({preventScroll:true});
     }
     function render(){if(state.step===7){renderCreated();return}if(state.step<0){renderRolePicker();return}renderWizard()}
@@ -361,23 +358,6 @@
       try{sessionStorage.setItem("caresphere-profile",JSON.stringify(profile));sessionStorage.removeItem(STORAGE_KEY)}catch(error){showMessage("Unable to save your profile to this browser tab. Please check browser storage settings.");return}
       window.location.href="index.html?dashboard=1";
     }
-    function skipCurrentStep(){
-      capture();
-      if(state.step<6){
-        const previousStep=state.step;
-        const nextStep=state.step+1;
-        state.step=nextStep;
-        if(!saveDraft()){state.step=previousStep;return}
-        render();
-        window.scrollTo({top:0,behavior:"smooth"});
-        return;
-      }
-      if(!saveDraft())return;
-      const profile={role:state.role,name:state.values.fullName||"CareSphere user",language:state.values.language||"English",verification:"incomplete",incomplete:true};
-      try{sessionStorage.setItem("caresphere-profile",JSON.stringify(profile))}catch(error){showMessage("Your profile could not be opened because browser storage is unavailable.");return}
-      window.location.href="index.html?dashboard=1";
-    }
-    document.getElementById("skipSetup").addEventListener("click",skipCurrentStep);
     content.addEventListener("click",event=>{
       const button=event.target.closest("button");if(!button)return;
       if(button.dataset.role){if(state.role!==button.dataset.role){state.role=button.dataset.role;state.values={};state.step=-1}saveDraft();renderRolePicker();return}
@@ -387,7 +367,6 @@
         case"resume":if(state.step<0||state.step>6)state.step=0;render();break;
         case"roles":saveDraft();renderRolePicker();break;
         case"back":capture();state.step=Math.max(0,state.step-1);saveDraft();render();break;
-        case"save":capture();saveDraft();renderRolePicker();break;
         case"dashboard":finish();break;
       }
     });

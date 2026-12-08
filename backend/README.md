@@ -25,7 +25,8 @@ backend/
 │   ├── app.js              # Express app configuration (Helmet, CORS, Morgan)
 │   └── server.js           # Server entry point & graceful shutdown
 ├── tests/
-│   └── api.test.js         # Automated integration test suite (10/10 passing)
+│   ├── api.test.js         # Live Express + PostgreSQL API & security test suite
+│   └── integrations.test.js # External adapters, Redis RESP2, webhook HMAC & RBAC suites
 ├── .env.example            # Environment variables template
 ├── .env                    # Local environment configuration
 └── package.json            # Project manifest & npm scripts
@@ -89,7 +90,7 @@ Run the comprehensive test suite verifying server startup, health checks, city f
 npm test
 ```
 
-Test Results: **10/10 Suites Passing**.
+Latest verified run (`npm test`): **39 passed, 0 failed, 0 skipped** (across `tests/api.test.js`, `tests/integrations.test.js`, and `tests/otp-auth.test.js`).
 
 ---
 
@@ -123,7 +124,7 @@ Test Results: **10/10 Suites Passing**.
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/doctors` | List doctors by city and specialty | None |
 | `GET` | `/api/doctors/:id` | Doctor profile and hospital affiliation | None |
-| `POST` | `/api/appointments` | Request consultation appointment | Optional |
+| `POST` | `/api/appointments` | Request consultation appointment | `PATIENT` |
 | `GET` | `/api/appointments/my` | View patient's booked appointments | `PATIENT` |
 
 ### 4. Blood Availability
@@ -158,9 +159,14 @@ Test Results: **10/10 Suites Passing**.
 ### Authentication & Users
 | Method | Endpoint | Description | Auth |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Register new user account | None |
+| `POST` | `/api/auth/register` | Register new user account (`PATIENT` role locked) | None |
 | `POST` | `/api/auth/login` | Login with mobile/email & password | None |
+| `POST` | `/api/auth/otp/request` | Request server-side 6-digit Mobile OTP (anti-enumeration) | None |
+| `POST` | `/api/auth/otp/verify` | Verify OTP (`SIGNIN` existing login / `REGISTRATION` token) | None |
+| `POST` | `/api/auth/otp/complete-registration` | Complete `PATIENT` registration with consent & token | None |
+| `POST` | `/api/auth/aadhaar/verify-kyc` | Authorized UIDAI KUA eKYC step (`503` if unconfigured) | `registrationToken` |
+| `POST` | `/api/auth/password/reset` | Reset password via verified OTP & revoke prior sessions | None |
 | `GET` | `/api/auth/me` | Current authenticated user profile | Authenticated |
-| `POST` | `/api/auth/logout` | Invalidate session | Authenticated |
+| `POST` | `/api/auth/logout` | Invalidate session (`tokenVersion` rotation) | Authenticated |
 | `GET` | `/api/users/profile` | View profile details | Authenticated |
 | `PUT` | `/api/users/profile` | Update profile information | Authenticated |

@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const { checkDatabaseHealth } = require("../config/database");
+const { defaultRegistry } = require("../integrations/registry");
 
 const authRoutes = require("./authRoutes");
 const userRoutes = require("./userRoutes");
@@ -16,23 +17,45 @@ const medicalRecordRoutes = require("./medicalRecordRoutes");
 const prescriptionRoutes = require("./prescriptionRoutes");
 const privacyRoutes = require("./privacyRoutes");
 const chatRoutes = require("./chatRoutes");
+const integrationRoutes = require("./integrationRoutes");
 
-// Health check endpoint
+function resolveRegistry(req) {
+  return (req && req.app && req.app.locals && req.app.locals.integrationRegistry) || defaultRegistry;
+}
+
+// Health check endpoint (truthful runtime integration indicators; no secrets leaked)
 router.get("/health", async (req, res) => {
   const dbConnected = await checkDatabaseHealth();
+  const registry = resolveRegistry(req);
+  const integrations = await registry.getPublicHealthSummary({ dbConnected });
+
   res.json({
     status: "healthy",
     service: "CareSphere Government Healthcare Resource Management API",
     version: "1.0.0",
     activeNode: "bengaluru",
     database: dbConnected ? "connected" : "unavailable",
-    integrations: {
-      postgresqlPersistence: dbConnected,
-      realTimeHospitalTelemetry: false,
-      liveEmergency108Dispatch: false,
-      realAadhaarAbdmVerification: false,
-      externalSmsPushGateway: false
-    },
+    integrations,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Strict readiness probe (returns 503 if PostgreSQL or required production Redis is unreachable)
+router.get("/ready", async (req, res) => {
+  const dbConnected = await checkDatabaseHealth();
+  const registry = resolveRegistry(req);
+  const redisSnap = await registry.getRedisStatusSnapshot();
+  const redisMustBeHealthy =
+    (process.env.NODE_ENV === "production" && redisSnap.requiredInProduction) ||
+    (redisSnap.configured && redisSnap.failPolicy === "fail_closed");
+  const redisReady = !redisMustBeHealthy || redisSnap.status === "CONNECTED";
+  const isReady = Boolean(dbConnected && redisReady);
+
+  res.status(isReady ? 200 : 503).json({
+    status: isReady ? "ready" : "unavailable",
+    database: dbConnected ? "connected" : "unavailable",
+    redis: redisSnap.configured ? redisSnap.status : "not_configured_local_fallback",
+    activeNode: "bengaluru",
     timestamp: new Date().toISOString()
   });
 });
@@ -55,5 +78,6 @@ router.use("/medical-records", medicalRecordRoutes);
 router.use("/prescriptions", prescriptionRoutes);
 router.use("/privacy", privacyRoutes);
 router.use("/chat", chatRoutes);
+router.use("/integrations", integrationRoutes);
 
 module.exports = router;

@@ -26,14 +26,41 @@ const registerRateLimiter = createRateLimiter({
   message: "Too many registration attempts from this network source. Please wait before trying again."
 });
 
+const otpRequestRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  sourceMax: 20,
+  keyGenerator: normalizeLoginKey,
+  message: "Too many OTP requests. Please wait before requesting another verification code."
+});
+
+const otpVerifyRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  sourceMax: 25,
+  keyGenerator: (req, source) => {
+    const cid = String(req.body?.challengeId || normalizeLoginKey(req, source)).trim();
+    const digest = crypto.createHash("sha256").update(cid).digest("hex").slice(0, 16);
+    return `auth-otp-verify:${source}:${digest}`;
+  },
+  message: "Too many OTP verification attempts. Please request a new code."
+});
+
 router.post("/register", registerRateLimiter, authController.register);
 router.post("/login", loginRateLimiter, authController.login);
+router.post("/otp/request", otpRequestRateLimiter, authController.requestMobileOtp);
+router.post("/otp/verify", otpVerifyRateLimiter, authController.verifyMobileOtp);
+router.post("/password/reset", otpVerifyRateLimiter, authController.resetPasswordWithOtp);
+router.post("/aadhaar/verify-kyc", otpVerifyRateLimiter, authController.verifyRegistrationAadhaar);
+router.post("/otp/complete-registration", registerRateLimiter, authController.completeOtpRegistration);
 router.get("/me", authenticate, authController.me);
 router.post("/logout", authenticate, authController.logout);
 
 router.rateLimiters = {
   loginRateLimiter,
-  registerRateLimiter
+  registerRateLimiter,
+  otpRequestRateLimiter,
+  otpVerifyRateLimiter
 };
 
 module.exports = router;

@@ -12,10 +12,13 @@
       language: 'en',
       drawerOpen: false,
       tourActive: false,
+      activeTourKey: 'home_patient',
       tourStepIndex: 0,
       currentTourSteps: [],
+      tourStepStates: {},
       progress: {
-        completed: []
+        completed: [],
+        stepHistory: {}
       }
     },
 
@@ -1128,8 +1131,10 @@
       if (!meta.steps || meta.steps.length === 0) return;
 
       this.state.tourActive = true;
+      this.state.activeTourKey = meta.id || tourKey || 'home_patient';
       this.state.tourStepIndex = 0;
       this.state.currentTourSteps = meta.steps;
+      this.state.tourStepStates = {};
 
       this.createSpotlightDOM();
       this.showTourStep(0);
@@ -1149,99 +1154,218 @@
         card = document.createElement('div');
         card.id = 'guideSpotlightCard';
         card.className = 'guide-spotlight-card';
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-modal', 'false');
+        card.setAttribute('aria-labelledby', 'tourStepTitle');
         document.body.appendChild(card);
       }
     },
 
-    showTourStep: function(index) {
-      const steps = this.state.currentTourSteps;
+    getTourStepStatus: function(index) {
+      return this.state.tourStepStates?.[index] || 'pending';
+    },
+
+    getTourSummary: function() {
+      const total = Array.isArray(this.state.currentTourSteps) ? this.state.currentTourSteps.length : 0;
+      const completedSteps = [];
+      const skippedSteps = [];
+      for (let i = 0; i < total; i++) {
+        const status = this.getTourStepStatus(i);
+        if (status === 'completed') completedSteps.push(i);
+        else if (status === 'skipped') skippedSteps.push(i);
+      }
+      return {
+        tourId: this.state.activeTourKey || this.getCurrentContextKey(),
+        totalSteps: total,
+        completedSteps,
+        skippedSteps,
+        allCompleted: total > 0 && completedSteps.length === total && skippedSteps.length === 0
+      };
+    },
+
+    nextTourStep: function() {
+      if (!this.state.tourActive) return;
+      const steps = this.state.currentTourSteps || [];
+      const index = this.state.tourStepIndex;
       if (index < 0 || index >= steps.length) {
         this.endWalkthrough();
         return;
       }
 
-      this.state.tourStepIndex = index;
+      const lang = this.state.language;
+      this.state.tourStepStates[index] = 'completed';
+
+      if (index === steps.length - 1) {
+        const summary = this.getTourSummary();
+        this.recordTourProgress(summary);
+        this.endWalkthrough();
+        if (summary.allCompleted) {
+          this.showFloatingToast(lang === 'kn' ? 'ಅಭಿನಂದನೆಗಳು! ನೀವು ಈ ಟೂರ್ ಪೂರ್ಣಗೊಳಿಸಿದ್ದೀರಿ.' : (lang === 'hi' ? 'बधाई हो! आपने यह टूर सफलतापूर्वक पूरा किया।' : 'Great job! You completed this walkthrough.'));
+        } else {
+          this.showFloatingToast(
+            lang === 'kn'
+              ? `ಡೆಮೊ ಮುಗಿದಿದೆ (${summary.completedSteps.length} ಪೂರ್ಣ, ${summary.skippedSteps.length} ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ).`
+              : (lang === 'hi'
+                ? `डेमो समाप्त (${summary.completedSteps.length} पूर्ण, ${summary.skippedSteps.length} छोड़े गए)।`
+                : `Walkthrough finished (${summary.completedSteps.length} completed, ${summary.skippedSteps.length} skipped).`)
+          );
+        }
+        return;
+      }
+
+      this.showTourStep(index + 1);
+    },
+
+    skipTourStep: function() {
+      if (!this.state.tourActive) return;
+      const steps = this.state.currentTourSteps || [];
+      const index = this.state.tourStepIndex;
+      if (index < 0 || index >= steps.length) {
+        this.endWalkthrough();
+        return;
+      }
+
+      // Explicitly mark only as skipped (never completed/verified/successful)
+      this.state.tourStepStates[index] = 'skipped';
+
+      if (index === steps.length - 1) {
+        const summary = this.getTourSummary();
+        this.recordTourProgress(summary);
+        this.endWalkthrough();
+        return;
+      }
+
+      this.showTourStep(index + 1);
+    },
+
+    prevTourStep: function() {
+      if (!this.state.tourActive) return;
+      const prevIdx = this.state.tourStepIndex - 1;
+      if (prevIdx >= 0) {
+        this.showTourStep(prevIdx);
+      }
+    },
+
+    renderSpotlightStepCard: function(index) {
+      const steps = this.state.currentTourSteps || [];
+      const card = document.getElementById('guideSpotlightCard');
+      if (!card || index < 0 || index >= steps.length) return;
+
       const step = steps[index];
       const lang = this.state.language;
+      const stepTitle = this.t(step.title);
+      const stepDesc = this.t(step.desc);
+      const stepStatus = this.getTourStepStatus(index);
+      const isLast = (index === steps.length - 1);
+      const nextText = isLast ? (lang === 'kn' ? 'ಮುಗಿಸಿ ✓' : (lang === 'hi' ? 'समाप्त ✓' : 'Finish ✓')) : (lang === 'kn' ? 'ಮುಂದೆ →' : (lang === 'hi' ? 'आगे →' : 'Next →'));
+      const prevText = lang === 'kn' ? '← ಹಿಂದೆ' : (lang === 'hi' ? '← पीछे' : '← Previous');
+      const skipStepText = lang === 'kn' ? 'ಬಿಟ್ಟುಬಿಡಿ' : (lang === 'hi' ? 'छोड़ें' : 'Skip');
+      const exitDemoText = lang === 'kn' ? 'ಡೆಮೊ ನಿರ್ಗಮಿಸಿ' : (lang === 'hi' ? 'डेमो से बाहर निकलें' : 'Exit Demo');
+      const skippedTag = stepStatus === 'skipped'
+        ? `<span class="guide-spotlight-skipped-badge" aria-label="Step previously skipped">${lang === 'kn' ? 'ಹಿಂದೆ ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ' : (lang === 'hi' ? 'पहले छोड़ा गया' : 'Skipped')}</span>`
+        : '';
+
+      card.innerHTML = `
+        <div class="guide-spotlight-header">
+          <div class="guide-spotlight-step-meta">
+            <span class="guide-spotlight-step-tag" aria-live="polite">Step ${index + 1} of ${steps.length}</span>
+            ${skippedTag}
+          </div>
+          <button class="guide-spotlight-close" type="button" id="tourCloseBtn" aria-label="Close demonstration">✕</button>
+        </div>
+        <h4 class="guide-spotlight-title" id="tourStepTitle">${stepTitle}</h4>
+        <p class="guide-spotlight-body">${stepDesc}</p>
+        <div class="guide-spotlight-actions">
+          <div class="guide-spotlight-actions-left">
+            ${index > 0 ? `<button class="guide-spotlight-btn secondary" type="button" id="tourPrevBtn" aria-label="Previous demonstration step">${prevText}</button>` : ''}
+            ${!isLast ? `<button class="guide-spotlight-skip" type="button" id="tourSkipBtn" aria-label="Exit demonstration">${exitDemoText}</button>` : ''}
+          </div>
+          <div class="guide-spotlight-actions-right">
+            ${!isLast
+              ? `<button class="guide-spotlight-btn skip-step" type="button" id="tourSkipStepBtn" aria-label="Skip step ${index + 1} of ${steps.length}: ${stepTitle}">${skipStepText}</button>`
+              : `<button class="guide-spotlight-btn secondary" type="button" id="tourExitBtn" aria-label="Exit demonstration without completing">${exitDemoText}</button>`}
+            <button class="guide-spotlight-btn primary" type="button" id="tourNextBtn" aria-label="${isLast ? 'Finish demonstration' : 'Continue to next step'}">${nextText}</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('tourNextBtn')?.addEventListener('click', () => this.nextTourStep());
+      if (!isLast) {
+        document.getElementById('tourSkipStepBtn')?.addEventListener('click', () => this.skipTourStep());
+        document.getElementById('tourSkipBtn')?.addEventListener('click', () => this.endWalkthrough());
+      } else {
+        document.getElementById('tourExitBtn')?.addEventListener('click', () => this.endWalkthrough());
+      }
+      if (index > 0) {
+        document.getElementById('tourPrevBtn')?.addEventListener('click', () => this.prevTourStep());
+      }
+      document.getElementById('tourCloseBtn')?.addEventListener('click', () => this.endWalkthrough());
+    },
+
+    showTourStep: function(index) {
+      const steps = this.state.currentTourSteps;
+      if (!this.state.tourActive || index < 0 || index >= steps.length) {
+        this.endWalkthrough();
+        return;
+      }
+
+      if (this._tourRenderTimer) {
+        window.clearTimeout(this._tourRenderTimer);
+        this._tourRenderTimer = null;
+      }
+
+      this.state.tourStepIndex = index;
+      const step = steps[index];
 
       // Find target element in live DOM
-      let targetEl = document.querySelector(step.selector);
+      let targetEl = step?.selector ? document.querySelector(step.selector) : null;
 
-      // If not found directly, fall back gracefully to main content or skip
+      // Fall back gracefully to main content or body so skipped/missing DOM targets never break demo
       if (!targetEl) {
         targetEl = document.getElementById('content') || document.body;
       }
 
-      // Scroll element smoothly into view
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Scroll element smoothly into view when supported
+      if (typeof targetEl.scrollIntoView === 'function') {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
 
-      // Position the spotlight box around element
       const box = document.getElementById('guideSpotlightBox');
       const card = document.getElementById('guideSpotlightCard');
 
-      window.setTimeout(() => {
-        const rect = targetEl.getBoundingClientRect();
+      this._tourRenderTimer = window.setTimeout(() => {
+        if (!this.state.tourActive) return;
+        const rect = typeof targetEl.getBoundingClientRect === 'function'
+          ? targetEl.getBoundingClientRect()
+          : { top: 80, left: 24, bottom: 140, width: 280, height: 60 };
         const pad = 8;
 
-        box.style.top = `${Math.max(0, rect.top - pad)}px`;
-        box.style.left = `${Math.max(0, rect.left - pad)}px`;
-        box.style.width = `${Math.min(window.innerWidth - 8, rect.width + pad * 2)}px`;
-        box.style.height = `${rect.height + pad * 2}px`;
-
-        // Calculate card position (place below or above target)
-        let cardTop = rect.bottom + 16;
-        let cardLeft = Math.max(16, Math.min(window.innerWidth - 360, rect.left));
-
-        if (cardTop + 240 > window.innerHeight) {
-          cardTop = Math.max(16, rect.top - 220);
+        if (box) {
+          box.style.top = `${Math.max(0, rect.top - pad)}px`;
+          box.style.left = `${Math.max(0, rect.left - pad)}px`;
+          box.style.width = `${Math.min((window.innerWidth || 1024) - 8, rect.width + pad * 2)}px`;
+          box.style.height = `${rect.height + pad * 2}px`;
         }
 
-        card.style.top = `${cardTop}px`;
-        card.style.left = `${cardLeft}px`;
-
-        const isLast = (index === steps.length - 1);
-        const nextText = isLast ? (lang === 'kn' ? 'ಮುಗಿಸಿ ✓' : (lang === 'hi' ? 'समाप्त ✓' : 'Finish ✓')) : (lang === 'kn' ? 'ಮುಂದೆ →' : (lang === 'hi' ? 'आगे →' : 'Next →'));
-        const prevText = lang === 'kn' ? '← ಹಿಂದೆ' : (lang === 'hi' ? '← पीछे' : '← Previous');
-        const skipText = lang === 'kn' ? 'ಟೂರ್ ಬಿಟ್ಟುಬಿಡಿ' : (lang === 'hi' ? 'टूर छोड़ें' : 'Skip Tour');
-
-        card.innerHTML = `
-          <div class="guide-spotlight-header">
-            <span class="guide-spotlight-step-tag">Step ${index + 1} of ${steps.length}</span>
-            <button class="guide-spotlight-close" type="button" id="tourCloseBtn" aria-label="Close Tour">✕</button>
-          </div>
-          <h4 class="guide-spotlight-title">${this.t(step.title)}</h4>
-          <p class="guide-spotlight-body">${this.t(step.desc)}</p>
-          <div class="guide-spotlight-actions">
-            <div>
-              ${index > 0 ? `<button class="guide-spotlight-btn secondary" type="button" id="tourPrevBtn">${prevText}</button>` : ''}
-              <button class="guide-spotlight-skip" type="button" id="tourSkipBtn">${skipText}</button>
-            </div>
-            <button class="guide-spotlight-btn primary" type="button" id="tourNextBtn">${nextText}</button>
-          </div>
-        `;
-
-        document.getElementById('tourNextBtn').addEventListener('click', () => {
-          if (isLast) {
-            this.recordTourCompletion();
-            this.endWalkthrough();
-            this.showFloatingToast(lang === 'kn' ? 'ಅಭಿನಂದನೆಗಳು! ನೀವು ಈ ಟೂರ್ ಪೂರ್ಣಗೊಳಿಸಿದ್ದೀರಿ.' : (lang === 'hi' ? 'बधाई हो! आपने यह टूर सफलतापूर्वक पूरा किया।' : 'Great job! You completed this walkthrough.'));
-          } else {
-            this.showTourStep(index + 1);
+        if (card) {
+          let cardTop = rect.bottom + 16;
+          const cardLeft = Math.max(16, Math.min((window.innerWidth || 1024) - 406, rect.left));
+          if (cardTop + 240 > (window.innerHeight || 768)) {
+            cardTop = Math.max(16, rect.top - 220);
           }
-        });
-
-        if (index > 0) {
-          document.getElementById('tourPrevBtn').addEventListener('click', () => {
-            this.showTourStep(index - 1);
-          });
+          card.style.top = `${cardTop}px`;
+          card.style.left = `${cardLeft}px`;
         }
 
-        document.getElementById('tourCloseBtn').addEventListener('click', () => this.endWalkthrough());
-        document.getElementById('tourSkipBtn').addEventListener('click', () => this.endWalkthrough());
+        this.renderSpotlightStepCard(index);
       }, 250);
     },
 
     endWalkthrough: function() {
+      if (this._tourRenderTimer) {
+        window.clearTimeout(this._tourRenderTimer);
+        this._tourRenderTimer = null;
+      }
       this.state.tourActive = false;
       const box = document.getElementById('guideSpotlightBox');
       const card = document.getElementById('guideSpotlightCard');
@@ -1249,14 +1373,36 @@
       if (card) card.remove();
     },
 
-    recordTourCompletion: function() {
-      const tourId = this.getCurrentContextKey();
-      if (!this.state.progress.completed.includes(tourId)) {
-        this.state.progress.completed.push(tourId);
-        try {
-          localStorage.setItem('caresphere-guide-progress', JSON.stringify(this.state.progress));
-        } catch (e) {}
+    recordTourProgress: function(summary) {
+      const tourId = summary?.tourId || this.state.activeTourKey || this.getCurrentContextKey();
+      if (!this.state.progress || typeof this.state.progress !== 'object') {
+        this.state.progress = { completed: [], stepHistory: {} };
       }
+      if (!Array.isArray(this.state.progress.completed)) {
+        this.state.progress.completed = [];
+      }
+      if (!this.state.progress.stepHistory || typeof this.state.progress.stepHistory !== 'object') {
+        this.state.progress.stepHistory = {};
+      }
+      this.state.progress.stepHistory[tourId] = {
+        completedSteps: summary.completedSteps,
+        skippedSteps: summary.skippedSteps,
+        allCompleted: Boolean(summary.allCompleted)
+      };
+
+      // Only mark tourId completed when every step was actually completed (zero skipped steps)
+      if (summary.allCompleted && !this.state.progress.completed.includes(tourId)) {
+        this.state.progress.completed.push(tourId);
+      }
+
+      try {
+        localStorage.setItem('caresphere-guide-progress', JSON.stringify(this.state.progress));
+      } catch (e) {}
+    },
+
+    recordTourCompletion: function() {
+      const summary = this.getTourSummary();
+      this.recordTourProgress({ ...summary, allCompleted: summary.skippedSteps.length === 0 });
     },
 
     // 10. Identify Current Application Context

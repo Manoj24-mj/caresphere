@@ -347,7 +347,7 @@
 
     /* Modals & Emergency Experience */
     .modal-backdrop {
-      position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
+      position: fixed; inset: 0; z-index: 10100; display: grid; place-items: center; padding: 20px;
       background: rgba(16, 27, 53, 0.55); backdrop-filter: blur(8px);
     }
     .modal {
@@ -374,7 +374,7 @@
     .form-field input:focus, .form-field select:focus { border-color: var(--blue); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
     .toast {
-      position: fixed; right: 24px; bottom: 24px; z-index: 120; padding: 14px 20px; border-radius: 12px;
+      position: fixed; right: 24px; bottom: 24px; z-index: 10200; padding: 14px 20px; border-radius: 12px;
       background: #101B35; color: white; font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lg);
       border: 1px solid rgba(255, 255, 255, 0.1); animation: csToast 0.2s ease;
     }
@@ -730,6 +730,13 @@
       min-height: 44px; padding: 0 20px; border-radius: 11px; background: linear-gradient(135deg, #173F78, #3478F6);
       color: white; font-weight: 750; font-size: 13px; border: 0; box-shadow: var(--shadow-sm);
     }
+    .onboarding-primary:disabled, .onboarding-secondary:disabled {
+      opacity: 0.48; cursor: not-allowed; box-shadow: none;
+    }
+    .role-grid.is-single-public {
+      grid-template-columns: minmax(0, 460px);
+      margin: 18px 0 20px;
+    }
     .onboarding-back, .onboarding-secondary {
       min-height: 42px; padding: 0 16px; border-radius: 10px; background: white; border: 1px solid var(--line);
       color: #475569; font-weight: 650; font-size: 12.5px;
@@ -797,6 +804,193 @@
       font-weight: 500;
     }
 
+    /* Redesigned Patient & Role Review Screen */
+    .review-privacy-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      border-radius: 12px;
+      border: 1px solid #BFDBFE;
+      background: #EFF6FF;
+      color: #1E3A8A;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .review-privacy-banner strong {
+      display: block;
+      margin-bottom: 2px;
+      color: #0F172A;
+      font-size: 13.5px;
+    }
+    .review-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .review-section {
+      padding: 16px 18px;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      min-width: 0;
+    }
+    .review-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #F1F5F9;
+    }
+    .review-section-title {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 750;
+      color: #0F172A;
+    }
+    .review-edit {
+      min-height: 32px;
+      padding: 4px 12px;
+      border-radius: 8px;
+      border: 1px solid #CBD5E1;
+      background: #F8FAFC;
+      color: #1E40AF;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .review-edit:hover {
+      background: #EFF6FF;
+      border-color: #93C5FD;
+    }
+    .review-values {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 22px;
+    }
+    .review-value {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .review-value.full {
+      grid-column: 1 / -1;
+    }
+    .review-label {
+      font-size: 11.5px;
+      font-weight: 650;
+      color: #64748B;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .review-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #0F172A;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .review-empty-note {
+      margin: 0;
+      font-size: 13px;
+      color: #64748B;
+    }
+    .verification-note {
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid #E2E8F0;
+      background: #F8FAFC;
+      color: #334155;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .verification-pill {
+      display: inline-block;
+      margin-bottom: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #DBEAFE;
+      color: #1E40AF;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .method-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0 22px;
+    }
+    .method-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 18px;
+      border: 1.5px solid #E2E8F0;
+      border-radius: 14px;
+      background: #FFFFFF;
+      text-align: left;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .method-card.is-primary {
+      border-color: #3B82F6;
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+    }
+    .method-card.is-selected {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(52, 120, 246, 0.16);
+    }
+    .method-card.is-disabled {
+      background: #F8FAFC;
+      border-color: #E2E8F0;
+      opacity: 0.92;
+    }
+    .method-card h3 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 750;
+      color: #0F172A;
+    }
+    .method-card p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #475569;
+      flex: 1 1 auto;
+    }
+    .method-badge {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: #EFF6FF;
+      color: #1D4ED8;
+    }
+    .method-badge.is-unavailable {
+      background: #FEF3C7;
+      color: #92400E;
+    }
+    .otp-dev-banner {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px dashed #F59E0B;
+      background: #FFFBEB;
+      color: #92400E;
+      font-size: 12.5px;
+      margin: 10px 0;
+    }
+
     /* Mobile Nav */
     .mobile-nav { display: none; }
 
@@ -846,9 +1040,13 @@
       .service-grid.patient-services { grid-template-columns: 1fr; }
       .health-today-grid { grid-template-columns: 1fr; }
       .stats { grid-template-columns: 1fr; }
-      .role-grid { grid-template-columns: 1fr; }
+      .role-grid, .role-grid.is-single-public { grid-template-columns: 1fr; }
       .wizard-layout { grid-template-columns: 1fr; }
       .form-grid { grid-template-columns: 1fr; }
+      .review-values { grid-template-columns: 1fr; }
+      .method-grid { grid-template-columns: 1fr; }
+      .review-section { padding: 14px; }
+      .onboarding-actions { flex-wrap: wrap; gap: 10px; }
       .med-docs-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     }
 
@@ -1178,7 +1376,7 @@
       <div class="splash-controls">
         <div class="splash-actions-row" style="flex-wrap:wrap;">
           <button class="welcome-profile-button splash-profile-btn" id="splashSignInBtn" type="button" style="background:#0F766E;color:#FFFFFF !important;">Sign In</button>
-          <button class="welcome-profile-button splash-profile-btn" id="continueButton" type="button">Create a profile</button>
+          <button class="welcome-profile-button splash-profile-btn" id="continueButton" type="button">Create Account</button>
         </div>
         <div class="splash-lang-bar">
           <button type="button" class="splash-lang-chip active" data-lang-pick="en">English</button>
@@ -1279,6 +1477,9 @@
       ["admin","⚙","System Administrator","Manage verified system accounts, permissions, security and audit settings."]
     ];
     const roleDescriptions = Object.fromEntries(roleCards.map(([id,,name]) => [id,name]));
+    // Public self-registration is strictly restricted to PATIENT accounts (enforced server-side).
+    const PUBLIC_REGISTRATION_ROLES = Object.freeze(["patient"]);
+    const CARESPHERE_SELECTABLE_ROLES = Object.freeze(roleCards.map(([id]) => id));
     const commonSteps = [
       { title: "Basic information", description: "Start with a few details so we can create your CareSphere account.", fields: [
         {id:"fullName",label:"Full name",type:"text",required:true,placeholder:"e.g. Aarav Mehta"},
@@ -1301,9 +1502,10 @@
       ]}
     ];
     const roleSteps = {
-      patient:{title:"Your care profile",description:"Your patient account is part of the shared CareSphere network.",fields:[
+      patient:{title:"Your care & account profile",description:"Choose your registration type and set a password to secure your CareSphere Patient login and private Health Vault.",fields:[
         {id:"accountType",label:"I am registering as",type:"select",required:true,options:["Patient","Parent / guardian","Caregiver"]},
-        {id:"profileNote",type:"note",text:"Your patient profile can connect appointments, medical records, insurance and government schemes in one CareSphere account."}
+        {id:"password",label:"Account password (min 6 characters)",type:"password",required:true,minlength:"6",autocomplete:"new-password",placeholder:"At least 6 characters",hint:"Used solely to create your encrypted Citizen Patient session; never displayed in plain text."},
+        {id:"profileNote",type:"note",text:"Your patient profile connects appointments, medical records, and CareSphere services through one verified Citizen account."}
       ],medical:[
         {id:"bloodGroup",label:"Blood group",type:"select",options:["A+","A−","B+","B−","AB+","AB−","O+","O−","Unknown"]},
         {id:"hasConditions",label:"Do you have any existing medical conditions?",type:"select",options:["No","Yes"]},
@@ -1674,8 +1876,39 @@
         prefSuccessMsg: null,
         passwordError: null,
         passwordSuccessMsg: null
+      },
+      integrations: {
+        loading: false,
+        snapshot: null,
+        error: null,
+        lastCheckedAt: null
       }
     };
+
+    async function fetchAdminIntegrationsFromAPI(verifyLive = false) {
+      const api = window.CareSphereAPI;
+      const user = api?.getUser?.();
+      if (!api || !api.getToken?.() || !["ADMINISTRATOR", "GOVERNMENT"].includes(String(user?.role || "").toUpperCase())) {
+        return;
+      }
+      apiResourceState.integrations.loading = true;
+      apiResourceState.integrations.error = null;
+      render();
+      try {
+        const res = verifyLive ? await api.verifyIntegrations() : await api.getIntegrationStatus();
+        if (res.success && res.data) {
+          apiResourceState.integrations.snapshot = res.data;
+          apiResourceState.integrations.lastCheckedAt = res.data.checkedAt || new Date().toISOString();
+        } else {
+          apiResourceState.integrations.error = res.error || "Unable to retrieve integration status.";
+        }
+      } catch (err) {
+        apiResourceState.integrations.error = err?.message || "Integration status request failed.";
+      } finally {
+        apiResourceState.integrations.loading = false;
+        render();
+      }
+    }
 
     function formatUpdatedLabel(rawUpdated) {
       if (!rawUpdated) return "Update time unavailable";
@@ -2377,8 +2610,9 @@
 
     function updateAuthUI() {
       const api = window.CareSphereAPI;
-      const token = api ? api.getToken() : null;
-      const user = api && token ? api.getUser() : null;
+      const authState = api?.getAuthState ? api.getAuthState() : { authenticated: Boolean(api?.getToken() && api?.getUser()), token: api?.getToken(), user: api?.getUser() };
+      const token = authState.token;
+      const user = authState.authenticated ? authState.user : null;
       const authBtn = document.getElementById("authActionBtn");
       const profileNameEl = document.querySelector(".profile-name");
       const avatarEl = document.querySelector(".avatar");
@@ -2547,7 +2781,21 @@
     let currentRole = "patient";
     let activeNav = "Home";
     let toastTimer;
-    const wizard = { screen: "roles", role: "patient", step: 0, values: {} };
+    const wizard = {
+      screen: "roles",
+      role: "patient",
+      selectedRole: null,
+      inCreateAccountFlow: false,
+      step: 0,
+      values: {},
+      submitting: false,
+      createdMode: null,
+      verifiedRegistration: null,
+      otpChallenge: null,
+      selectedMethod: null,
+      identityVerification: { method: "manual", verifiedFields: ["mobile"], referenceId: null },
+      demoSkippedSteps: []
+    };
     const wizardStepNames = ["Basic information","Your location","Role details","Medical & professional","Emergency & additional","Consent & privacy","Review profile","Profile created"];
     const districtOptions = {
       Karnataka: ["Bengaluru Urban","Bengaluru Rural","Mysuru","Dharwad","Belagavi","Udupi","Shivamogga","Other"],
@@ -2587,18 +2835,81 @@
     }
 
     function enterCareSphere() {
+      startCreateAccountFlow();
+    }
+
+    function startCreateAccountFlow() {
+      wizard.inCreateAccountFlow = true;
+      wizard.role = "patient";
+      wizard.selectedRole = null;
+      wizard.step = 0;
+      wizard.createdMode = null;
+      wizard.verifiedRegistration = null;
+      wizard.otpChallenge = null;
+      wizard.selectedMethod = null;
+      wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+      wizard.demoSkippedSteps = [];
+      wizard.screen = "otp";
+      const overlays = document.getElementById("overlays");
+      if (overlays) overlays.innerHTML = "";
+
+      const openFlow = () => {
+        const onboardingEl = document.getElementById("onboarding");
+        onboardingEl.classList.add("is-open");
+        onboardingEl.setAttribute("aria-hidden", "false");
+        document.getElementById("careApp").setAttribute("aria-hidden", "true");
+        document.getElementById("careApp").setAttribute("inert", "");
+        window.CareSphereGuide?.updateVisibility?.();
+        window.CareSphereChatbot?.updateVisibility?.();
+        renderOnboarding();
+        onboardingEl.scrollTop = 0;
+        window.setTimeout(() => document.getElementById("wizardTitle")?.focus({preventScroll:true}), 40);
+      };
+
       const experience = document.getElementById("brandExperience");
-      if (experience) {
+      if (experience && !experience.hidden) {
         experience.classList.add("is-exiting");
         window.setTimeout(() => {
           experience.hidden = true;
           experience.setAttribute("aria-hidden", "true");
           document.body.classList.remove("has-intro");
-          openRolePicker();
-        }, 500);
+          openFlow();
+        }, 320);
       } else {
-        openRolePicker();
+        openFlow();
       }
+    }
+
+    function finishAuthenticatedNavigation() {
+      const overlays = document.getElementById("overlays");
+      if (overlays) overlays.innerHTML = "";
+      const onboardingEl = document.getElementById("onboarding");
+      if (onboardingEl) {
+        onboardingEl.classList.remove("is-open");
+        onboardingEl.setAttribute("aria-hidden", "true");
+      }
+      const experience = document.getElementById("brandExperience");
+      if (experience) {
+        experience.hidden = true;
+        experience.classList.remove("is-exiting");
+        experience.setAttribute("aria-hidden", "true");
+      }
+      document.body.classList.remove("has-intro");
+      const authState = window.CareSphereAPI?.getAuthState?.() || { authenticated: false, user: null };
+      if (authState.authenticated && authState.user) {
+        currentRole = mapBackendRoleToViewRole(authState.user.role);
+        activeNav = roleInfo[currentRole].nav[0][0];
+      }
+      serviceState.page = null;
+      const app = document.getElementById("careApp");
+      if (app) {
+        app.setAttribute("aria-hidden", "false");
+        app.removeAttribute("inert");
+      }
+      updateAuthUI();
+      render();
+      window.CareSphereGuide?.updateVisibility?.();
+      window.CareSphereChatbot?.updateVisibility?.();
     }
 
     function openPatientDashboard() {
@@ -2671,6 +2982,22 @@
       })[character]);
     }
 
+    function safeAuthErrorMessage(err, fallback = "Unable to complete the request. Please try again.") {
+      if (window.CareSphereAPI?.normalizeErrorMessage) {
+        return window.CareSphereAPI.normalizeErrorMessage(err, fallback);
+      }
+      if (typeof err === "string") {
+        const trimmed = err.trim();
+        return trimmed && !/^\[object\s+[^\]]+\]$/i.test(trimmed) ? trimmed : fallback;
+      }
+      if (err && typeof err === "object") {
+        if (typeof err.error === "string" && err.error.trim()) return err.error.trim();
+        if (typeof err.message === "string" && err.message.trim()) return err.message.trim();
+        if (err.error && typeof err.error === "object") return safeAuthErrorMessage(err.error, fallback);
+      }
+      return fallback;
+    }
+
     function openRolePicker() {
       wizard.screen = "roles";
       const onboarding = document.getElementById("onboarding");
@@ -2683,7 +3010,7 @@
       window.setTimeout(() => document.getElementById("rolePickerTitle")?.focus({preventScroll:true}), 40);
     }
 
-    function renderOnboardingShell(content, isPicker = false, showSkip = false) {
+    function renderOnboardingShell(content, isPicker = false) {
       const onboarding = document.getElementById("onboarding");
       onboarding.innerHTML = `<div class="onboarding-shell">
         <header class="onboarding-header">
@@ -2691,7 +3018,7 @@
             <span class="brand-mark"><svg class="brand-symbol" viewBox="0 0 100 100" aria-hidden="true"><use href="#caresphere-symbol-white"/></svg></span>
             <span class="onboarding-brand-name">Care<span>Sphere</span></span>
           </a>
-          <div class="onboarding-header-actions">${showSkip ? '<button class="onboarding-skip" type="button" data-onboarding-action="skip">Skip this step</button>' : ""}<div class="onboarding-secure"><span aria-hidden="true">✓</span> One connected CareSphere account</div></div>
+          <div class="onboarding-header-actions"><div class="onboarding-secure"><span aria-hidden="true">✓</span> One connected CareSphere account</div></div>
         </header>
         <main class="onboarding-content ${isPicker ? "role-picker" : ""}">${content}</main>
       </div>`;
@@ -2763,11 +3090,21 @@
         control = `<div class="choice-list">${field.options.map(option => `<label class="choice-chip"><input type="checkbox" name="${field.id}" value="${escapeHtml(option)}" ${Array.isArray(value) && value.includes(option) ? "checked" : ""}>${escapeHtml(option)}</label>`).join("")}</div>`;
       } else {
         const type = field.type || "text";
-        control = `<input class="field-control" id="${field.id}" name="${field.id}" type="${type}" value="${type === "file" ? "" : escapeHtml(value)}" ${inputAttributes(field)}>`;
+        const isLockedVerifiedMobile = field.id === "mobile" && wizard.role === "patient" && Boolean(wizard.verifiedRegistration?.registrationToken);
+        const displayVal = type === "file" ? "" : escapeHtml(isLockedVerifiedMobile ? wizard.verifiedRegistration.mobile : value);
+        const readonlyAttr = isLockedVerifiedMobile ? ' readonly aria-readonly="true"' : "";
+        control = `<input class="field-control" id="${field.id}" name="${field.id}" type="${type}" value="${displayVal}" ${inputAttributes(field)}${readonlyAttr}>`;
       }
       const label = field.id === "email" && ["government","admin"].includes(wizard.role) ? "Official email address" : field.label;
+      const isLockedVerifiedMobile = field.id === "mobile" && wizard.role === "patient" && Boolean(wizard.verifiedRegistration?.registrationToken);
+      const isKycVerifiedField = wizard.role === "patient" && wizard.selectedMethod === "aadhaar" && Array.isArray(wizard.identityVerification?.verifiedFields) && wizard.identityVerification.verifiedFields.includes(field.id) && Boolean(wizard.values[field.id]);
+      const lockedHint = isLockedVerifiedMobile
+        ? `<span class="field-hint" style="color:#047857;font-weight:650;">✓ Verified via Mobile OTP</span>`
+        : isKycVerifiedField
+          ? `<span class="field-hint" style="color:#1D4ED8;font-weight:650;">✓ Verified via Authorized Aadhaar eKYC</span>`
+          : hint;
       const reqStar = field.required ? ' <span class="required-star" aria-hidden="true" title="Required field">*</span>' : "";
-      let markup = `<label class="field ${full}" ${field.type === "checkboxes" ? "" : `for="${field.id}"`}><span>${escapeHtml(label)}${reqStar}</span>${control}${hint}</label>`;
+      let markup = `<label class="field ${full}" ${field.type === "checkboxes" ? "" : `for="${field.id}"`}><span>${escapeHtml(label)}${reqStar}</span>${control}${lockedHint}</label>`;
       if (field.conditional) {
         markup = `<div class="conditional-fields ${full}" data-condition-id="${escapeHtml(field.conditional[0])}" data-condition-value="${escapeHtml(field.conditional[1])}">${markup}</div>`;
       }
@@ -2814,27 +3151,153 @@
       return "Your unified CareSphere profile is ready for the next step.";
     }
 
-    function renderReviewSection(title, step, values) {
-      const rows = values.filter(([,value]) => value !== undefined && value !== "" && (!Array.isArray(value) || value.length));
-      if (!rows.length) return "";
-      return `<section class="review-section"><div class="review-section-head"><strong>${escapeHtml(title)}</strong><button class="review-edit" type="button" data-edit-step="${step}">Edit</button></div><div class="review-values">${rows.map(([label,value]) => `<div class="review-value"><span>${escapeHtml(label)}</span><strong>${escapeHtml(Array.isArray(value) ? value.join(", ") : value)}</strong></div>`).join("")}</div></section>`;
+    function formatReviewDate(value) {
+      if (!value || typeof value !== "string") return "";
+      const parsed = new Date(`${value.trim()}T00:00:00`);
+      if (Number.isNaN(parsed.getTime())) return value.trim();
+      return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    }
+
+    function sanitizeDraftValues(vals) {
+      const { password: _omittedPassword, ...safe } = vals || {};
+      return safe;
+    }
+
+    function renderReviewSection(title, step, values, emptyMessage = null) {
+      const rows = values.filter(([, value]) => {
+        if (value === undefined || value === null) return false;
+        if (Array.isArray(value)) return value.length > 0;
+        const text = String(value).trim();
+        return text !== "" && text !== "undefined" && text !== "null";
+      });
+      if (!rows.length && !emptyMessage) return "";
+      const bodyMarkup = rows.length
+        ? `<div class="review-values">${rows.map(([label, value, isFull]) => `<div class="review-value${isFull ? " full" : ""}"><span class="review-label">${escapeHtml(label)}</span><strong class="review-text">${escapeHtml(Array.isArray(value) ? value.join(", ") : String(value))}</strong></div>`).join("")}</div>`
+        : `<p class="review-empty-note">${escapeHtml(emptyMessage)}</p>`;
+      return `<section class="review-section" aria-label="${escapeHtml(title)}"><div class="review-section-head"><h3 class="review-section-title">${escapeHtml(title)}</h3><button class="review-edit" type="button" data-edit-step="${step}">Edit</button></div>${bodyMarkup}</section>`;
     }
 
     function reviewMarkup() {
       const data = wizard.values;
-      const basics = [["Full name",data.fullName],["Date of birth",data.dateOfBirth],["Age",ageFromDate(data.dateOfBirth)],["Gender",data.gender],["Mobile",data.mobile],["Email",data.email],["Language",data.language]];
-      const location = [["Country","India"],["State",data.state],["District",data.district],["City",data.customCity || data.city],["PIN code",data.pinCode],["Address",data.address]];
-      const roleValues = Object.entries(data).filter(([id,value]) => value && !["fullName","profilePhoto","dateOfBirth","gender","mobile","email","language","country","state","district","city","customCity","pinCode","address","agreeTerms","agreeServices","emergencyName","emergencyRelationship","emergencyPhone","hasInsurance","insuranceProvider","policyNumber","policyValidity","hasScheme","schemeName","beneficiaryId","hasConditions","conditions","conditionOther","allergies","medications","surgeries","assistance","medicalNotes","organDonor"].includes(id) && (typeof value !== "object" || Array.isArray(value))).map(([id,value]) => [id.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase()),value]);
-      const health = [["Blood group",data.bloodGroup],["Conditions",data.conditions],["Other condition",data.conditionOther],["Allergies",data.allergies],["Medications",data.medications],["Surgeries",data.surgeries],["Assistance",data.assistance],["Emergency notes",data.medicalNotes]];
-      const emergency = [["Emergency contact",data.emergencyName],["Relationship",data.emergencyRelationship],["Phone",data.emergencyPhone],["Insurance provider",data.insuranceProvider],["Policy number",data.policyNumber],["Government scheme",data.schemeName]];
-      return `<div class="review-list">
-        ${renderReviewSection("Personal information",0,basics)}
-        ${renderReviewSection("Location",1,location)}
-        ${renderReviewSection(`Role · ${roleDescriptions[wizard.role]}`,2,roleValues)}
-        ${renderReviewSection(wizard.role === "patient" ? "Medical information · Optional" : "Medical / professional information",3,health)}
-        ${renderReviewSection("Emergency & additional information",4,emergency)}
-        <div class="verification-note"><span class="verification-pill">${wizard.role === "patient" ? "Profile setup" : "Pending verification"}</span><br>${wizard.role === "patient" ? "Your profile is created for this prototype." : "Selecting this role does not provide verified or privileged access. Verification must happen outside this demo."}</div>
-      </div>`;
+      const verifiedFields = new Set(wizard.identityVerification?.verifiedFields || []);
+      const isOtpMobile = Boolean(wizard.verifiedRegistration?.registrationToken);
+      if (isOtpMobile) verifiedFields.add("mobile");
+      const withSource = (label, fieldKey, value, isFull = false) => {
+        if (value === undefined || value === null) return [label, value, isFull];
+        if (Array.isArray(value)) return [label, value, isFull];
+        const text = String(value).trim();
+        if (!text) return [label, value, isFull];
+        const tag = fieldKey === "mobile" && isOtpMobile
+          ? "Verified via Mobile OTP"
+          : (wizard.selectedMethod === "aadhaar" && verifiedFields.has(fieldKey)
+            ? "Verified via Authorized eKYC"
+            : null);
+        return [label, tag ? `${text} (${tag})` : text, isFull];
+      };
+      const personal = [
+        withSource("Full name", "fullName", data.fullName),
+        withSource("Date of birth", "dateOfBirth", formatReviewDate(data.dateOfBirth)),
+        ["Age", ageFromDate(data.dateOfBirth)],
+        withSource("Gender", "gender", data.gender),
+        ["Preferred language", data.language]
+      ];
+      const contact = [
+        withSource("Mobile number", "mobile", data.mobile),
+        ["Email address", data.email]
+      ];
+      const location = [
+        ["Country", "India"],
+        withSource("State", "state", data.state),
+        withSource("District", "district", data.district),
+        withSource("City / town / village", "city", data.customCity || data.city),
+        withSource("PIN code", "pinCode", data.pinCode),
+        withSource("Address", "address", data.address, true)
+      ];
+      const emergency = [
+        ["Emergency contact name", data.emergencyName],
+        ["Relationship", data.emergencyRelationship],
+        ["Emergency phone", data.emergencyPhone],
+        ["Health insurance provider", data.hasInsurance === "Yes" ? data.insuranceProvider : null],
+        ["Policy number", data.hasInsurance === "Yes" ? data.policyNumber : null],
+        ["Policy validity", data.hasInsurance === "Yes" ? formatReviewDate(data.policyValidity) : null],
+        ["Government scheme", data.hasScheme === "Yes" ? data.schemeName : null]
+      ];
+      const medical = [
+        ["Blood group", data.bloodGroup && data.bloodGroup !== "Unknown" ? data.bloodGroup : ""],
+        ["Medical conditions", data.hasConditions === "Yes" ? data.conditions : []],
+        ["Other condition", data.conditionOther],
+        ["Known allergies", data.allergies],
+        ["Current medications", data.medications],
+        ["Previous surgeries", data.surgeries],
+        ["Assistance requirements", data.assistance],
+        ["Organ donor preference", data.organDonor && data.organDonor !== "Not decided" ? data.organDonor : ""],
+        ["Emergency medical notes", data.medicalNotes, true]
+      ];
+      const knownKeys = new Set([
+        "fullName", "profilePhoto", "dateOfBirth", "gender", "mobile", "email", "language", "password",
+        "country", "state", "district", "city", "customCity", "pinCode", "address",
+        "agreeTerms", "agreeServices", "shareSensitive",
+        "emergencyName", "emergencyRelationship", "emergencyPhone", "hasInsurance", "insuranceProvider",
+        "policyNumber", "policyValidity", "hasScheme", "schemeName", "beneficiaryId",
+        "bloodGroup", "hasConditions", "conditions", "conditionOther", "allergies", "medications",
+        "surgeries", "assistance", "medicalNotes", "organDonor"
+      ]);
+      const roleExtras = Object.entries(data)
+        .filter(([id, value]) => value && !knownKeys.has(id) && (typeof value !== "object" || Array.isArray(value)))
+        .map(([id, value]) => [id.replace(/([A-Z])/g, " $1").replace(/^./, l => l.toUpperCase()), value]);
+      const consentsAccepted = data.agreeTerms === true && data.agreeServices === true;
+      const methodLabel = wizard.selectedMethod === "aadhaar"
+        ? "Aadhaar-assisted Registration (Authorized eKYC)"
+        : "Manual Registration (OTP Verified Mobile)";
+      const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+        ? CARESPHERE_SELECTABLE_ROLES
+        : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
+      const hasSelectedRole = selectableRoles.includes(wizard.selectedRole);
+      const displayedRole = wizard.inCreateAccountFlow
+        ? (hasSelectedRole
+            ? (roleDescriptions[wizard.selectedRole] || "Patient / Citizen")
+            : ((wizard.demoSkippedSteps || []).includes("choose-role")
+                ? "Unverified demo preview (Role step skipped)"
+                : "Not selected"))
+        : (roleDescriptions[wizard.role] || "Patient / Citizen");
+      const accountRows = [
+        ["Role", displayedRole],
+        ...(wizard.role === "patient"
+          ? [
+              ["Registration method", methodLabel],
+              ["Login identifier", data.mobile || data.email],
+              ["Password", data.password ? "Configured (hidden for security)" : "Not configured"],
+              ["Consents & terms", consentsAccepted ? "Accepted (Explicit Consent)" : "Pending acceptance (click Edit)"],
+              ["Verification status", isOtpMobile
+                ? "Mobile OTP verified · Pending final submission"
+                : ((wizard.demoSkippedSteps || []).includes("otp-verify")
+                  ? "Unverified demo preview (OTP skipped — real backend verification required)"
+                  : "Pending backend registration")]
+            ]
+          : [
+              ...roleExtras,
+              ["Consents & terms", consentsAccepted ? "Accepted" : "Pending acceptance (click Edit)"],
+              ["Verification status", "Pending independent institutional verification"]
+            ])
+      ];
+
+      return `<div class="review-privacy-banner" role="note">
+          <span aria-hidden="true" style="font-size:18px;line-height:1;">🔒</span>
+          <div>
+            <strong>${wizard.role === "patient" ? "Review &amp; Privacy Notice" : "Verification Request Preview Notice"}</strong>
+            ${wizard.role === "patient"
+              ? "Please verify your details below before submission. Optional medical details are sensitive and protected by Patient-only RBAC and encryption once your account is confirmed. Your account is not created until you click <em>Create Patient Account</em> and the server confirms creation."
+              : "Public registration creates Citizen Patient accounts only. Continuing this preview records zero database accounts and grants zero institutional or administrator permissions."}
+          </div>
+        </div>
+        <div class="review-list">
+          ${renderReviewSection("Personal Information", 0, personal)}
+          ${renderReviewSection("Contact Information", 0, contact)}
+          ${renderReviewSection("Location", 1, location)}
+          ${renderReviewSection("Emergency Contact", 4, emergency, "No emergency contact information provided.")}
+          ${renderReviewSection("Optional Medical Information", 3, medical, "No optional medical details provided. You can add these later inside your Health Vault.")}
+          ${renderReviewSection("Account Details", wizard.role === "patient" ? 2 : 5, accountRows)}
+        </div>`;
     }
 
     function renderConsent() {
@@ -2849,26 +3312,54 @@
 
     function renderCreated() {
       const data = wizard.values;
-      const verification = wizard.role === "patient" ? "Profile ready · Demo" : "Pending independent verification";
+      const isLiveAuth = wizard.createdMode === "authenticated";
+      const needsSignIn = wizard.createdMode === "requires-signin";
+      const verification = isLiveAuth
+        ? "Authenticated Patient Session Active"
+        : needsSignIn
+          ? "Registered · Sign In Required"
+          : (wizard.role === "patient" ? "Preview mode only (unauthenticated)" : "Pending independent verification");
       return `<div class="profile-created">
         <div class="created-icon" aria-hidden="true">✓</div>
-        <div class="onboarding-kicker">ONE CARESPHERE PROFILE</div>
-        <h1 class="onboarding-title">Welcome to CareSphere${data.fullName ? `, ${escapeHtml(data.fullName.split(" ")[0])}` : ""}</h1>
-        <p class="onboarding-description" style="margin:9px auto 0">Your profile has been created in this prototype. Your role and access status are shown below.</p>
+        <div class="onboarding-kicker">${isLiveAuth ? "CARESPHERE CITIZEN ACCOUNT" : "ONE CARESPHERE PROFILE"}</div>
+        <h1 class="onboarding-title">${isLiveAuth ? "Patient Account Created" : "Welcome to CareSphere"}${data.fullName ? `, ${escapeHtml(data.fullName.split(" ")[0])}` : ""}</h1>
+        <p class="onboarding-description" style="margin:9px auto 0">${isLiveAuth
+          ? "Your Patient account is verified and signed in. Health Vault, Appointments, and Profile & Settings are unlocked now."
+          : needsSignIn
+            ? "Your account has been registered. Please sign in with your mobile or email and password to unlock your Health Vault."
+            : "Your role preview setup is complete."}</p>
         <div class="created-details">
           <div class="created-detail"><span>ROLE</span><strong>${escapeHtml(roleDescriptions[wizard.role])}</strong></div>
           <div class="created-detail"><span>PROFILE COMPLETION</span><strong>100%</strong></div>
-          <div class="created-detail"><span>VERIFICATION</span><strong>${escapeHtml(verification)}</strong></div>
+          <div class="created-detail"><span>SESSION STATUS</span><strong>${escapeHtml(verification)}</strong></div>
           <div class="created-detail"><span>ACCOUNT</span><strong>One shared CareSphere account</strong></div>
         </div>
-        <button class="onboarding-primary" type="button" data-onboarding-action="dashboard">Go to my dashboard&nbsp; →</button>
-        <p class="prototype-banner">Demo only: information stays in the current browser session. No identity, license, employee ID or professional credential is verified by this prototype.</p>
+        ${needsSignIn
+          ? `<button class="onboarding-primary" type="button" data-onboarding-action="open-signin">Sign In to Continue&nbsp; →</button>`
+          : `<button class="onboarding-primary" type="button" data-onboarding-action="dashboard">Go to my dashboard&nbsp; →</button>`}
+        <p class="prototype-banner">${isLiveAuth
+          ? "Account created in PostgreSQL. Private Health Vault access is secured strictly by your authenticated Citizen Patient JWT."
+          : "Selecting a non-patient role does not grant institutional permissions without verification."}</p>
       </div>`;
+    }
+
+    function getCreateAccountTotalSteps() {
+      return wizard.selectedMethod === "aadhaar" ? 13 : 12;
+    }
+
+    function renderWizardProgressBar(currentStep, totalSteps, label) {
+      const safeTotal = Math.max(1, totalSteps);
+      const safeCurrent = Math.min(Math.max(1, currentStep), safeTotal);
+      const progress = Math.round(((safeCurrent - 1) / Math.max(1, safeTotal - 1)) * 100);
+      return `<div class="wizard-progress"><div class="wizard-progress-copy"><span>Step ${safeCurrent} of ${safeTotal}</span><strong>${escapeHtml(label)}</strong></div><div class="wizard-track" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="${safeTotal}" aria-valuenow="${safeCurrent}"><span style="width:${Math.max(progress,8)}%"></span></div></div>`;
     }
 
     function renderWizardStep() {
       const step = wizard.step;
-      const progress = Math.round((step / (wizardStepNames.length - 1)) * 100);
+      const inCreateFlow = Boolean(wizard.inCreateAccountFlow || wizard.verifiedRegistration?.registrationToken);
+      const totalSteps = inCreateFlow ? getCreateAccountTotalSteps() : wizardStepNames.length;
+      const stepOffset = inCreateFlow ? (wizard.selectedMethod === "aadhaar" ? 5 : 4) : 0;
+      const currentDisplayStep = stepOffset + step + 1;
       const fields = fieldsForStep(step);
       const hasRequired = fields.some(f => f.required);
       let body;
@@ -2876,9 +3367,29 @@
       else if (step === 6) body = reviewMarkup();
       else body = `${hasRequired ? '<div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>' : ''}<div class="form-grid">${fields.map(renderField).join("")}</div>`;
       const isCreated = step === 7;
+      const submitLabel = step === 6
+        ? (wizard.submitting
+            ? "Creating Patient Account..."
+            : (wizard.role === "patient" ? "Create Patient Account" : "Preview Verification Request"))
+        : "Save & continue";
+      const backAction = step === 0
+        ? (inCreateFlow
+            ? (wizard.selectedMethod === "aadhaar" ? "aadhaar-kyc" : "back-to-choose-role")
+            : "roles")
+        : "back";
+      const backLabel = step === 0
+        ? (inCreateFlow
+            ? (wizard.selectedMethod === "aadhaar" ? "Authorized eKYC" : "Choose Your Role")
+            : "Change role")
+        : "Back";
       const footer = isCreated ? "" : `<div class="onboarding-actions wizard-actions">
-        <button class="onboarding-back" type="button" data-onboarding-action="${step === 0 ? "roles" : "back"}">←&nbsp; ${step === 0 ? "Change role" : "Back"}</button>
-        <div style="display:flex;align-items:center;gap:8px"><button class="onboarding-secondary" type="button" data-onboarding-action="save">Save for later</button><button class="onboarding-primary" type="submit">${step === 6 ? "Create my CareSphere profile" : "Save & continue"} <span aria-hidden="true">→</span></button></div>
+        <button class="onboarding-back" type="button" data-onboarding-action="${backAction}" ${wizard.submitting ? "disabled" : ""}>←&nbsp; ${backLabel}</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${step < 6
+            ? `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip step ${currentDisplayStep} of ${totalSteps}: ${escapeHtml(stepTitle(step))}" ${wizard.submitting ? "disabled" : ""}>Skip</button>`
+            : `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-exit" aria-label="Exit demonstration without creating account" ${wizard.submitting ? "disabled" : ""}>Exit Demo</button>`}
+          <button class="onboarding-primary" id="wizardSubmitBtn" type="submit" ${wizard.submitting ? "disabled" : ""}>${submitLabel} <span aria-hidden="true">→</span></button>
+        </div>
       </div>`;
       const wizardContent = isCreated ? renderCreated() : `<div class="wizard-layout"><form class="wizard-panel" id="wizardForm" novalidate>
         <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">${escapeHtml(stepTitle(step))}</h1>
@@ -2888,13 +3399,311 @@
         ${footer}
       </form><aside class="wizard-aside"><span class="wizard-aside-icon" aria-hidden="true">${step === 3 ? "♡" : step === 5 ? "◇" : "✦"}</span><h3>${step === 3 && wizard.role === "patient" ? "Your choice matters" : "One connected platform"}</h3><p>${step === 3 && wizard.role === "patient" ? "Medical questions are optional. Leave them blank if you prefer, then update your health profile later." : "The same CareSphere account connects authorized patients, care teams, facilities and public services."}</p><ul><li><span>✓</span> Your role shapes your experience</li><li><span>✓</span> Verification protects access</li><li><span>✓</span> You can update details later</li></ul></aside></div>`;
       renderOnboardingShell(`<div class="onboarding-kicker">${escapeHtml(roleDescriptions[wizard.role])} · PROFILE SETUP</div>
-        <div class="wizard-progress"><div class="wizard-progress-copy"><span>Step ${step + 1} of ${wizardStepNames.length}</span><strong>${escapeHtml(stepTitle(step))}</strong></div><div class="wizard-track" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="8" aria-valuenow="${step + 1}"><span style="width:${Math.max(progress,8)}%"></span></div></div>
-        ${wizardContent}`, false, !isCreated);
+        ${renderWizardProgressBar(currentDisplayStep, totalSteps, stepTitle(step))}
+        ${wizardContent}`, false);
       updateConditionalFields();
+    }
+
+    function renderOtpVerification() {
+      const ch = wizard.otpChallenge;
+      const totalSteps = getCreateAccountTotalSteps();
+      const devBanner = ch?.devOtpPreview
+        ? `<div class="otp-dev-banner" role="note"><strong>Local Development Preview (SMS gateway not connected):</strong> Use 6-digit code <code>${escapeHtml(ch.devOtpPreview)}</code> to verify locally.</div>`
+        : "";
+      const bodyMarkup = !ch
+        ? `<form class="wizard-panel" id="wizardOtpRequestForm" novalidate>
+            <div class="onboarding-kicker">CREATE ACCOUNT · STEP 1 OF ${totalSteps} · BASIC DETAILS</div>
+            ${renderWizardProgressBar(1, totalSteps, "Basic details")}
+            <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Create your CareSphere account</h1>
+            <p class="wizard-step-description">Enter your full name and mobile number to receive a single-use verification code. Already have an account? <button class="review-edit" type="button" data-onboarding-action="open-signin" style="vertical-align:baseline;">Sign In</button></p>
+            <div class="form-grid">
+              <label class="field full" for="otpFullNameInput">
+                <span>Full name <span class="required-star" aria-hidden="true">*</span></span>
+                <input class="field-control" id="otpFullNameInput" name="fullName" type="text" required placeholder="e.g. Aarav Mehta" value="${escapeHtml(wizard.values.fullName || "")}" autocomplete="name">
+              </label>
+              <label class="field full" for="otpMobileInput">
+                <span>Mobile number <span class="required-star" aria-hidden="true">*</span></span>
+                <input class="field-control" id="otpMobileInput" name="mobile" type="tel" required placeholder="+91 98450 12345" value="${escapeHtml(wizard.values.mobile || "")}" autocomplete="tel">
+                <span class="field-hint">We send an expiring 6-digit verification code. No account is created until final review &amp; consent.</span>
+              </label>
+            </div>
+            <div class="field-hint" id="formError" role="alert" style="margin-top:9px;color:#c45057"></div>
+            <div class="onboarding-actions wizard-actions">
+              <button class="onboarding-back" type="button" data-onboarding-action="welcome">←&nbsp; Back to welcome</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Create Account step 1: Basic Details">Skip</button>
+                <button class="onboarding-primary" id="wizardOtpRequestBtn" type="submit">Send Verification Code &nbsp;→</button>
+              </div>
+            </div>
+          </form>`
+        : `<form class="wizard-panel" id="wizardOtpVerifyForm" novalidate>
+            <div class="onboarding-kicker">CREATE ACCOUNT · STEP 2 OF ${totalSteps} · MOBILE OTP VERIFICATION</div>
+            ${renderWizardProgressBar(2, totalSteps, "Mobile OTP verification")}
+            <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Verify your mobile number</h1>
+            <p class="wizard-step-description">Enter the 6-digit verification code prepared for <strong>${escapeHtml(wizard.values.fullName || "Citizen Patient")}</strong> (${escapeHtml(ch.maskedMobile || ch.mobile)}).${ch.demoSkipped ? ' <span style="color:#B45309;font-weight:700;">(Step 1 skipped in demo — unverified preview)</span>' : ` Valid for ${Math.round((ch.expiresInSeconds || 300) / 60)} minutes.`}</p>
+            ${devBanner}
+            <div class="form-grid">
+              <label class="field full" for="otpCodeInput">
+                <span>6-digit OTP code <span class="required-star" aria-hidden="true">*</span></span>
+                <input class="field-control" id="otpCodeInput" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="Enter 6-digit code" autocomplete="one-time-code">
+              </label>
+            </div>
+            <div class="field-hint" id="formError" role="alert" style="margin-top:9px;color:#c45057"></div>
+            <div class="onboarding-actions wizard-actions">
+              <button class="onboarding-back" type="button" data-onboarding-action="reset-otp-mobile">←&nbsp; Change name / mobile</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Create Account step 2: Mobile OTP Verification">Skip</button>
+                <button class="onboarding-primary" id="wizardOtpVerifyBtn" type="submit">Verify &amp; Continue &nbsp;→</button>
+              </div>
+            </div>
+          </form>`;
+      renderOnboardingShell(`<div class="wizard-layout">${bodyMarkup}<aside class="wizard-aside"><span class="wizard-aside-icon" aria-hidden="true">🔒</span><h3>New Account Registration</h3><p>CareSphere verifies your mobile number before profile method and role selection. Your account is created only after privacy consent and final review.</p><ul><li><span>✓</span> Expiring single-use OTPs</li><li><span>✓</span> Choose Aadhaar or Manual, then role</li><li><span>✓</span> No duplicate accounts created</li></ul></aside></div>`, false);
+    }
+
+    function renderAadhaarVerification() {
+      if (window.CareSphereAPI?.isAuthenticated?.()) {
+        wizard.verifiedRegistration = null;
+        completeOnboarding();
+        return;
+      }
+      const reg = wizard.verifiedRegistration;
+      const otpSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("otp-verify");
+      if (!reg?.registrationToken && !otpSkippedInDemo) {
+        wizard.screen = "otp";
+        renderOtpVerification();
+        return;
+      }
+      const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+        ? CARESPHERE_SELECTABLE_ROLES
+        : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
+      const roleSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("choose-role");
+      if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole) && !roleSkippedInDemo) {
+        wizard.screen = "choose-role";
+        renderChooseRegistrationRole();
+        return;
+      }
+      const totalSteps = getCreateAccountTotalSteps();
+      const maskedLabel = reg?.maskedMobile || reg?.mobile || (otpSkippedInDemo ? "Unverified Demo Preview" : "");
+      const aadhaarReady = Boolean(reg?.aadhaarAvailable);
+      const aadhaarReason = reg?.aadhaarStatus?.blockingReason || "Authorized UIDAI Aadhaar KUA/AUA licensing and DPO approval are not configured in this environment. Raw Aadhaar numbers, OTPs, and biometrics are never collected, simulated, or stored.";
+      const bodyMarkup = !aadhaarReady
+        ? `<div class="wizard-panel" style="max-width:780px;margin:0 auto;">
+            <div class="onboarding-kicker">${reg ? `VERIFIED MOBILE · ${escapeHtml(maskedLabel)}` : `DEMO PREVIEW · ${escapeHtml(maskedLabel)}`} · STEP 5 OF ${totalSteps}</div>
+            ${renderWizardProgressBar(5, totalSteps, "Authorized Aadhaar eKYC")}
+            <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Aadhaar eKYC Unavailable in This Environment</h1>
+            <p class="wizard-step-description">Authorized UIDAI KUA/AUA eKYC verification cannot be performed because no licensed eKYC provider is currently connected.</p>
+            <div class="service-notice warning" style="margin:14px 0;">
+              <strong>Provider Status: BLOCKED_EXTERNAL_ACCESS</strong><br>
+              ${escapeHtml(aadhaarReason)}
+            </div>
+            <div class="privacy-note" style="margin-top:12px;">
+              <strong>Privacy &amp; Safety Guarantee:</strong> CareSphere does not collect, simulate, or store raw Aadhaar numbers, unofficial OTPs, or biometrics. Your emergency care and full Patient registration remain 100% available through manual registration.
+            </div>
+            <div class="onboarding-actions wizard-actions">
+              <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-role">←&nbsp; Back to Choose Your Role</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Aadhaar check and continue">Skip</button>
+                <button class="onboarding-primary" type="button" data-onboarding-action="switch-to-manual-method">Continue with Manual Registration &nbsp;→</button>
+              </div>
+            </div>
+          </div>`
+        : `<form class="wizard-panel" id="wizardAadhaarForm" style="max-width:780px;margin:0 auto;" novalidate>
+            <div class="onboarding-kicker">${reg ? `AUTHORIZED UIDAI eKYC · ${escapeHtml(maskedLabel)}` : `DEMO PREVIEW · ${escapeHtml(maskedLabel)}`} · STEP 5 OF ${totalSteps}</div>
+            ${renderWizardProgressBar(5, totalSteps, "Authorized Aadhaar eKYC")}
+            <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Verify with Authorized UIDAI eKYC</h1>
+            <p class="wizard-step-description">Provide explicit consent and your authorized KUA verification session token. CareSphere never asks for or stores raw Aadhaar numbers, OTPs, or biometrics.</p>
+            <div class="consent-list">
+              <label class="consent-item">
+                <input type="checkbox" name="aadhaarConsent" required>
+                <span>I explicitly consent to verify my identity through CareSphere's authorized UIDAI-compliant KUA provider. I understand I can switch to manual registration at any time. <span class="required-star" aria-hidden="true">*</span></span>
+              </label>
+            </div>
+            <div class="form-grid">
+              <label class="field full" for="aadhaarSessionTokenInput">
+                <span>Authorized KUA verification session token <span class="required-star" aria-hidden="true">*</span></span>
+                <input class="field-control" id="aadhaarSessionTokenInput" name="providerSessionToken" type="text" required placeholder="Paste opaque authorized KUA session token">
+              </label>
+            </div>
+            <div class="field-hint" id="formError" role="alert" style="margin-top:9px;color:#c45057"></div>
+            <div class="onboarding-actions wizard-actions">
+              <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-role">←&nbsp; Back to Choose Your Role</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="onboarding-secondary" type="button" data-onboarding-action="switch-to-manual-method">Switch to Manual Registration</button>
+                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Aadhaar verification step">Skip</button>
+                <button class="onboarding-primary" id="wizardAadhaarVerifyBtn" type="submit">Complete Authorized eKYC &nbsp;→</button>
+              </div>
+            </div>
+          </form>`;
+      renderOnboardingShell(bodyMarkup, false);
+    }
+
+    function renderChooseProfileMethod() {
+      if (window.CareSphereAPI?.isAuthenticated?.()) {
+        wizard.verifiedRegistration = null;
+        completeOnboarding();
+        return;
+      }
+      const otpSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("otp-verify");
+      if (!wizard.verifiedRegistration?.registrationToken && !otpSkippedInDemo) {
+        wizard.screen = "otp";
+        renderOtpVerification();
+        return;
+      }
+      const reg = wizard.verifiedRegistration || {};
+      const aadhaarReady = Boolean(reg.aadhaarAvailable);
+      const aadhaarReason = reg.aadhaarStatus?.blockingReason || "Authorized UIDAI Aadhaar KUA/AUA licensing and DPO approval are not configured. Aadhaar numbers, OTPs, and biometrics are never simulated or stored.";
+      const statusKicker = wizard.verifiedRegistration?.registrationToken
+        ? `VERIFIED MOBILE · ${escapeHtml(reg.maskedMobile || reg.mobile)}`
+        : "DEMO PREVIEW · MOBILE OTP SKIPPED (UNVERIFIED)";
+      const totalSteps = typeof getCreateAccountTotalSteps === "function" ? getCreateAccountTotalSteps() : 12;
+      const progressMarkup = typeof renderWizardProgressBar === "function"
+        ? renderWizardProgressBar(3, totalSteps, "Choose Profile Method")
+        : "";
+      const isAadhaarSelected = wizard.selectedMethod === "aadhaar";
+      const isManualSelected = wizard.selectedMethod === "manual";
+      renderOnboardingShell(`<div class="wizard-panel" style="max-width:860px;margin:0 auto;">
+        <div class="onboarding-kicker">${statusKicker} · STEP 3 OF ${totalSteps}</div>
+        ${progressMarkup}
+        <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Choose Profile Method</h1>
+        <p class="wizard-step-description">${wizard.verifiedRegistration?.registrationToken ? "Your mobile number is verified." : "Previewing profile method selection (OTP skipped — real verification required before account creation)."} Choose how to register before selecting your role and completing your profile.</p>
+        <div class="method-grid">
+          <div class="method-card ${aadhaarReady ? "" : "is-disabled"} ${isAadhaarSelected ? "is-selected" : ""}" aria-label="Register using Aadhaar option">
+            <span class="method-badge ${aadhaarReady ? "" : "is-unavailable"}">${isAadhaarSelected ? "Selected · " : ""}${aadhaarReady ? "Authorized Partner Active" : "Unavailable — Provider Not Configured"}</span>
+            <h3>Option A: Register using Aadhaar</h3>
+            <p>${escapeHtml(aadhaarReady ? "Proceed to Choose Your Role, then complete explicit consent with an authorized UIDAI KUA/AUA token to prefill permitted identity details before review." : aadhaarReason)}</p>
+            <div>
+              <button class="onboarding-secondary" type="button" id="chooseAadhaarMethodBtn" data-onboarding-action="select-aadhaar-method" style="width:100%;">${aadhaarReady ? "Continue with Aadhaar →" : "Continue with Aadhaar Status (Unavailable) →"}</button>
+            </div>
+          </div>
+          <div class="method-card is-primary ${isManualSelected ? "is-selected" : ""}" aria-label="Register manually option">
+            <span class="method-badge">${isManualSelected ? "Selected · Available · Always Open" : "Available · Always Open"}</span>
+            <h3>Option B: Register manually</h3>
+            <p>Proceed to Choose Your Role, then fill in your Personal, Location, Account Password, Emergency Contact, and optional Medical details step by step before confirmation.</p>
+            <div>
+              <button class="onboarding-primary" type="button" id="chooseManualMethodBtn" data-onboarding-action="select-manual-method" style="width:100%;">Enter details manually &nbsp;→</button>
+            </div>
+          </div>
+        </div>
+        <div class="onboarding-actions wizard-actions">
+          <button class="onboarding-back" type="button" data-onboarding-action="reset-otp-mobile">←&nbsp; Back</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="field-hint">Verified registration state is preserved safely in this session.</span>
+            <button class="onboarding-secondary" type="button" id="chooseMethodSkipBtn" data-onboarding-action="demo-skip-step" aria-label="Skip Choose Profile Method step">Skip</button>
+          </div>
+        </div>
+      </div>`, false, false);
+    }
+
+    function renderChooseRegistrationRole() {
+      if (window.CareSphereAPI?.isAuthenticated?.()) {
+        wizard.verifiedRegistration = null;
+        completeOnboarding();
+        return;
+      }
+      const otpSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("otp-verify");
+      if (!wizard.verifiedRegistration?.registrationToken && !otpSkippedInDemo) {
+        wizard.screen = "otp";
+        renderOtpVerification();
+        return;
+      }
+      const methodSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("choose-method");
+      if (!wizard.selectedMethod && !methodSkippedInDemo) {
+        wizard.screen = "choose-method";
+        renderChooseProfileMethod();
+        return;
+      }
+      const reg = wizard.verifiedRegistration || {};
+      const totalSteps = typeof getCreateAccountTotalSteps === "function" ? getCreateAccountTotalSteps() : 12;
+      const progressMarkup = typeof renderWizardProgressBar === "function"
+        ? renderWizardProgressBar(4, totalSteps, "Choose Your Role")
+        : "";
+      const methodTag = wizard.selectedMethod === "aadhaar"
+        ? "AADHAAR REGISTRATION"
+        : wizard.selectedMethod === "manual"
+          ? "MANUAL REGISTRATION"
+          : "METHOD SKIPPED (DEMO)";
+      const statusKicker = reg.registrationToken
+        ? `VERIFIED MOBILE · ${escapeHtml(reg.maskedMobile || reg.mobile)} · ${methodTag}`
+        : `DEMO PREVIEW · MOBILE OTP SKIPPED (UNVERIFIED) · ${methodTag}`;
+      const cardsList = typeof roleCards !== "undefined" ? roleCards : [["patient", "◉", "Patient / Citizen", "Find care, manage your health information, and connect with doctors, hospitals, medicines and emergency support."]];
+      const allowedSelectable = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+        ? CARESPHERE_SELECTABLE_ROLES
+        : cardsList.map(([id]) => id);
+      const selectedRole = allowedSelectable.includes(wizard.selectedRole) ? wizard.selectedRole : null;
+      const selectedRoleLabel = selectedRole ? (roleDescriptions[selectedRole] || selectedRole) : null;
+      const role3dMap = {
+        patient: "network",
+        doctor: "equipment",
+        nurse: "heart",
+        hospital: "hospital",
+        ambulance: "ambulance",
+        blood: "blood",
+        supplier: "capsules",
+        government: "shield",
+        admin: "ai"
+      };
+      const cardsMarkup = cardsList.map(([id, icon, name, description]) => {
+        const icon3d = role3dMap[id];
+        const iconGraphic = (typeof window !== "undefined" && window.CareSphere3D && window.CareSphere3D.svg && icon3d)
+          ? window.CareSphere3D.svg(icon3d, { width: 36, height: 36 })
+          : `<span class="role-card-icon" aria-hidden="true">${icon}</span>`;
+        const isSelected = selectedRole === id;
+        return `<button class="role-card ${isSelected ? "is-selected" : ""}" type="button" role="radio" aria-checked="${isSelected}" data-select-public-role="${escapeHtml(id)}">
+          <div class="role-card-top">
+            <span class="role-card-graphic">${iconGraphic}</span>
+            <span class="role-selected-mark" aria-hidden="true">${isSelected ? "✓" : ""}</span>
+          </div>
+          <span class="role-card-title">${escapeHtml(name)}</span>
+          <span class="role-card-description">${escapeHtml(description)}</span>
+        </button>`;
+      }).join("");
+      const nextStepCopy = wizard.selectedMethod === "aadhaar"
+        ? "Authorized Aadhaar eKYC and profile setup"
+        : "manual registration profile steps";
+      let rolePolicyNotice = `<div class="privacy-note">
+        <strong>Role Selection &amp; Verification Policy:</strong> Public self-registration creates only <strong>Patient / Citizen</strong> accounts (enforced server-side). Clinical, organizational, and government roles require verified institutional onboarding, and <strong>System Administrator</strong> accounts can never be publicly self-registered.
+      </div>`;
+      if (selectedRole === "patient") {
+        rolePolicyNotice = `<div class="privacy-note">
+          <strong>Patient / Citizen Selected:</strong> Eligible for public CareSphere registration. Continuing proceeds through ${escapeHtml(nextStepCopy)} to create a verified Patient account.
+        </div>`;
+      } else if (selectedRole === "admin") {
+        rolePolicyNotice = `<div class="service-notice warning" role="status" style="margin-bottom:14px;">
+          <strong>Restricted Role — Public Self-Registration Disabled:</strong> <strong>System Administrator</strong> accounts can never be created through public registration or grant admin access. Continuing opens the read-only Administrator Access Request guidelines (no account will be created), or <button class="review-edit" type="button" data-onboarding-action="open-signin" style="vertical-align:baseline;">Sign In with provisioned credentials</button>.
+        </div>`;
+      } else if (selectedRole) {
+        rolePolicyNotice = `<div class="service-notice warning" role="status" style="margin-bottom:14px;">
+          <strong>Organizational Onboarding &amp; Approval Required:</strong> Selecting <strong>${escapeHtml(selectedRoleLabel)}</strong> requires independent verification by an authorized organization or administrator. Continuing opens the verification request preview without creating a privileged account, or <button class="review-edit" type="button" data-onboarding-action="open-signin" style="vertical-align:baseline;">Sign In if already provisioned</button>.
+        </div>`;
+      }
+      const continueLabel = !selectedRole || selectedRole === "patient"
+        ? "Continue &nbsp;→"
+        : (selectedRole === "admin" ? "View Provisioning Requirements &nbsp;→" : "Continue Verification Request &nbsp;→");
+      renderOnboardingShell(`<div class="wizard-panel" style="max-width:1020px;margin:0 auto;">
+        <div class="onboarding-kicker">${statusKicker} · STEP 4 OF ${totalSteps}</div>
+        ${progressMarkup}
+        <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Choose Your Role</h1>
+        <p class="wizard-step-description">Select your intended CareSphere role to continue with ${escapeHtml(nextStepCopy)}.</p>
+        <div class="role-grid" role="radiogroup" aria-label="Choose your CareSphere role">${cardsMarkup}</div>
+        ${rolePolicyNotice}
+        <div class="field-hint" id="formError" role="alert" style="margin-top:9px;color:#c45057"></div>
+        <div class="onboarding-actions wizard-actions">
+          <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-method">←&nbsp; Back to Profile Method</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="field-hint">${selectedRoleLabel ? `Selected: ${escapeHtml(selectedRoleLabel)}` : "Please select a role to continue"}</span>
+            <button class="onboarding-secondary" type="button" id="chooseRoleSkipBtn" data-onboarding-action="demo-skip-step" aria-label="Skip Choose Your Role step">Skip</button>
+            <button class="onboarding-primary" type="button" id="chooseRoleContinueBtn" data-onboarding-action="continue-after-role" ${selectedRole ? "" : 'disabled aria-disabled="true"'}>${continueLabel}</button>
+          </div>
+        </div>
+      </div>`, true);
     }
 
     function renderOnboarding() {
       if (wizard.screen === "roles") renderRolePicker();
+      else if (wizard.screen === "otp") renderOtpVerification();
+      else if (wizard.screen === "choose-method") renderChooseProfileMethod();
+      else if (wizard.screen === "choose-role") renderChooseRegistrationRole();
+      else if (wizard.screen === "aadhaar-kyc") renderAadhaarVerification();
       else if (wizard.screen === "wizard") renderWizardStep();
     }
 
@@ -2980,10 +3789,10 @@
       }
     }
 
-    function submitWizardStep() {
+    async function submitWizardStep() {
       const form = document.getElementById("wizardForm");
       const error = document.getElementById("formError");
-      if (!form) return;
+      if (!form || wizard.submitting) return;
       captureWizardValues();
       for (const control of form.querySelectorAll("input,select,textarea")) {
         if (control.type === "file" || control.disabled || control.closest(".conditional-fields[hidden]")) continue;
@@ -3002,9 +3811,109 @@
         return;
       }
       error.textContent = "";
+
       if (wizard.step === 6) {
-        wizard.step = 7;
+        if (wizard.role === "patient") {
+          if (wizard.inCreateAccountFlow && !PUBLIC_REGISTRATION_ROLES.includes(wizard.selectedRole)) {
+            error.textContent = "Please complete the Choose Your Role step (Patient / Citizen) before creating your account.";
+            return;
+          }
+          const fullName = String(wizard.values.fullName || "").trim();
+          const mobile = String(wizard.values.mobile || "").trim();
+          const email = String(wizard.values.email || "").trim() || undefined;
+          const password = String(wizard.values.password || "");
+          const address = String(wizard.values.address || "").trim();
+          const pinCode = String(wizard.values.pinCode || "").trim() || "560001";
+          const gender = String(wizard.values.gender || "").trim() || undefined;
+          const chosenCity = String(wizard.values.customCity || wizard.values.city || "Bengaluru").trim();
+          const cityMatch = supportedCities.find(c => c.name.toLowerCase() === chosenCity.toLowerCase());
+          const cityId = cityMatch ? cityMatch.id : "bengaluru";
+
+          if (!fullName || !mobile || !address || password.length < 6) {
+            error.textContent = "Full name, mobile number, address, and a password (min 6 characters) are required. Use Edit on the relevant section.";
+            return;
+          }
+          if (!window.CareSphereAPI) {
+            error.textContent = "CareSphere API client is unavailable. Please reload and try again.";
+            return;
+          }
+
+          wizard.submitting = true;
+          const submitBtn = document.getElementById("wizardSubmitBtn");
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Creating Patient Account...";
+          }
+
+          try {
+            const payload = {
+              fullName,
+              mobile,
+              email,
+              password,
+              pinCode,
+              address,
+              cityId,
+              gender,
+              dateOfBirth: wizard.values.dateOfBirth || undefined,
+              preferredLanguage: ({ English: "en", Kannada: "kn", Hindi: "hi" }[wizard.values.language]) || "en",
+              bloodGroup: wizard.values.bloodGroup || undefined,
+              allergies: wizard.values.allergies || undefined,
+              chronicConditions: Array.isArray(wizard.values.conditions) && wizard.values.conditions.length
+                ? wizard.values.conditions.join(", ")
+                : (wizard.values.conditionOther || undefined),
+              emergencyContactName: wizard.values.emergencyName || undefined,
+              emergencyContactPhone: wizard.values.emergencyPhone || undefined,
+              consentAccepted: wizard.values.agreeTerms === true && wizard.values.agreeServices === true,
+              agreeTerms: wizard.values.agreeTerms === true,
+              agreeServices: wizard.values.agreeServices === true,
+              privacyPolicyVersion: "2026-12-05-v1"
+            };
+            const hasVerifiedOtpToken = Boolean(wizard.verifiedRegistration?.registrationToken);
+            const regRes = hasVerifiedOtpToken
+              ? await window.CareSphereAPI.completeOtpRegistration({
+                  ...payload,
+                  registrationToken: wizard.verifiedRegistration.registrationToken
+                })
+              : await window.CareSphereAPI.register(payload);
+
+            if (regRes.success && regRes.authenticated) {
+              delete wizard.values.password;
+              wizard.verifiedRegistration = null;
+              wizard.otpChallenge = null;
+              wizard.createdMode = "authenticated";
+              wizard.step = 7;
+            } else if (regRes.success && regRes.requiresSignIn) {
+              delete wizard.values.password;
+              wizard.verifiedRegistration = null;
+              wizard.otpChallenge = null;
+              wizard.createdMode = "requires-signin";
+              wizard.step = 7;
+            } else {
+              error.textContent = regRes.offline
+                ? "Unable to reach CareSphere registration server. Your account has NOT been created yet."
+                : safeAuthErrorMessage(regRes.error, "Registration could not be completed. Please review your details and try again.");
+              return;
+            }
+          } catch (err) {
+            error.textContent = safeAuthErrorMessage(err, "Unable to reach CareSphere registration server. Your account has NOT been created yet.");
+            return;
+          } finally {
+            wizard.submitting = false;
+            if (wizard.step === 6 && submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Create Patient Account";
+            }
+          }
+        } else {
+          delete wizard.values.password;
+          wizard.createdMode = "preview";
+          wizard.step = 7;
+        }
       } else if (wizard.step < 6) {
+        if (Array.isArray(wizard.demoSkippedSteps)) {
+          wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== `step-${wizard.step}`);
+        }
         wizard.step++;
       }
       renderOnboarding();
@@ -3013,7 +3922,12 @@
     }
 
     function completeOnboarding() {
-      currentRole = wizard.role;
+      const authState = window.CareSphereAPI?.getAuthState?.() || { authenticated: false, user: null };
+      if (authState.authenticated && authState.user) {
+        currentRole = mapBackendRoleToViewRole(authState.user.role);
+      } else {
+        currentRole = wizard.role;
+      }
       activeNav = roleInfo[currentRole].nav[0][0];
       const chosenCity = wizard.values.customCity || wizard.values.city;
       if (chosenCity && chosenCity !== "Other / Enter city manually") {
@@ -3039,26 +3953,17 @@
           setActiveCity(customId);
         }
       }
+      updateAuthUI();
       render();
-      const profileName = wizard.values.fullName || "CareSphere user";
-      document.querySelector(".profile-name").textContent = profileName;
-      document.querySelector(".avatar").textContent = profileName.split(/\s+/).map(part=>part[0]).slice(0,2).join("").toUpperCase();
-      updateRoleDisplay(currentRole);
       const languageLabels = {English:"en",Kannada:"kn",Hindi:"hi"};
       document.querySelectorAll("[data-language]").forEach(selector => { selector.value = languageLabels[wizard.values.language] || "en"; });
       document.getElementById("onboarding").classList.remove("is-open");
       document.getElementById("onboarding").setAttribute("aria-hidden","true");
       try {
         sessionStorage.removeItem("caresphere-inline-onboarding-draft");
-        const profile = {
-          role: currentRole,
-          name: profileName,
-          language: wizard.values.language || "English",
-          incomplete: false
-        };
-        sessionStorage.setItem("caresphere-profile", JSON.stringify(profile));
+        sessionStorage.removeItem("caresphere-profile");
       } catch (error) {
-        console.error("CareSphere completed profile status could not be saved in this browser tab.", error);
+        console.error("CareSphere onboarding draft cleanup encountered a storage error.", error);
       }
       wizard.screen = "dashboard";
       document.getElementById("careApp").setAttribute("aria-hidden", "false");
@@ -3066,56 +3971,6 @@
       document.getElementById("profileReminder").hidden = true;
       document.body.classList.remove("has-intro");
       document.getElementById("pageTitle")?.focus({preventScroll:true});
-      if (window.CareSphereGuide) {
-        window.CareSphereGuide.updateContext('home', currentRole);
-        window.CareSphereGuide.updateVisibility?.();
-      }
-    }
-
-    function skipInlineOnboarding() {
-      captureWizardValues();
-      if (wizard.step < 6) {
-        const nextStep = wizard.step + 1;
-        try {
-          sessionStorage.setItem("caresphere-inline-onboarding-draft",JSON.stringify({role:wizard.role,step:nextStep,values:wizard.values}));
-        } catch (error) {
-          const formError = document.getElementById("formError");
-          if (formError) formError.textContent = "Your progress could not be saved in this browser tab. Please check browser storage settings and try again.";
-          console.error("CareSphere onboarding draft could not be saved before skipping this step.", error);
-          return;
-        }
-        wizard.step = nextStep;
-        renderOnboarding();
-        document.getElementById("onboarding").scrollTop = 0;
-        document.getElementById("wizardTitle")?.focus({preventScroll:true});
-        return;
-      }
-      const profileName = wizard.values.fullName || "CareSphere user";
-      const profile = {role:wizard.role,name:profileName,language:wizard.values.language||"English",verification:"incomplete",incomplete:true};
-      try {
-        sessionStorage.setItem("caresphere-inline-onboarding-draft",JSON.stringify({role:wizard.role,step:wizard.step,values:wizard.values}));
-        sessionStorage.setItem("caresphere-profile",JSON.stringify(profile));
-      } catch (error) {
-        const formError = document.getElementById("formError");
-        if (formError) formError.textContent = "Your progress could not be saved in this browser tab. Please check browser storage settings and try again.";
-        console.error("CareSphere onboarding draft could not be saved before skipping.", error);
-        return;
-      }
-      window.history.replaceState(null,"",`${window.location.pathname}?dashboard=1`);
-      currentRole = wizard.role;
-      activeNav = roleInfo[currentRole].nav[0][0];
-      render();
-      document.querySelector(".profile-name").textContent = profileName;
-      document.querySelector(".avatar").textContent = profileName.split(/\s+/).map(part=>part[0]).slice(0,2).join("").toUpperCase();
-      updateRoleDisplay(currentRole);
-      document.getElementById("profileRole").textContent = roleInfo[currentRole].label;
-      document.getElementById("profileReminder").hidden = false;
-      document.getElementById("onboarding").classList.remove("is-open");
-      document.getElementById("onboarding").setAttribute("aria-hidden","true");
-      document.getElementById("careApp").setAttribute("aria-hidden","false");
-      document.getElementById("careApp").removeAttribute("inert");
-      document.body.classList.remove("has-intro");
-      wizard.screen = "dashboard";
       if (window.CareSphereGuide) {
         window.CareSphereGuide.updateContext('home', currentRole);
         window.CareSphereGuide.updateVisibility?.();
@@ -3131,8 +3986,11 @@
       }
       if (draft && roleSteps[draft.role] && draft.values && typeof draft.values === "object") {
         wizard.role = draft.role;
+        wizard.inCreateAccountFlow = Boolean(draft.inCreateAccountFlow);
+        wizard.selectedMethod = draft.selectedMethod || null;
+        wizard.selectedRole = CARESPHERE_SELECTABLE_ROLES.includes(draft.selectedRole) ? draft.selectedRole : null;
         wizard.step = Number.isInteger(draft.step) && draft.step >= 0 && draft.step <= 6 ? draft.step : 0;
-        wizard.values = draft.values;
+        wizard.values = sanitizeDraftValues(draft.values);
         wizard.screen = "wizard";
         const onboarding = document.getElementById("onboarding");
         onboarding.classList.add("is-open");
@@ -3151,10 +4009,30 @@
     onboarding.addEventListener("click", event => {
       const target = event.target.closest("button");
       if (!target) return;
+      if (target.dataset.selectPublicRole) {
+        const chosenRole = target.dataset.selectPublicRole;
+        const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+          ? CARESPHERE_SELECTABLE_ROLES
+          : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
+        if (!selectableRoles.includes(chosenRole)) {
+          const errEl = document.getElementById("formError");
+          if (errEl) errEl.textContent = "Unrecognized role selection.";
+          return;
+        }
+        wizard.selectedRole = chosenRole;
+        wizard.role = chosenRole;
+        if (Array.isArray(wizard.demoSkippedSteps)) {
+          wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "choose-role");
+        }
+        renderOnboarding();
+        return;
+      }
       if (target.dataset.selectRole) {
         if (wizard.role !== target.dataset.selectRole) {
           wizard.values = {};
           wizard.step = 0;
+          wizard.verifiedRegistration = null;
+          wizard.otpChallenge = null;
         }
         wizard.role = target.dataset.selectRole;
         renderRolePicker();
@@ -3169,9 +4047,6 @@
         return;
       }
       switch (target.dataset.onboardingAction) {
-        case "skip":
-          skipInlineOnboarding();
-          break;
         case "welcome": {
           onboarding.classList.remove("is-open");
           onboarding.setAttribute("aria-hidden","true");
@@ -3190,12 +4065,181 @@
           onboarding.scrollTop = 0;
           break;
         case "start-role":
+          if (wizard.role === "patient" && !window.CareSphereAPI?.isAuthenticated?.() && !wizard.verifiedRegistration?.registrationToken) {
+            wizard.screen = "otp";
+            wizard.otpChallenge = null;
+            renderOnboarding();
+            onboarding.scrollTop = 0;
+            document.getElementById("wizardTitle")?.focus({preventScroll:true});
+            break;
+          }
+          if (wizard.role === "patient" && wizard.verifiedRegistration?.registrationToken && !wizard.values.fullName) {
+            wizard.screen = "choose-method";
+            renderOnboarding();
+            onboarding.scrollTop = 0;
+            document.getElementById("wizardTitle")?.focus({preventScroll:true});
+            break;
+          }
           wizard.step = wizard.values.fullName ? wizard.step : 0;
           wizard.screen = "wizard";
           renderOnboarding();
           onboarding.scrollTop = 0;
           document.getElementById("wizardTitle")?.focus({preventScroll:true});
           break;
+        case "reset-otp-mobile":
+          wizard.otpChallenge = null;
+          wizard.screen = "otp";
+          renderOnboarding();
+          break;
+        case "back-from-method":
+          wizard.screen = "roles";
+          renderRolePicker();
+          onboarding.scrollTop = 0;
+          break;
+        case "choose-method":
+        case "back-to-choose-method":
+          captureWizardValues();
+          wizard.screen = (wizard.verifiedRegistration?.registrationToken || wizard.demoSkippedSteps?.includes("otp-verify")) ? "choose-method" : "otp";
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        case "back-to-choose-role":
+          captureWizardValues();
+          wizard.screen = "choose-role";
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        case "aadhaar-kyc":
+          captureWizardValues();
+          wizard.screen = "aadhaar-kyc";
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        case "demo-skip-step": {
+          if (!Array.isArray(wizard.demoSkippedSteps)) wizard.demoSkippedSteps = [];
+          const recordSkip = (tag) => {
+            if (!wizard.demoSkippedSteps.includes(tag)) wizard.demoSkippedSteps.push(tag);
+          };
+          if (wizard.screen === "otp" && !wizard.otpChallenge) {
+            const nameVal = document.getElementById("otpFullNameInput")?.value?.trim();
+            const mobVal = document.getElementById("otpMobileInput")?.value?.trim();
+            if (nameVal) wizard.values.fullName = nameVal;
+            if (mobVal) wizard.values.mobile = mobVal;
+            recordSkip("otp-request");
+            wizard.otpChallenge = {
+              challengeId: null,
+              demoSkipped: true,
+              mobile: wizard.values.mobile || "Not entered",
+              maskedMobile: "Not verified (demo skipped)"
+            };
+          } else if (wizard.screen === "otp" && wizard.otpChallenge) {
+            recordSkip("otp-verify");
+            wizard.otpChallenge = null;
+            wizard.screen = "choose-method";
+          } else if (wizard.screen === "choose-method") {
+            recordSkip("choose-method");
+            wizard.screen = "choose-role";
+          } else if (wizard.screen === "choose-role") {
+            recordSkip("choose-role");
+            if (wizard.selectedMethod === "aadhaar") {
+              wizard.screen = "aadhaar-kyc";
+            } else {
+              wizard.step = 0;
+              wizard.screen = "wizard";
+            }
+          } else if (wizard.screen === "aadhaar-kyc") {
+            recordSkip("aadhaar-kyc");
+            wizard.step = 0;
+            wizard.screen = "wizard";
+          } else if (wizard.screen === "wizard" && wizard.step < 6) {
+            captureWizardValues();
+            recordSkip(`step-${wizard.step}`);
+            wizard.step += 1;
+          }
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        }
+        case "demo-exit":
+          onboarding.classList.remove("is-open");
+          onboarding.setAttribute("aria-hidden", "true");
+          openPatientDashboard();
+          showToast("Exited demonstration without creating an unverified account.");
+          break;
+        case "select-aadhaar-method":
+          wizard.selectedMethod = "aadhaar";
+          if (Array.isArray(wizard.demoSkippedSteps)) {
+            wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "choose-method");
+          }
+          wizard.screen = "choose-role";
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        case "select-manual-method":
+          wizard.selectedMethod = "manual";
+          wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+          if (Array.isArray(wizard.demoSkippedSteps)) {
+            wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "choose-method");
+          }
+          wizard.screen = "choose-role";
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        case "continue-after-role": {
+          const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+            ? CARESPHERE_SELECTABLE_ROLES
+            : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
+          if (!selectableRoles.includes(wizard.selectedRole)) {
+            const errEl = document.getElementById("formError");
+            if (errEl) errEl.textContent = "Please select a role before continuing.";
+            return;
+          }
+          wizard.role = wizard.selectedRole;
+          if (Array.isArray(wizard.demoSkippedSteps)) {
+            wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "choose-role");
+          }
+          if (wizard.selectedMethod === "aadhaar") {
+            wizard.screen = "aadhaar-kyc";
+          } else {
+            wizard.selectedMethod = "manual";
+            wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+            wizard.step = 0;
+            wizard.screen = "wizard";
+            if (wizard.verifiedRegistration?.mobile) {
+              wizard.values.mobile = wizard.verifiedRegistration.mobile;
+            }
+          }
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        }
+        case "switch-to-manual-method": {
+          const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
+            ? CARESPHERE_SELECTABLE_ROLES
+            : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
+          wizard.selectedMethod = "manual";
+          wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+          if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole) && !wizard.demoSkippedSteps?.includes("choose-role")) {
+            wizard.screen = "choose-role";
+          } else {
+            wizard.step = 0;
+            wizard.screen = "wizard";
+            if (wizard.verifiedRegistration?.mobile) {
+              wizard.values.mobile = wizard.verifiedRegistration.mobile;
+            }
+          }
+          renderOnboarding();
+          onboarding.scrollTop = 0;
+          document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          break;
+        }
         case "resume":
           wizard.screen = "wizard";
           renderOnboarding();
@@ -3209,23 +4253,175 @@
           onboarding.scrollTop = 0;
           document.getElementById("wizardTitle")?.focus({preventScroll:true});
           break;
-        case "save":
-          captureWizardValues();
-          try {
-            sessionStorage.setItem("caresphere-inline-onboarding-draft",JSON.stringify({role:wizard.role,step:wizard.step,values:wizard.values}));
-          } catch (error) {
-            console.error("CareSphere onboarding draft could not be saved in this browser tab.", error);
-          }
-          wizard.screen = "roles";
-          renderRolePicker();
-          onboarding.scrollTop = 0;
+        case "open-signin":
+          onboarding.classList.remove("is-open");
+          onboarding.setAttribute("aria-hidden", "true");
+          openModal("auth", { mode: "login" });
           break;
         case "dashboard":
           completeOnboarding();
           break;
       }
     });
-    onboarding.addEventListener("submit", event => {
+    onboarding.addEventListener("submit", async event => {
+      if (event.target.id === "wizardOtpRequestForm") {
+        event.preventDefault();
+        const form = event.target;
+        const formData = new FormData(form);
+        const fullName = String(formData.get("fullName") ?? wizard.values.fullName ?? "").trim();
+        const mobile = String(formData.get("mobile") || "").trim();
+        const errEl = document.getElementById("formError");
+        const btn = document.getElementById("wizardOtpRequestBtn");
+        if (btn?.disabled) return;
+        if (!fullName || fullName.length < 2) {
+          if (errEl) errEl.textContent = "Please enter your full name (at least 2 characters).";
+          return;
+        }
+        if (!mobile) {
+          if (errEl) errEl.textContent = "Mobile number is required.";
+          return;
+        }
+        wizard.values.fullName = fullName;
+        wizard.values.mobile = mobile;
+        if (errEl) errEl.textContent = "";
+        if (btn) { btn.disabled = true; btn.textContent = "Sending OTP..."; }
+        try {
+          const res = await window.CareSphereAPI.requestMobileOtp(mobile);
+          if (res.success && res.data?.challengeId) {
+            wizard.otpChallenge = {
+              challengeId: res.data.challengeId,
+              mobile,
+              maskedMobile: res.data.maskedMobile,
+              expiresInSeconds: res.data.expiresInSeconds,
+              devOtpPreview: res.data.devOtpPreview || null
+            };
+            renderOnboarding();
+          } else {
+            if (errEl) errEl.textContent = safeAuthErrorMessage(res.error, "Unable to send OTP verification code.");
+            if (btn) { btn.disabled = false; btn.textContent = "Send Verification Code →"; }
+          }
+        } catch (err) {
+          if (errEl) errEl.textContent = safeAuthErrorMessage(err, "Unable to connect to CareSphere OTP service.");
+          if (btn) { btn.disabled = false; btn.textContent = "Send Verification Code →"; }
+        }
+        return;
+      }
+
+      if (event.target.id === "wizardOtpVerifyForm") {
+        event.preventDefault();
+        const otp = String(new FormData(event.target).get("otp") || "").trim();
+        const errEl = document.getElementById("formError");
+        const btn = document.getElementById("wizardOtpVerifyBtn");
+        const ch = wizard.otpChallenge;
+        if (btn?.disabled) return;
+        if (!ch?.challengeId) {
+          if (errEl) errEl.textContent = "Step 1 was skipped in demo mode. Use Change name / mobile and Send Verification Code to verify for real.";
+          return;
+        }
+        if (!/^\d{6}$/.test(otp)) {
+          if (errEl) errEl.textContent = "Please enter the 6-digit verification code.";
+          return;
+        }
+        if (errEl) errEl.textContent = "";
+        if (btn) { btn.disabled = true; btn.textContent = "Verifying..."; }
+        try {
+          const res = await window.CareSphereAPI.verifyMobileOtp({
+            challengeId: ch.challengeId,
+            mobile: ch.mobile,
+            otp,
+            purpose: "REGISTRATION"
+          });
+          if (res.success && res.data?.flow === "NEW_REGISTRATION" && res.data?.registrationToken) {
+            wizard.otpChallenge = null;
+            if (Array.isArray(wizard.demoSkippedSteps)) {
+              wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "otp-request" && s !== "otp-verify");
+            }
+            wizard.verifiedRegistration = {
+              mobile: res.data.mobile,
+              maskedMobile: res.data.maskedMobile,
+              registrationToken: res.data.registrationToken,
+              aadhaarAvailable: Boolean(res.data.aadhaarAvailable),
+              aadhaarStatus: res.data.aadhaarStatus || null
+            };
+            wizard.selectedMethod = null;
+            wizard.selectedRole = null;
+            wizard.values.mobile = res.data.mobile;
+            wizard.screen = "choose-method";
+            renderOnboarding();
+            onboarding.scrollTop = 0;
+            document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          } else if (res.success && res.data?.flow === "EXISTING_LOGIN") {
+            wizard.otpChallenge = null;
+            wizard.verifiedRegistration = null;
+            serviceState.page = null;
+            completeOnboarding();
+            showToast("Signed in to your existing CareSphere account.");
+          } else {
+            if (errEl) errEl.textContent = safeAuthErrorMessage(res.error, "Invalid or expired OTP code.");
+            if (btn) { btn.disabled = false; btn.textContent = "Verify & Continue →"; }
+          }
+        } catch (err) {
+          if (errEl) errEl.textContent = safeAuthErrorMessage(err, "Unable to verify OTP code at this moment.");
+          if (btn) { btn.disabled = false; btn.textContent = "Verify & Continue →"; }
+        }
+        return;
+      }
+
+      if (event.target.id === "wizardAadhaarForm") {
+        event.preventDefault();
+        const formData = new FormData(event.target);
+        const consentAccepted = formData.get("aadhaarConsent") === "on";
+        const providerSessionToken = String(formData.get("providerSessionToken") || "").trim();
+        const errEl = document.getElementById("formError");
+        const btn = document.getElementById("wizardAadhaarVerifyBtn");
+        if (btn?.disabled) return;
+        if (!consentAccepted) {
+          if (errEl) errEl.textContent = "Please accept explicit consent before initiating Aadhaar verification.";
+          return;
+        }
+        if (!providerSessionToken) {
+          if (errEl) errEl.textContent = "Please provide an authorized KUA verification session token.";
+          return;
+        }
+        if (errEl) errEl.textContent = "";
+        if (btn) { btn.disabled = true; btn.textContent = "Verifying with UIDAI KUA..."; }
+        try {
+          const res = await window.CareSphereAPI.verifyAadhaarKyc({
+            registrationToken: wizard.verifiedRegistration?.registrationToken,
+            consentAccepted: true,
+            providerSessionToken
+          });
+          if (res.success && res.data?.kycVerified) {
+            const prefill = res.data.prefill && typeof res.data.prefill === "object" ? res.data.prefill : {};
+            const verifiedFields = ["mobile"];
+            for (const key of ["fullName", "dateOfBirth", "gender", "address", "pinCode", "state", "district", "city"]) {
+              if (prefill[key] && typeof prefill[key] === "string") {
+                wizard.values[key] = prefill[key];
+                verifiedFields.push(key);
+              }
+            }
+            wizard.selectedMethod = "aadhaar";
+            wizard.identityVerification = {
+              method: "aadhaar",
+              verifiedFields,
+              referenceId: res.data.verificationReferenceId || null
+            };
+            wizard.step = 0;
+            wizard.screen = "wizard";
+            renderOnboarding();
+            onboarding.scrollTop = 0;
+            document.getElementById("wizardTitle")?.focus({preventScroll:true});
+          } else {
+            if (errEl) errEl.textContent = safeAuthErrorMessage(res.error, "Authorized Aadhaar eKYC provider is unavailable. You can switch to Manual Registration.");
+            if (btn) { btn.disabled = false; btn.textContent = "Complete Authorized eKYC →"; }
+          }
+        } catch (err) {
+          if (errEl) errEl.textContent = safeAuthErrorMessage(err, "Unable to reach Aadhaar verification gateway. Please use Manual Registration.");
+          if (btn) { btn.disabled = false; btn.textContent = "Complete Authorized eKYC →"; }
+        }
+        return;
+      }
+
       if (event.target.id !== "wizardForm") return;
       event.preventDefault();
       submitWizardStep();
@@ -3477,7 +4673,35 @@
       const heading = sectionHeading(data.title, data.description);
       const rows = data.items.map((item, index) => `<article class="module-card"><span class="stat-icon ${["","teal","purple","orange"][index]}">${["▦","♧","✚","▤"][index]}</span><div><h3>${item[0]}</h3><p>${item[1]}</p></div><span class="status ${index === 2 ? "warning" : ""}">${index === 2 ? "Review" : "Demo"}</span></article>`).join("");
       const accessNotice = `<div class="screen-note"><strong>Verification pending — preview only.</strong> This sample dashboard does not grant access to patient records, dispatch, inventory changes, government controls or administrator permissions. A verified service must authorize every role-specific permission.</div>`;
-      return `${heading}${accessNotice}<section class="stats">${statCards(data.stats)}</section><div class="section-row"><h2>Today at a glance</h2><button class="text-link" type="button" data-action="refresh">Illustrative data&nbsp; ↻</button></div><section class="screen-grid">${rows}<div class="screen-note"><strong>One CareSphere network.</strong> Patients, clinicians, hospitals, emergency teams, blood banks and public health teams share the right information through one connected platform.</div></section>`;
+      const healthIntegrations = window.CareSphereAPI?.lastHealthCheck?.integrations || {};
+      const authUserRole = String(window.CareSphereAPI?.getUser?.()?.role || "").toUpperCase();
+      const hasAdminSession = Boolean(window.CareSphereAPI?.getToken?.() && ["ADMINISTRATOR", "GOVERNMENT"].includes(authUserRole));
+      const adminIntState = apiResourceState.integrations;
+      const liveSnapshot = adminIntState.snapshot;
+      const integrationCards = liveSnapshot && liveSnapshot.integrations
+        ? Object.values(liveSnapshot.integrations).map((adapter) => `
+            <div class="detail-fact">
+              <span>${escapeHtml(adapter.name || adapter.id)}</span>
+              <strong>${escapeHtml(adapter.status)}${adapter.blockingReason ? ` — ${escapeHtml(adapter.blockingReason)}` : ""}</strong>
+            </div>`).join("")
+        : `
+            <div class="detail-fact"><span>Hospital / HMS Sync</span><strong>${healthIntegrations.realTimeHospitalTelemetry ? "CONNECTED" : "Integration not configured"}</strong></div>
+            <div class="detail-fact"><span>108 / 112 CAD Dispatch</span><strong>${healthIntegrations.liveEmergency108Dispatch ? "CONNECTED" : "Local preview — no real dispatch"}</strong></div>
+            <div class="detail-fact"><span>ABDM / Aadhaar KYC</span><strong>${healthIntegrations.realAadhaarAbdmVerification ? "CONNECTED" : "Verification unavailable"}</strong></div>
+            <div class="detail-fact"><span>Shared Redis Rate Limiter</span><strong>${healthIntegrations.sharedRedisRateLimiting ? "CONNECTED" : "Integration not configured (local fallback)"}</strong></div>`;
+      const integrationPanel = ["admin", "government"].includes(currentRole) ? `
+        <section class="detail-panel" style="margin-top:16px;" aria-label="External integration readiness">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:15px;">External Integration Readiness (Non-PII)</h2>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="status warning">${liveSnapshot ? escapeHtml(liveSnapshot.overallStatus) : (healthIntegrations.realTimeHospitalTelemetry ? "Verified Live" : "Integration not configured")}</span>
+              ${hasAdminSession ? `<button class="button ghost small" type="button" data-action="verify-integrations" ${adminIntState.loading ? "disabled" : ""}>${adminIntState.loading ? "Checking..." : "↻ Verify Integrations"}</button>` : ""}
+            </div>
+          </div>
+          ${adminIntState.error ? `<p class="service-notice warning" style="margin:0 0 10px;">${escapeHtml(adminIntState.error)}</p>` : ""}
+          <div class="detail-facts">${integrationCards}</div>
+        </section>` : "";
+      return `${heading}${accessNotice}<section class="stats">${statCards(data.stats)}</section><div class="section-row"><h2>Today at a glance</h2><button class="text-link" type="button" data-action="refresh">Illustrative data&nbsp; ↻</button></div><section class="screen-grid">${rows}<div class="screen-note"><strong>One CareSphere network.</strong> Patients, clinicians, hospitals, emergency teams, blood banks and public health teams share the right information through one connected platform.</div></section>${integrationPanel}`;
     }
 
     function renderPredictAI() {
@@ -3498,14 +4722,25 @@
       const refreshAction = isDoctor ? "refresh-doctors" : isBlood ? "refresh-blood" : isMedicine ? "refresh-medicines" : isAmbulance ? "refresh-ambulances" : isRecords ? "refresh-records" : "refresh-hospitals";
       const retryAction = isDoctor ? "retry-doctors" : isBlood ? "retry-blood" : isMedicine ? "retry-medicines" : isAmbulance ? "retry-ambulances" : isRecords ? "retry-records" : "retry-hospitals";
       const entityLabel = isDoctor ? "Clinicians" : isBlood ? "Blood Inventory" : isMedicine ? "Medicine Inventory" : isAmbulance ? "Ambulance Fleet" : isRecords ? "Health Vault" : "Registry";
+      const integrations = window.CareSphereAPI?.lastHealthCheck?.integrations || {};
+      const extLabel = isAmbulance && !integrations.liveEmergency108Dispatch
+        ? "Local preview — no real dispatch"
+        : isRecords && !integrations.realAadhaarAbdmVerification
+        ? "Verification unavailable"
+        : !integrations.realTimeHospitalTelemetry
+        ? "Integration not configured"
+        : "Verified Live Feed";
 
       if (state.source === "api") {
+        const fetchedAtMs = state.lastFetchTimestampMs || 0;
+        const isStale = fetchedAtMs > 0 && (Date.now() - fetchedAtMs > 15 * 60 * 1000);
+        const staleTag = isStale ? ' · <span style="color:#B45309;font-weight:600;">Data may be stale</span>' : "";
         return `
           <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
             <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
               <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;flex-shrink:0;"></span>
               <div>
-                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")}).</div>
+                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")})${staleTag} · <span>${escapeHtml(extLabel)}</span>.</div>
                 <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Local PostgreSQL registry only — external live hospital HMS telemetry, e-RaktKosh, ABDM/Aadhaar, and live 108/112 CAD dispatch remain inactive.</div>
               </div>
             </div>
@@ -3518,7 +4753,7 @@
           <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
             <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#F59E0B;display:inline-block;flex-shrink:0;"></span>
             <div>
-              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — demonstrating offline sample figures (Update time unavailable).</div>
+              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — Data may be stale (${escapeHtml(extLabel)}).</div>
               <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Illustrative offline data only. Start or reconnect the CareSphere backend for PostgreSQL records.</div>
             </div>
           </div>
@@ -4244,8 +5479,9 @@
           <strong>Dispatch Error:</strong> ${escapeHtml(dispatchError)}
         </div>` : "";
 
+      const dispatchLive = Boolean(window.CareSphereAPI?.lastHealthCheck?.integrations?.liveEmergency108Dispatch);
       return `${sectionHeading("Emergency Ambulance Request", `Unit: ${escapeHtml(a.id)} (${escapeHtml(a.type)}) · Provider: ${escapeHtml(a.provider)}`)}${serviceBackLink("Back to ambulances")}
-        <p class="service-notice warning"><strong>Emergency Notice:</strong> Submitting transmits an emergency dispatch order to the municipal response fleet and prepares hospital triage. If symptoms are critical, dial 108 or 112 immediately and keep your phone free.</p>
+        <p class="service-notice warning"><strong>${dispatchLive ? "Emergency Notice:" : "Local preview — no real dispatch:"}</strong> ${dispatchLive ? "Submitting transmits a dispatch request to the configured emergency CAD endpoint." : "External 108/112 CAD dispatch integration is not configured; submitting saves a local portal record only."} If symptoms are critical, dial <strong>108</strong> or <strong>112</strong> immediately and keep your phone free.</p>
         ${errorNotice}
         <form class="detail-panel" id="ambulanceRequestForm">
           <h2>Request &amp; Triage Details</h2>
@@ -4344,20 +5580,27 @@
           <button class="button small" type="button" data-action="retry-records" style="margin-left:12px;">Retry</button>
         </div>` : "";
 
+      const authState = window.CareSphereAPI?.getAuthState
+        ? window.CareSphereAPI.getAuthState()
+        : { authenticated: Boolean(window.CareSphereAPI?.getToken() && window.CareSphereAPI?.getUser()), user: window.CareSphereAPI?.getUser() };
       const isLiveVault = apiResourceState.records.source === "api";
-      const isSignedIn = Boolean(window.CareSphereAPI && window.CareSphereAPI.getToken());
-      const currentUserRole = window.CareSphereAPI?.getUser()?.role || null;
+      const isSignedIn = Boolean(authState.authenticated);
+      const currentUserRole = authState.user?.role || null;
       const isRestrictedNonPatient = isSignedIn && !isLiveVault && currentUserRole && currentUserRole !== "PATIENT";
       const vaultTitle = isLiveVault
         ? `🔒 Private Citizen Health Vault · Encrypted & Node Synchronized`
         : isRestrictedNonPatient
           ? `🔒 Health Vault Restricted · Patient Ownership Enforced`
-          : `🔒 Private Citizen Health Vault · Sign In Required`;
+          : isSignedIn
+            ? `🔒 Private Citizen Health Vault · Patient Session Active`
+            : `🔒 Private Citizen Health Vault · Sign In Required`;
       const vaultDescription = isLiveVault
         ? `Your medical records are strictly private, encrypted at rest, and never stored in browser localStorage or sessionStorage. Doctors can view records only when you generate a temporary 6-digit pass, or in a logged emergency break-glass event.`
         : isRestrictedNonPatient
           ? `Signed in as ${escapeHtml(currentUserRole)}. For patient privacy, only the owning registered PATIENT can open the personal Health Vault or browse patient records.`
-          : `Medical records are strictly private and never stored in localStorage or sessionStorage. Sign in or create a Patient account to access, upload, and manage your encrypted personal health records. Showing sample demonstration baseline below until signed in.`;
+          : isSignedIn
+            ? `You are signed in as ${escapeHtml(authState.user?.profile?.fullName || authState.user?.mobile || "Patient")}. Retrieving your encrypted records from CareSphere.`
+            : `Medical records are strictly private and never stored in localStorage or sessionStorage. Sign in or create a Patient account to access, upload, and manage your encrypted personal health records. Showing sample demonstration baseline below until signed in.`;
       const vaultAuthBar = !isSignedIn ? `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 16px;margin-bottom:14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:13px;">
           <span><strong>Patient Authentication Required:</strong> Sign in to unlock your persistent Health Vault, real file uploads, and clinician access passes.</span>
@@ -4690,8 +5933,11 @@
 
     function renderProfileAndSettings() {
       const api = window.CareSphereAPI;
-      const token = api ? api.getToken() : null;
-      const user = api && token ? api.getUser() : null;
+      const authState = api?.getAuthState
+        ? api.getAuthState()
+        : { authenticated: Boolean(api?.getToken() && api?.getUser()), token: api?.getToken(), user: api?.getUser() };
+      const token = authState.token;
+      const user = authState.authenticated ? authState.user : null;
       const pState = apiResourceState.profile;
       const appPrefs = window.CareSpherePreferences
         ? window.CareSpherePreferences.getPreferences()
@@ -5176,7 +6422,13 @@
     }
     function showToast(message) {
       const overlays = document.getElementById("overlays");
-      overlays.innerHTML = `<div class="toast" role="status">${message}</div>`;
+      if (!overlays) return;
+      overlays.innerHTML = "";
+      const toast = document.createElement("div");
+      toast.className = "toast";
+      toast.setAttribute("role", "status");
+      toast.textContent = safeAuthErrorMessage(message, String(message || ""));
+      overlays.appendChild(toast);
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { overlays.innerHTML = ""; }, 2600);
     }
@@ -5289,70 +6541,114 @@
           </form>
         </section></div>`;
       } else if (kind === "auth") {
-        const mode = data.mode === "register" ? "register" : "login";
-        const activeCityId = getActiveCity().id || "bengaluru";
+        const mode = ["otp", "forgot"].includes(data.mode) ? data.mode : "login";
+        const modalOtp = data.otpChallenge || null;
+        const forgotOtp = data.forgotChallenge || null;
+        const prefillIdentifier = typeof data.prefillIdentifier === "string" ? data.prefillIdentifier : "";
+        const successNotice = typeof data.successNotice === "string" && data.successNotice.trim()
+          ? `<div role="status" style="color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;">${escapeHtml(data.successNotice)}</div>`
+          : "";
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <div class="modal-head">
             <div>
-              <div class="modal-eyebrow">CARESPHERE CITIZEN ACCESS</div>
-              <h2 id="modalTitle">${mode === "register" ? "Create Patient Account" : "Sign In to CareSphere"}</h2>
-              <p>${mode === "register"
-                ? "Public registration creates a Citizen Patient account. Emergency SOS and public hospital lookups remain accessible without login."
-                : "Sign in with your registered mobile number or email to access your personal Health Vault."}</p>
+              <div class="modal-eyebrow">CARESPHERE EXISTING ACCOUNT SIGN IN</div>
+              <h2 id="modalTitle">${mode === "otp" ? "Sign In with Mobile OTP" : mode === "forgot" ? "Reset Your Password" : "Sign In to CareSphere"}</h2>
+              <p>${mode === "otp"
+                ? "Enter your registered mobile number to verify via OTP and go directly to your dashboard."
+                : mode === "forgot"
+                  ? "Verify your registered mobile number with a single-use OTP to set a new password and revoke old sessions."
+                  : "Sign in with your registered mobile number or email to access your CareSphere dashboard and Health Vault."}</p>
             </div>
             <button class="close-button" type="button" aria-label="Close" data-action="close">×</button>
           </div>
-          <div style="display:flex;gap:8px;margin-bottom:14px;">
-            <button class="button small ${mode === "login" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="login">Sign In</button>
-            <button class="button small ${mode === "register" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="register">Create Patient Account</button>
+          <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+            <button class="button small ${mode === "login" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="login">Password Sign In</button>
+            <button class="button small ${mode === "otp" ? "" : "secondary"}" type="button" data-action="switch-auth-mode" data-auth-mode="otp">Mobile OTP</button>
           </div>
-          ${mode === "login" ? `
-          <form id="patientLoginForm">
+          ${successNotice}
+          ${mode === "otp" ? (!modalOtp ? `
+          <form id="modalOtpRequestForm" novalidate>
+            <div class="req-legend"><span class="required-star">*</span> Existing users only · Verifies via server-side OTP</div>
+            <label class="form-field"><span>Registered Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="mobile" type="tel" placeholder="+91 98450 12345" required autocomplete="tel">
+            </label>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="otp-verify" aria-label="Skip Mobile OTP request step">Skip</button>
+              <button class="button" type="submit" id="authSubmitBtn">Send OTP</button>
+            </div>
+          </form>` : `
+          <form id="modalOtpVerifyForm" data-challenge-id="${escapeHtml(modalOtp.challengeId || "")}" data-otp-mobile="${escapeHtml(modalOtp.mobile || "")}" novalidate>
+            <p style="font-size:13px;color:#334155;margin-top:0;">Enter the 6-digit code prepared for <strong>${escapeHtml(modalOtp.maskedMobile)}</strong>.</p>
+            ${modalOtp.devOtpPreview ? `<div class="otp-dev-banner"><strong>Local Dev Preview (SMS not connected):</strong> Code <code>${escapeHtml(modalOtp.devOtpPreview)}</code></div>` : ""}
+            <label class="form-field"><span>6-Digit OTP <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit OTP" required autocomplete="one-time-code">
+            </label>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="otp">Change Number</button>
+              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="forgot" aria-label="Skip OTP verification step">Skip</button>
+              <button class="button" type="submit" id="authSubmitBtn">Verify &amp; Sign In</button>
+            </div>
+          </form>`) : mode === "forgot" ? (!forgotOtp ? `
+          <form id="modalForgotRequestForm" novalidate>
+            <div class="req-legend"><span class="required-star">*</span> Verify registered mobile number via OTP</div>
+            <label class="form-field"><span>Registered Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="mobile" type="tel" value="${escapeHtml(prefillIdentifier)}" placeholder="+91 98450 12345" required autocomplete="tel">
+            </label>
+            <p style="font-size:12px;color:#64748B;margin:8px 0 0;">Password reset verifies your registered mobile via OTP and invalidates older sessions. If you only signed up with email, contact your CareSphere administrator.</p>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin:10px 0;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="login">← Back to Sign In</button>
+              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="forgot-reset" aria-label="Skip Forgot Password OTP request step">Skip</button>
+              <button class="button" type="submit" id="authSubmitBtn">Send Reset OTP</button>
+            </div>
+          </form>` : `
+          <form id="modalForgotResetForm" data-challenge-id="${escapeHtml(forgotOtp.challengeId || "")}" data-otp-mobile="${escapeHtml(forgotOtp.mobile || "")}" novalidate>
+            <p style="font-size:13px;color:#334155;margin-top:0;">Enter the 6-digit code prepared for <strong>${escapeHtml(forgotOtp.maskedMobile)}</strong> and choose your new password.</p>
+            ${forgotOtp.devOtpPreview ? `<div class="otp-dev-banner"><strong>Local Dev Preview (SMS not connected):</strong> Code <code>${escapeHtml(forgotOtp.devOtpPreview)}</code></div>` : ""}
+            <label class="form-field"><span>6-Digit OTP <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit OTP" required autocomplete="one-time-code">
+            </label>
+            <label class="form-field"><span>New Password (min 8 chars, letter + number/symbol) <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="newPassword" type="password" minlength="8" placeholder="Enter new password" required autocomplete="new-password">
+            </label>
+            <label class="form-field"><span>Confirm New Password <span class="required-star" aria-hidden="true">*</span></span>
+              <input name="confirmPassword" type="password" minlength="8" placeholder="Re-enter new password" required autocomplete="new-password">
+            </label>
+            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
+            <div class="modal-actions">
+              <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="forgot">Change Number</button>
+              <button class="button secondary" type="button" data-action="close" aria-label="Exit Sign In demonstration">Exit Demo</button>
+              <button class="button" type="submit" id="authSubmitBtn">Reset Password</button>
+            </div>
+          </form>`) : `
+          <form id="patientLoginForm" novalidate>
             <div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>
             <label class="form-field"><span>Mobile Number or Email <span class="required-star" aria-hidden="true">*</span></span>
-              <input name="identifier" type="text" placeholder="e.g. +91 98450 12345 or patient@caresphere.gov.in" required autocomplete="username">
+              <input name="identifier" type="text" value="${escapeHtml(prefillIdentifier)}" placeholder="e.g. +91 98450 12345 or patient@caresphere.gov.in" required autocomplete="username">
             </label>
-            <label class="form-field"><span>Password <span class="required-star" aria-hidden="true">*</span></span>
+            <label class="form-field">
+              <span style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
+                <span>Password <span class="required-star" aria-hidden="true">*</span></span>
+                <!-- Why Forgot Password is used: allows an existing user who cannot recall their password to recover access cleanly via server-verified mobile OTP (/api/auth/password/reset), immediately revoking older JWT sessions without exposing unregistered accounts. -->
+                <button type="button" id="forgotPasswordLink" class="auth-forgot-link" data-action="switch-auth-mode" data-auth-mode="forgot" title="Recover account access via verified mobile OTP and revoke prior sessions">Forgot password?</button>
+              </span>
               <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
             </label>
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
-            <p style="font-size:12px;color:#64748B;">🔒 Session tokens are scoped to this browser tab via <code>sessionStorage</code> and cleared automatically on Sign Out or expiry.</p>
+            <p style="font-size:12px;color:#64748B;">🔒 Session tokens stay strictly in this browser tab via <code>sessionStorage</code>. Use <strong>Forgot password?</strong> to recover a locked-out password via OTP and revoke old sessions.</p>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
+              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="otp" aria-label="Skip Password Sign In step">Skip</button>
               <button class="button" type="submit" id="authSubmitBtn">Sign In</button>
             </div>
-          </form>` : `
-          <form id="patientRegisterForm">
-            <div class="req-legend"><span class="required-star">*</span> Public registration assigns Patient role only</div>
-            <label class="form-field"><span>Full Name <span class="required-star" aria-hidden="true">*</span></span>
-              <input name="fullName" type="text" placeholder="e.g. Aarav Mehta" required autocomplete="name">
-            </label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-              <label class="form-field"><span>Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
-                <input name="mobile" type="tel" placeholder="+91 98450 00000" required autocomplete="tel">
-              </label>
-              <label class="form-field"><span>Email (optional)</span>
-                <input name="email" type="email" placeholder="you@example.com" autocomplete="email">
-              </label>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-              <label class="form-field"><span>Password (min 6 characters) <span class="required-star" aria-hidden="true">*</span></span>
-                <input name="password" type="password" minlength="6" placeholder="At least 6 characters" required autocomplete="new-password">
-              </label>
-              <label class="form-field"><span>PIN Code</span>
-                <input name="pinCode" type="text" pattern="[0-9]{6}" maxlength="6" placeholder="560001">
-              </label>
-            </div>
-            <label class="form-field"><span>Address <span class="required-star" aria-hidden="true">*</span></span>
-              <input name="address" type="text" placeholder="Street, locality, Bengaluru" required autocomplete="street-address">
-            </label>
-            <input type="hidden" name="cityId" value="${escapeHtml(activeCityId)}">
-            <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
-            <div class="modal-actions">
-              <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button" type="submit" id="authSubmitBtn">Create Patient Account</button>
-            </div>
           </form>`}
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#475569;">
+            <span>Don’t have a CareSphere account yet?</span>
+            <button class="button small secondary" type="button" data-action="open-create-account">Create Account</button>
+          </div>
         </section></div>`;
       } else if (kind === "sim-beds") {
         const hospital = serviceHospitals.find(h => h.id === data.hospitalId) || serviceHospitals[0];
@@ -5540,6 +6836,9 @@
           fetchMyProfileFromAPI();
         }
         render();
+      } else if (target.dataset.action === "verify-integrations") {
+        showToast("Running authenticated integration readiness verification...");
+        fetchAdminIntegrationsFromAPI(true);
       } else if (target.dataset.action === "change-city") openCityModal();
       else if (target.dataset.action === "set-city-bengaluru") setActiveCity("bengaluru");
       else if (target.dataset.action === "refresh-hospitals") {
@@ -5732,8 +7031,47 @@
         fetchMyProfileFromAPI(true);
       }
       else if (target.dataset.action === "open-login") openModal("auth", { mode: "login" });
-      else if (target.dataset.action === "open-register") openModal("auth", { mode: "register" });
-      else if (target.dataset.action === "switch-auth-mode") openModal("auth", { mode: target.dataset.authMode === "register" ? "register" : "login" });
+      else if (target.dataset.action === "open-register" || target.dataset.action === "open-create-account") {
+        startCreateAccountFlow();
+      }
+      else if (target.dataset.action === "switch-auth-mode") {
+        const nextMode = ["otp", "forgot"].includes(target.dataset.authMode) ? target.dataset.authMode : "login";
+        const typedIdentifier = document.querySelector('#patientLoginForm [name="identifier"]')?.value?.trim() || "";
+        openModal("auth", {
+          mode: nextMode,
+          ...(nextMode === "forgot" && /^[+\d\s()-]{6,}$/.test(typedIdentifier) ? { prefillIdentifier: typedIdentifier } : {})
+        });
+      }
+      else if (target.dataset.action === "skip-auth-demo") {
+        const skipTarget = target.dataset.skipTarget;
+        if (skipTarget === "otp") {
+          openModal("auth", { mode: "otp" });
+        } else if (skipTarget === "otp-verify") {
+          const typedMob = document.querySelector('#modalOtpRequestForm [name="mobile"]')?.value?.trim() || "";
+          openModal("auth", {
+            mode: "otp",
+            otpChallenge: {
+              challengeId: null,
+              demoSkipped: true,
+              mobile: typedMob || "Not entered",
+              maskedMobile: "Not verified (demo skipped)"
+            }
+          });
+        } else if (skipTarget === "forgot") {
+          openModal("auth", { mode: "forgot" });
+        } else if (skipTarget === "forgot-reset") {
+          const typedMob = document.querySelector('#modalForgotRequestForm [name="mobile"]')?.value?.trim() || "";
+          openModal("auth", {
+            mode: "forgot",
+            forgotChallenge: {
+              challengeId: null,
+              demoSkipped: true,
+              mobile: typedMob || "Not entered",
+              maskedMobile: "Not verified (demo skipped)"
+            }
+          });
+        }
+      }
       else if (target.dataset.action === "logout") {
         if (window.CareSphereAPI) {
           window.CareSphereAPI.logout().finally(() => {
@@ -5961,6 +7299,71 @@
           apiResourceState.ambulances.dispatchError = "CareSphere API client not loaded. Dial 108 or 112 immediately.";
           render();
         }
+      } else if (event.target.id === "modalOtpRequestForm") {
+        event.preventDefault();
+        const mobile = String(new FormData(event.target).get("mobile") || "").trim();
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+        if (submitBtn?.disabled) return;
+        const showErr = (msg) => {
+          if (errEl) {
+            errEl.textContent = safeAuthErrorMessage(msg, "Unable to send OTP verification code.");
+            errEl.style.display = "block";
+          }
+        };
+        if (!mobile) { showErr("Mobile number is required."); return; }
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Sending OTP..."; }
+        window.CareSphereAPI.requestMobileOtp(mobile).then(res => {
+          if (res.success && res.data?.challengeId) {
+            openModal("auth", {
+              mode: "otp",
+              otpChallenge: {
+                challengeId: res.data.challengeId,
+                mobile,
+                maskedMobile: res.data.maskedMobile,
+                devOtpPreview: res.data.devOtpPreview || null
+              }
+            });
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Send OTP"; }
+            showErr(res);
+          }
+        }).catch(err => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Send OTP"; }
+          showErr(safeAuthErrorMessage(err, "Unable to reach CareSphere OTP service."));
+        });
+      } else if (event.target.id === "modalOtpVerifyForm") {
+        event.preventDefault();
+        const form = event.target;
+        const otp = String(new FormData(form).get("otp") || "").trim();
+        const challengeId = form.dataset.challengeId;
+        const mobile = form.dataset.otpMobile;
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+        if (submitBtn?.disabled) return;
+        const showErr = (msg) => {
+          if (errEl) {
+            errEl.textContent = safeAuthErrorMessage(msg, "Invalid or expired OTP.");
+            errEl.style.display = "block";
+          }
+        };
+        if (!challengeId) { showErr("Previous step was skipped in demo mode. Use Change Number and Send OTP to verify for real."); return; }
+        if (!/^\d{6}$/.test(otp)) { showErr("Please enter the 6-digit OTP."); return; }
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Verifying..."; }
+        window.CareSphereAPI.verifyMobileOtp({ challengeId, mobile, otp, purpose: "SIGNIN" }).then(res => {
+          if (res.success && res.data?.flow === "EXISTING_LOGIN" && res.authenticated) {
+            finishAuthenticatedNavigation();
+            showToast("Signed in directly to your existing CareSphere account.");
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Verify & Sign In"; }
+            showErr(res);
+          }
+        }).catch(err => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Verify & Sign In"; }
+          showErr(safeAuthErrorMessage(err, "Unable to verify OTP code."));
+        });
       } else if (event.target.id === "patientLoginForm") {
         event.preventDefault();
         const form = event.target;
@@ -5969,10 +7372,11 @@
         const password = String(values.get("password") || "");
         const errEl = document.getElementById("authFormError");
         const submitBtn = document.getElementById("authSubmitBtn");
+        if (submitBtn?.disabled) return;
 
         const showAuthError = (msg) => {
           if (errEl) {
-            errEl.textContent = msg;
+            errEl.textContent = safeAuthErrorMessage(msg, "Invalid credentials. Please verify your mobile/email and password.");
             errEl.style.display = "block";
           }
         };
@@ -5993,87 +7397,98 @@
         }
 
         window.CareSphereAPI.login(identifier, password).then(res => {
-          if (res.success && res.data?.token) {
-            document.getElementById("overlays").innerHTML = "";
-            syncPreferencesOnUserSession(res.data.user);
-            updateAuthUI();
-            fetchMedicalRecordsFromAPI(true);
-            if (serviceState.page === "profile") fetchMyProfileFromAPI(true);
-            render();
+          if (res.success && res.authenticated) {
+            finishAuthenticatedNavigation();
             showToast("Signed in to CareSphere successfully.");
           } else {
             if (submitBtn) {
               submitBtn.disabled = false;
               submitBtn.textContent = "Sign In";
             }
-            showAuthError(res.error || "Invalid credentials. Please verify your mobile/email and password.");
+            showAuthError(res);
           }
-        }).catch(() => {
+        }).catch(err => {
           if (submitBtn) {
             submitBtn.disabled = false;
             submitBtn.textContent = "Sign In";
           }
-          showAuthError("Unable to reach CareSphere authentication server.");
+          showAuthError(safeAuthErrorMessage(err, "Unable to reach CareSphere authentication server."));
         });
-      } else if (event.target.id === "patientRegisterForm") {
+      } else if (event.target.id === "modalForgotRequestForm") {
         event.preventDefault();
-        const form = event.target;
-        const values = new FormData(form);
-        const fullName = String(values.get("fullName") || "").trim();
-        const mobile = String(values.get("mobile") || "").trim();
-        const email = String(values.get("email") || "").trim() || undefined;
-        const password = String(values.get("password") || "");
-        const pinCode = String(values.get("pinCode") || "").trim() || "560001";
-        const address = String(values.get("address") || "").trim();
-        const cityId = String(values.get("cityId") || "bengaluru").trim();
+        const mobile = String(new FormData(event.target).get("mobile") || "").trim();
         const errEl = document.getElementById("authFormError");
         const submitBtn = document.getElementById("authSubmitBtn");
-
-        const showAuthError = (msg) => {
+        if (submitBtn?.disabled) return;
+        const showErr = (msg) => {
           if (errEl) {
-            errEl.textContent = msg;
+            errEl.textContent = safeAuthErrorMessage(msg, "Unable to send password reset code.");
             errEl.style.display = "block";
           }
         };
-
-        if (!fullName || !mobile || !address || password.length < 6) {
-          showAuthError("Full name, mobile number, address, and password (min 6 characters) are required.");
-          return;
-        }
-        if (!window.CareSphereAPI) {
-          showAuthError("CareSphere API client unavailable.");
-          return;
-        }
-
+        if (!mobile) { showErr("Registered mobile number is required."); return; }
         if (errEl) errEl.style.display = "none";
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = "Creating account...";
-        }
-
-        // Patient registration never sends or assigns privileged roles
-        window.CareSphereAPI.register({ fullName, mobile, email, password, pinCode, address, cityId }).then(res => {
-          if (res.success && res.data?.token) {
-            document.getElementById("overlays").innerHTML = "";
-            syncPreferencesOnUserSession(res.data.user);
-            updateAuthUI();
-            fetchMedicalRecordsFromAPI(true);
-            if (serviceState.page === "profile") fetchMyProfileFromAPI(true);
-            render();
-            showToast("Patient account created and signed in.");
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Sending OTP..."; }
+        window.CareSphereAPI.requestMobileOtp(mobile).then(res => {
+          if (res.success && res.data?.challengeId) {
+            openModal("auth", {
+              mode: "forgot",
+              forgotChallenge: {
+                challengeId: res.data.challengeId,
+                mobile,
+                maskedMobile: res.data.maskedMobile,
+                devOtpPreview: res.data.devOtpPreview || null
+              }
+            });
           } else {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = "Create Patient Account";
-            }
-            showAuthError(res.error || "Registration failed. Please check your details and try again.");
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Send Reset OTP"; }
+            showErr(res);
           }
-        }).catch(() => {
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = "Create Patient Account";
+        }).catch(err => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Send Reset OTP"; }
+          showErr(safeAuthErrorMessage(err, "Unable to reach CareSphere OTP service."));
+        });
+      } else if (event.target.id === "modalForgotResetForm") {
+        event.preventDefault();
+        const form = event.target;
+        const values = new FormData(form);
+        const otp = String(values.get("otp") || "").trim();
+        const newPassword = String(values.get("newPassword") || "");
+        const confirmPassword = String(values.get("confirmPassword") || "");
+        const challengeId = form.dataset.challengeId;
+        const mobile = form.dataset.otpMobile;
+        const errEl = document.getElementById("authFormError");
+        const submitBtn = document.getElementById("authSubmitBtn");
+        if (submitBtn?.disabled) return;
+        const showErr = (msg) => {
+          if (errEl) {
+            errEl.textContent = safeAuthErrorMessage(msg, "Unable to reset password.");
+            errEl.style.display = "block";
           }
-          showAuthError("Unable to reach CareSphere registration server.");
+        };
+        if (!challengeId) { showErr("Previous step was skipped in demo mode. Use Change Number and Send Reset OTP to verify for real."); return; }
+        if (!/^\d{6}$/.test(otp)) { showErr("Please enter the 6-digit verification code."); return; }
+        if (!/^(?=.*[A-Za-z])(?=.*[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,128}$/.test(newPassword)) {
+          showErr("New password must be at least 8 characters and include a letter and a number or symbol.");
+          return;
+        }
+        if (newPassword !== confirmPassword) { showErr("New password and confirmation do not match."); return; }
+        if (errEl) errEl.style.display = "none";
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Resetting..."; }
+        window.CareSphereAPI.resetPasswordWithOtp({ challengeId, mobile, otp, newPassword }).then(res => {
+          if (res.success && res.data?.passwordReset) {
+            openModal("auth", {
+              mode: "login",
+              prefillIdentifier: mobile,
+              successNotice: "Password updated and old sessions revoked. Sign in with your new password."
+            });
+          } else {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Reset Password"; }
+            showErr(res);
+          }
+        }).catch(err => {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Reset Password"; }
+          showErr(safeAuthErrorMessage(err, "Unable to reset password right now."));
         });
       } else if (event.target.id === "patientProfileForm") {
         event.preventDefault();
@@ -6533,6 +7948,53 @@
     }
 
     if (window.CareSphereAPI) {
+      let lastNotifiedAuthUserId = window.CareSphereAPI.getAuthState?.()?.user?.id || null;
+      window.CareSphereAPI.onAuthChange((authState, reason) => {
+        if (reason === "subscribe") {
+          updateAuthUI();
+          return;
+        }
+        if (authState.authenticated && authState.user) {
+          syncPreferencesOnUserSession(authState.user);
+          updateAuthUI();
+          const switchedUser = authState.user.id !== lastNotifiedAuthUserId;
+          lastNotifiedAuthUserId = authState.user.id;
+          if (reason === "login" || reason === "register" || reason === "restored" || switchedUser) {
+            if (authState.user.role === "PATIENT") {
+              fetchMedicalRecordsFromAPI(true);
+              fetchMyAppointmentsFromAPI(true);
+            }
+            if (serviceState.page === "profile" || reason === "login" || reason === "register") {
+              fetchMyProfileFromAPI(true);
+            }
+          }
+          render();
+        } else {
+          lastNotifiedAuthUserId = null;
+          memoryMedicalRecordsCache = null;
+          apiResourceState.appointments = { loading: false, items: [], error: null, loadedForUserId: null };
+          apiResourceState.records = {
+            ...apiResourceState.records,
+            loading: false,
+            error: null,
+            source: "baseline",
+            lastFetchTime: null,
+            grants: [],
+            emergencyGrants: [],
+            history: []
+          };
+          currentRole = "patient";
+          activeNav = roleInfo.patient.nav[0][0];
+          updateAuthUI();
+          render();
+          if (reason === "expired") {
+            showToast("Your session has expired. Please sign in again.");
+          }
+        }
+      });
+
+      window.CareSphereAPI.restoreSession().catch(() => {});
+
       window.CareSphereAPI.onStatusChange((online, details) => {
         updateApiStatusUI(online, details);
         if (online && apiResourceState.hospitals.source !== "api") {
@@ -6550,22 +8012,11 @@
         if (online && apiResourceState.ambulances.source !== "api") {
           fetchAmbulancesFromAPI(getActiveCity().id);
         }
-        if (online && apiResourceState.records.source !== "api") {
-          fetchMedicalRecordsFromAPI();
-        }
-        if (online && window.CareSphereAPI.getToken()) {
-          window.CareSphereAPI.getMe().then(meRes => {
-            if (meRes.success && meRes.data) {
-              window.CareSphereAPI.setUser(meRes.data);
-              syncPreferencesOnUserSession(meRes.data);
-              updateAuthUI();
-              render();
-            } else if (meRes.status === 401) {
-              clearAuthenticatedUiState();
-              render();
-              showToast("Your session has expired. Please sign in again.");
-            }
-          }).catch(() => {});
+        if (online && window.CareSphereAPI.isAuthenticated?.()) {
+          if (apiResourceState.records.source !== "api") {
+            fetchMedicalRecordsFromAPI();
+          }
+          window.CareSphereAPI.restoreSession().catch(() => {});
         } else {
           updateAuthUI();
         }
@@ -6650,9 +8101,8 @@
         }
       }
     });
-    document.getElementById("continueButton")?.addEventListener("click", enterCareSphere);
+    document.getElementById("continueButton")?.addEventListener("click", startCreateAccountFlow);
     document.getElementById("splashSignInBtn")?.addEventListener("click", () => {
-      openPatientDashboard();
       openModal("auth", { mode: "login" });
     });
     document.getElementById("brandLogoBtn")?.addEventListener("click", (e) => { e.preventDefault(); replayIntroAnimation(); });
@@ -6669,14 +8119,9 @@
     updateAuthUI();
     const dashboardRequested = new URLSearchParams(window.location.search).get("dashboard") === "1";
     if (dashboardRequested) {
-      let profile = null;
-      try {
-        profile = JSON.parse(sessionStorage.getItem("caresphere-profile") || "null");
-      } catch (error) {
-        console.error("CareSphere profile preview could not be read from this browser tab.", error);
-      }
-      if (profile && roleInfo[profile.role]) {
-        currentRole = profile.role;
+      const authState = window.CareSphereAPI?.getAuthState?.();
+      if (authState?.authenticated && authState.user?.role) {
+        currentRole = mapBackendRoleToViewRole(authState.user.role);
         activeNav = roleInfo[currentRole].nav[0][0];
       }
       const navParam = new URLSearchParams(window.location.search).get("nav");

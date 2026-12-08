@@ -1,4 +1,5 @@
 const { error } = require("../utils/response");
+const { parseRedisConfig, RedisRespClient } = require("../config/redisClient");
 
 /**
  * Extracts normalized client network source identifier without trusting spoofable headers arbitrarily.
@@ -7,17 +8,49 @@ function getClientSource(req) {
   return req.ip || req.socket?.remoteAddress || "unknown-source";
 }
 
+class RedisRateLimitUnavailableError extends Error {
+  constructor(message = "Distributed rate limiter unavailable") {
+    super(message);
+    this.name = "RedisRateLimitUnavailableError";
+    this.statusCode = 503;
+  }
+}
+
 /**
  * In-memory fixed-window rate limit store (single-node dev/test fallback).
  */
 class MemoryRateLimitStore {
-  constructor() {
+  constructor(maxEntries = 10000) {
     this.store = new Map();
+    this.maxEntries = maxEntries;
+  }
+
+  _prune(now) {
+    for (const [k, v] of this.store.entries()) {
+      if (!v || now >= v.resetAt) {
+        this.store.delete(k);
+      }
+    }
+    if (this.store.size >= this.maxEntries) {
+      // Evict lowest-count entries first so high-count / rate-limited keys are preserved against flooding
+      const candidates = Array.from(this.store.entries()).sort((a, b) => {
+        const countDiff = (a[1]?.count || 0) - (b[1]?.count || 0);
+        if (countDiff !== 0) return countDiff;
+        return (a[1]?.resetAt || 0) - (b[1]?.resetAt || 0);
+      });
+      for (const [k] of candidates) {
+        if (this.store.size < this.maxEntries) break;
+        this.store.delete(k);
+      }
+    }
   }
 
   async increment(key, windowMs, now = Date.now()) {
     let entry = this.store.get(key);
     if (!entry || now >= entry.resetAt) {
+      if (!entry && this.store.size >= this.maxEntries) {
+        this._prune(now);
+      }
       entry = { count: 0, resetAt: now + windowMs };
       this.store.set(key, entry);
     }
@@ -34,8 +67,51 @@ class MemoryRateLimitStore {
 }
 
 /**
- * Pluggable rate limiter middleware supporting shared stores (e.g. Redis adapter via REDIS_URL)
- * alongside local MemoryRateLimitStore for single-node environments.
+ * Shared Redis rate limit store with explicit fail-closed vs degraded-memory outage policy.
+ */
+class RedisRateLimitStore {
+  constructor({
+    client = null,
+    config = null,
+    env = process.env,
+    failPolicy = null,
+    fallbackStore = null
+  } = {}) {
+    this.config = config || parseRedisConfig(env);
+    this.client = client || (this.config.configured ? new RedisRespClient(this.config) : null);
+    this.failPolicy = failPolicy || env.REDIS_FAIL_POLICY || (String(env.NODE_ENV || "").toLowerCase() === "production" ? "fail_closed" : "degraded_memory");
+    this.fallbackStore = fallbackStore || new MemoryRateLimitStore();
+    this.keyPrefix = this.config.keyPrefix || env.REDIS_KEY_PREFIX || "caresphere:rl:";
+  }
+
+  async increment(key, windowMs, now = Date.now()) {
+    if (!this.client || this.config.invalid) {
+      if (this.failPolicy === "fail_closed") {
+        throw new RedisRateLimitUnavailableError(
+          this.config.reason || "Shared Redis rate limiter is required by policy but unavailable."
+        );
+      }
+      return this.fallbackStore.increment(key, windowMs, now);
+    }
+
+    try {
+      return await this.client.incrementWindow(`${this.keyPrefix}${key}`, windowMs, now);
+    } catch (err) {
+      if (this.failPolicy === "fail_closed") {
+        throw new RedisRateLimitUnavailableError(`Shared Redis rate limiter unreachable: ${err.message}`);
+      }
+      return this.fallbackStore.increment(key, windowMs, now);
+    }
+  }
+
+  async reset() {
+    await this.fallbackStore.reset();
+  }
+}
+
+/**
+ * Pluggable rate limiter middleware supporting shared stores (RedisRespClient via REDIS_URL)
+ * alongside bounded MemoryRateLimitStore for local single-node dev/test environments.
  */
 function createRateLimiter({
   windowMs = 15 * 60 * 1000,
@@ -43,10 +119,27 @@ function createRateLimiter({
   keyGenerator,
   sourceMax = null,
   store = null,
+  env = process.env,
   message = "Too many requests. Please wait before trying again."
 } = {}) {
-  const primaryStore = store || new MemoryRateLimitStore();
-  const sourceStore = new MemoryRateLimitStore();
+  const isProd = String(env.NODE_ENV || "").toLowerCase() === "production";
+  const allowDegraded = String(env.REDIS_ALLOW_DEGRADED_MEMORY || "false").toLowerCase() === "true";
+  const explicitPolicy = String(env.REDIS_FAIL_POLICY || (isProd ? "fail_closed" : "degraded_memory")).toLowerCase();
+  const effectivePolicy = allowDegraded ? "degraded_memory" : explicitPolicy;
+  const redisCfg = !store ? parseRedisConfig(env) : { configured: false };
+
+  // In production, never silently fall back to per-process memory when Redis is missing unless explicitly allowed.
+  const useRedisStore = Boolean(
+    store instanceof RedisRateLimitStore ||
+    (!store && (redisCfg.configured || (isProd && effectivePolicy === "fail_closed")))
+  );
+
+  const primaryStore = store || (useRedisStore
+    ? new RedisRateLimitStore({ config: redisCfg, env, failPolicy: effectivePolicy })
+    : new MemoryRateLimitStore());
+  const sourceStore = !store && useRedisStore
+    ? new RedisRateLimitStore({ config: redisCfg, env, failPolicy: effectivePolicy })
+    : new MemoryRateLimitStore();
 
   async function middleware(req, res, next) {
     try {
@@ -80,6 +173,9 @@ function createRateLimiter({
 
       return next();
     } catch (err) {
+      if (err instanceof RedisRateLimitUnavailableError) {
+        return error(res, err.message, 503);
+      }
       return next(err);
     }
   }
@@ -89,13 +185,17 @@ function createRateLimiter({
     sourceStore.reset();
   };
 
-  middleware.storeType = process.env.REDIS_URL && store ? "redis" : "memory";
+  middleware.storeType = store
+    ? (store instanceof RedisRateLimitStore ? "redis" : "memory")
+    : (useRedisStore ? (redisCfg.configured ? "redis" : "redis_required_fail_closed") : "memory");
 
   return middleware;
 }
 
 module.exports = {
   MemoryRateLimitStore,
+  RedisRateLimitStore,
+  RedisRateLimitUnavailableError,
   createRateLimiter,
   getClientSource
 };

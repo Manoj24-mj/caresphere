@@ -1,3 +1,4 @@
+const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -108,8 +109,15 @@ if (process.env.NODE_ENV !== "test") {
   app.use(morgan(":method :safe-url :status :res[content-length] - :response-time ms"));
 }
 
-// Body Parsing
-app.use(express.json({ limit: "10mb" }));
+// Body Parsing (preserve exact rawBody for signed webhook HMAC verification)
+app.use(express.json({
+  limit: "10mb",
+  verify: (req, _res, buf) => {
+    if (req.originalUrl && req.originalUrl.includes("/integrations/webhooks/")) {
+      req.rawBody = buf.toString("utf8");
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 // Root welcome
@@ -125,6 +133,22 @@ app.get("/", (req, res) => {
 
 // API Routes
 app.use("/api", routes);
+
+// Optional single-origin static SPA serving when SERVE_FRONTEND=true (never exposes backend/, dotfiles, or .env)
+if (String(process.env.SERVE_FRONTEND || "").toLowerCase() === "true") {
+  const frontendRoot = path.resolve(__dirname, "..", "..");
+  const publicOptions = { dotfiles: "deny", maxAge: isProduction ? "1h" : 0 };
+  app.use(
+    "/assets",
+    (req, res, next) => (req.path.toLowerCase().endsWith(".test.js") ? res.status(404).end() : next()),
+    express.static(path.join(frontendRoot, "assets"), publicOptions)
+  );
+  app.use("/features", express.static(path.join(frontendRoot, "features"), publicOptions));
+  app.get(["/index.html", "/onboarding.html", "/logo-animation.html"], (req, res) => {
+    const file = req.path.replace(/^\//, "");
+    res.sendFile(path.join(frontendRoot, file));
+  });
+}
 
 // Error Handling
 app.use(notFoundHandler);
