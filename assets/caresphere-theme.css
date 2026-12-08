@@ -895,3 +895,96 @@ html[data-theme="dark"] .med-tab-btn.is-active {
   color: #FFFFFF !important;
   border-color: #3B82F6 !important;
 }
+html[data-theme="dark"] .review-section,
+html[data-theme="dark"] .verification-note {
+  background: #0F172A !important;
+  border-color: #1E293B !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] .review-section-head {
+  border-bottom-color: #1E293B !important;
+}
+html[data-theme="dark"] .review-section-title,
+html[data-theme="dark"] .review-text,
+html[data-theme="dark"] .review-privacy-banner strong {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .review-label {
+  color: #94A3B8 !important;
+}
+html[data-theme="dark"] .review-edit {
+  background: #1E293B !important;
+  border-color: #334155 !important;
+  color: #93C5FD !important;
+}
+html[data-theme="dark"] .review-privacy-banner {
+  background: #172554 !important;
+  border-color: #1D4ED8 !important;
+  color: #DBEAFE !important;
+}
+html[data-theme="dark"] .method-card {
+  background: #0F172A !important;
+  border-color: #1E293B !important;
+}
+html[data-theme="dark"] .method-card.is-primary {
+  border-color: #3B82F6 !important;
+}
+html[data-theme="dark"] .method-card.is-selected {
+  border-color: #60A5FA !important;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24) !important;
+}
+html[data-theme="dark"] .method-card h3 {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .method-card p {
+  color: #CBD5E1 !important;
+}
+html[data-theme="dark"] .guide-spotlight-card {
+  background: #0F172A !important;
+  border-color: #3B82F6 !important;
+  color: #E2E8F0 !important;
+}
+html[data-theme="dark"] .guide-spotlight-title,
+html[data-theme="dark"] .guide-spotlight-close {
+  color: #F8FAFC !important;
+}
+html[data-theme="dark"] .guide-spotlight-body {
+  color: #CBD5E1 !important;
+}
+html[data-theme="dark"] .guide-spotlight-step-tag {
+  color: #93C5FD !important;
+}
+html[data-theme="dark"] .guide-spotlight-btn.secondary,
+html[data-theme="dark"] .guide-spotlight-btn.skip-step {
+  background: #1E293B !important;
+  border-color: #334155 !important;
+  color: #F1F5F9 !important;
+}
+html[data-theme="dark"] .guide-spotlight-skipped-badge {
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #FDE68A !important;
+}
+.auth-forgot-link {
+  color: #FFFFFF !important;
+  background: #1E293B;
+  border: 1px solid #475569;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.auth-forgot-link:hover,
+.auth-forgot-link:focus-visible {
+  background: #334155;
+  border-color: #93C5FD;
+  color: #FFFFFF !important;
+  text-decoration: underline;
+}
+html[data-theme="dark"] .auth-forgot-link {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #FFFFFF !important;
+}

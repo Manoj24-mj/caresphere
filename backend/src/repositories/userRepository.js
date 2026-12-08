@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const { getPrisma } = require("../config/database");
 const { AppError, withDb } = require("../utils/errors");
+const { normalizeMobileNumber } = require("../services/otpService");
 
 function formatUser(user) {
   if (!user) return null;
@@ -33,9 +34,28 @@ async function findByMobileOrEmail(identifier) {
   return withDb(async () => {
     const prisma = getPrisma();
     const key = String(identifier).trim();
+    const norm = normalizeMobileNumber(key);
+    const mobileCandidates = norm.valid ? Array.from(new Set([key, ...norm.candidates])) : [key];
     return prisma.user.findFirst({
       where: {
-        OR: [{ mobile: key }, { email: key }]
+        OR: [
+          { mobile: { in: mobileCandidates } },
+          { email: { equals: key, mode: "insensitive" } }
+        ]
+      },
+      include: { profile: true }
+    });
+  });
+}
+
+async function findByMobileCandidates(mobile) {
+  const norm = normalizeMobileNumber(mobile);
+  if (!norm.valid) return null;
+  return withDb(async () => {
+    const prisma = getPrisma();
+    return prisma.user.findFirst({
+      where: {
+        mobile: { in: norm.candidates }
       },
       include: { profile: true }
     });
@@ -45,9 +65,11 @@ async function findByMobileOrEmail(identifier) {
 async function findDuplicateUser({ mobile, email }) {
   return withDb(async () => {
     const prisma = getPrisma();
-    const orConditions = [{ mobile: String(mobile).trim() }];
+    const norm = normalizeMobileNumber(mobile);
+    const mobileCandidates = norm.valid ? norm.candidates : [String(mobile).trim()];
+    const orConditions = [{ mobile: { in: mobileCandidates } }];
     if (email) {
-      orConditions.push({ email: String(email).trim() });
+      orConditions.push({ email: { equals: String(email).trim(), mode: "insensitive" } });
     }
     return prisma.user.findFirst({
       where: { OR: orConditions }
@@ -74,10 +96,22 @@ async function createPatientAccount({
   fullName,
   address,
   pinCode = "560001",
-  gender = "Not specified"
+  gender = "Not specified",
+  dateOfBirth = null,
+  preferredLanguage = "en",
+  bloodGroup = "O+",
+  allergies = "None reported",
+  chronicConditions = "None reported",
+  emergencyContactName = "Not assigned",
+  emergencyContactPhone = null,
+  consentAccepted = false,
+  privacyPolicyVersion = "2026-12-05-v1"
 }) {
   return withDb(async () => {
     const prisma = getPrisma();
+    const storedMobile = String(mobile).trim();
+    const parsedDob = dateOfBirth ? new Date(`${String(dateOfBirth).trim()}T00:00:00Z`) : null;
+    const safeDob = parsedDob && !Number.isNaN(parsedDob.getTime()) ? parsedDob : null;
 
     return prisma.$transaction(async tx => {
       let resolvedCityId = null;
@@ -90,28 +124,35 @@ async function createPatientAccount({
 
       const created = await tx.user.create({
         data: {
-          email: email ? String(email).trim() : null,
-          mobile: String(mobile).trim(),
+          email: email ? String(email).trim().toLowerCase() : null,
+          mobile: storedMobile,
           passwordHash,
           role: "PATIENT", // Public registration strictly fixed to PATIENT
           cityId: resolvedCityId,
           isVerified: true,
+          ...(consentAccepted === true
+            ? {
+                privacyPolicyVersion: String(privacyPolicyVersion || "2026-12-05-v1"),
+                privacyPolicyAcceptedAt: new Date()
+              }
+            : {}),
           profile: {
             create: {
               fullName: String(fullName).trim(),
+              dateOfBirth: safeDob,
               gender: gender || "Not specified",
               address: String(address).trim(),
               pinCode: String(pinCode || "560001").trim(),
-              preferredLanguage: "en"
+              preferredLanguage: ["en", "kn", "hi"].includes(preferredLanguage) ? preferredLanguage : "en"
             }
           },
           medicalProfile: {
             create: {
-              bloodGroup: "O+",
-              allergies: "None reported",
-              chronicConditions: "None reported",
-              emergencyContactName: "Not assigned",
-              emergencyContactPhone: String(mobile).trim()
+              bloodGroup: bloodGroup && bloodGroup !== "Unknown" ? String(bloodGroup) : "O+",
+              allergies: allergies || "None reported",
+              chronicConditions: chronicConditions || "None reported",
+              emergencyContactName: emergencyContactName || "Not assigned",
+              emergencyContactPhone: emergencyContactPhone ? String(emergencyContactPhone).trim() : storedMobile
             }
           }
         },
@@ -159,9 +200,11 @@ async function updateUserProfile(
       if (mobile !== undefined) {
         const normalizedMobile = String(mobile).trim();
         if (normalizedMobile && normalizedMobile !== user.mobile) {
+          const norm = normalizeMobileNumber(normalizedMobile);
+          const mobileCandidates = norm.valid ? norm.candidates : [normalizedMobile];
           const existingMobile = await tx.user.findFirst({
             where: {
-              mobile: normalizedMobile,
+              mobile: { in: mobileCandidates },
               NOT: { id: user.id }
             }
           });
@@ -266,6 +309,32 @@ async function changeUserPassword(userId, currentPassword, newPassword) {
   });
 }
 
+async function resetPasswordById(userId, newPassword) {
+  return withDb(async () => {
+    const prisma = getPrisma();
+    const user = await prisma.user.findUnique({
+      where: { id: String(userId) }
+    });
+    if (!user) return null;
+
+    const reusesCurrent = await bcrypt.compare(String(newPassword), user.passwordHash);
+    if (reusesCurrent) {
+      throw new AppError("New password must be different from your previous password.", 400);
+    }
+
+    const passwordHash = await bcrypt.hash(String(newPassword), 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        tokenVersion: { increment: 1 }
+      }
+    });
+
+    return true;
+  });
+}
+
 async function findAuthSessionById(id) {
   return withDb(async () => {
     const prisma = getPrisma();
@@ -309,6 +378,7 @@ async function recordPrivacyAcknowledgement(userId, version) {
 module.exports = {
   formatUser,
   findByMobileOrEmail,
+  findByMobileCandidates,
   findDuplicateUser,
   findById,
   findAuthSessionById,
@@ -316,5 +386,6 @@ module.exports = {
   recordPrivacyAcknowledgement,
   createPatientAccount,
   updateUserProfile,
-  changeUserPassword
+  changeUserPassword,
+  resetPasswordById
 };

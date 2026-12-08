@@ -757,7 +757,7 @@ body:has(#brandExperience:not([hidden])) #floatingGuideAssistant {
 .guide-spotlight-card {
   position: fixed;
   z-index: 9999;
-  width: min(360px, 92vw);
+  width: min(400px, 92vw);
   background: #FFFFFF;
   border-radius: 20px;
   padding: 22px;
@@ -770,7 +770,27 @@ body:has(#brandExperience:not([hidden])) #floatingGuideAssistant {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+.guide-spotlight-step-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guide-spotlight-skipped-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #92400E;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .guide-spotlight-step-tag {
@@ -811,18 +831,34 @@ body:has(#brandExperience:not([hidden])) #floatingGuideAssistant {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.guide-spotlight-actions-left,
+.guide-spotlight-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .guide-spotlight-btn {
-  height: 40px;
-  padding: 0 18px;
+  min-height: 40px;
+  padding: 0 16px;
   border-radius: 11px;
   font-size: 13.5px;
   font-weight: 800;
   cursor: pointer;
   border: 0;
   transition: all 0.16s ease;
+}
+
+.guide-spotlight-btn:focus-visible,
+.guide-spotlight-skip:focus-visible,
+.guide-spotlight-close:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.45);
+  outline-offset: 2px;
 }
 
 .guide-spotlight-btn.primary {
@@ -845,6 +881,17 @@ body:has(#brandExperience:not([hidden])) #floatingGuideAssistant {
   background: #E2E8F0;
 }
 
+.guide-spotlight-btn.skip-step {
+  background: #F8FAFC;
+  color: #334155;
+  border: 1.5px solid #CBD5E1;
+}
+
+.guide-spotlight-btn.skip-step:hover {
+  background: #E2E8F0;
+  color: #0F172A;
+}
+
 .guide-spotlight-skip {
   background: transparent;
   border: 0;
@@ -852,6 +899,7 @@ body:has(#brandExperience:not([hidden])) #floatingGuideAssistant {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  padding: 6px 4px;
   text-decoration: underline;
 }
 

@@ -161,7 +161,7 @@ function buildIntegrationRegistry({ env = process.env, fetchImpl = null, redisCl
       warnings.push(redisConfig.reason);
     }
     if (String(env.NODE_ENV || "").toLowerCase() === "production" && !redisConfig.configured && requireInProd) {
-      warnings.push("REDIS_URL is missing or invalid in production; shared rate limiting will fail closed (503) unless REDIS_ALLOW_DEGRADED_MEMORY=true.");
+      warnings.push("REDIS_URL is missing or invalid in production; shared rate limiting and OTP/registration session storage will fail closed (503) unless REDIS_ALLOW_DEGRADED_MEMORY=true.");
     }
     return {
       ok: !redisConfig.invalid,

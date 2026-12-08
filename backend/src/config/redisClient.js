@@ -185,6 +185,42 @@ class RedisRespClient {
     return res === "PONG";
   }
 
+  async get(key) {
+    const [val] = await this.sendCommands([["GET", key]]);
+    return val ?? null;
+  }
+
+  async setEx(key, ttlSeconds, value) {
+    const safeTtl = Math.max(1, Math.ceil(Number(ttlSeconds) || 1));
+    const [res] = await this.sendCommands([["SET", key, String(value), "EX", String(safeTtl)]]);
+    return res === "OK";
+  }
+
+  async del(key) {
+    const [deleted] = await this.sendCommands([["DEL", key]]);
+    return Number(deleted || 0);
+  }
+
+  /**
+   * Atomically reads and deletes a key in one MULTI/EXEC transaction for strict single-use semantics.
+   */
+  async consumeKey(key) {
+    const replies = await this.sendCommands([
+      ["MULTI"],
+      ["GET", key],
+      ["DEL", key],
+      ["EXEC"]
+    ]);
+    const execResult = replies[3];
+    if (!Array.isArray(execResult) || execResult.length < 2) {
+      throw new Error("Redis MULTI/EXEC consumeKey failed.");
+    }
+    return {
+      value: execResult[0] ?? null,
+      deleted: Number(execResult[1] || 0)
+    };
+  }
+
   /**
    * Atomically increments rate counter and sets TTL on first hit via MULTI/EXEC pipeline.
    */
