@@ -1,4 +1,5 @@
 const { success, error } = require("../utils/response");
+const { setPaginationHeaders } = require("../utils/pagination");
 const { recordAudit } = require("../middleware/audit");
 const doctorRepository = require("../repositories/doctorRepository");
 
@@ -43,8 +44,12 @@ async function requestAppointment(req, res, next) {
 async function getMyAppointments(req, res, next) {
   try {
     const patientId = req.user?.id;
-    const list = await doctorRepository.listAppointmentsByPatient(patientId);
-    return success(res, list, `Retrieved ${list.length} appointments.`);
+    const result = await doctorRepository.listAppointmentsPaginated(patientId, {
+      page: req.query?.page,
+      limit: req.query?.limit
+    });
+    setPaginationHeaders(res, result.pagination);
+    return success(res, result.items, `Retrieved ${result.items.length} appointments.`);
   } catch (err) {
     next(err);
   }

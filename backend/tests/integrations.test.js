@@ -1,9 +1,8 @@
 "use strict";
 
-const path = require("node:path");
-require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+const { initializeTestDatabaseEnvironment } = require("./helpers/testDbConfig");
 
-process.env.NODE_ENV = "test";
+const isolatedTestTarget = initializeTestDatabaseEnvironment();
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "caresphere-test-suite-explicit-secret-32chars-2026";
 }
@@ -584,6 +583,9 @@ test("REDIS RESP CLIENT & RATE LIMITER: enforces TLS in production, executes rea
 
 test("HTTP INTEGRATION ROUTES: RBAC, truthful health/ready, HMS 503 block, and signed webhooks end-to-end", async () => {
   await connectDatabase();
+  const activeDbRows = await prisma.$queryRawUnsafe("SELECT current_database() AS db");
+  assert.equal(activeDbRows[0]?.db, isolatedTestTarget.database);
+  assert.notEqual(activeDbRows[0]?.db, "caresphere_dev_db");
   const suffix = `${Date.now()}`.slice(-8);
   const pwHash = await bcrypt.hash("IntegrationTest#2026!", 10);
   const createdUserIds = [];

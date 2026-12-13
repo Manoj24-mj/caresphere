@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 const { success, error } = require("../utils/response");
+const { setPaginationHeaders } = require("../utils/pagination");
 const { recordAudit } = require("../middleware/audit");
 const medicalRecordRepository = require("../repositories/medicalRecordRepository");
 const documentStorage = require("../services/documentStorage");
@@ -12,7 +13,10 @@ const documentStorage = require("../services/documentStorage");
 async function getMyRecords(req, res, next) {
   try {
     const userId = req.user.id;
-    const records = await medicalRecordRepository.getOrCreatePatientVault(userId, req.user.mobile || "");
+    const records = await medicalRecordRepository.getOrCreatePatientVault(userId, req.user.mobile || "", {
+      page: req.query?.page,
+      limit: req.query?.limit
+    });
 
     await recordAudit(userId, "VIEW_OWN_MEDICAL_RECORDS", "MEDICAL_VAULT", userId, req);
 
@@ -29,8 +33,12 @@ async function getMyRecords(req, res, next) {
 async function listDocuments(req, res, next) {
   try {
     const userId = req.user.id;
-    const docs = await medicalRecordRepository.listMedicalDocumentsForPatient(userId);
-    return success(res, docs, `Retrieved ${docs.length} medical documents.`);
+    const result = await medicalRecordRepository.listMedicalDocumentsPaginated(userId, {
+      page: req.query?.page,
+      limit: req.query?.limit
+    });
+    setPaginationHeaders(res, result.pagination);
+    return success(res, result.items, `Retrieved ${result.items.length} medical documents.`);
   } catch (err) {
     next(err);
   }
@@ -119,6 +127,17 @@ async function downloadDocument(req, res, next) {
         documentId: doc.id
       });
       return error(res, "Access denied. You are not authorized to download this medical document.", 403);
+    }
+
+    if (String(doc.accessLevel || "").toUpperCase() === "METADATA_ONLY" || String(doc.storagePath || "").startsWith("metadata-only/")) {
+      await recordAudit(req.user.id, "METADATA_ONLY_DOCUMENT_DOWNLOAD_BLOCKED", "DOCUMENT", doc.patientId, req, {
+        documentId: doc.id
+      });
+      return error(
+        res,
+        "This Health Vault entry is stored as metadata-only and does not have a downloadable file.",
+        409
+      );
     }
 
     const fileBuffer = await documentStorage.readPrivateDocument(doc.storagePath, doc);
@@ -214,7 +233,9 @@ async function verifyAccessPass(req, res, next) {
 
     const result = await medicalRecordRepository.verifyAndRedeemAccessPass({
       passCode: passCode.trim(),
-      doctorUserId: req.user?.id || null
+      doctorUserId: req.user?.id || null,
+      page: req.query?.page,
+      limit: req.query?.limit
     });
 
     if (!result) {

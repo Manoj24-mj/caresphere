@@ -5782,23 +5782,29 @@
           </div>` : `<p style="color:#64748B;font-size:13px;margin:0 0 16px;">No consultation history on file.</p>`;
 
         const isAuthenticatedVault = apiResourceState.records.source === "api";
-        const docRows = records.documents.length > 0 ? records.documents.map(doc => `
+        const docRows = records.documents.length > 0 ? records.documents.map(doc => {
+          const isFileAvailable = doc.fileAvailable !== false && doc.access !== "Metadata Only";
+          const badgeClass = isFileAvailable ? "normal" : "completed";
+          return `
           <tr>
             <td><strong>📄 ${escapeHtml(doc.name)}</strong></td>
             <td>${escapeHtml(doc.category)}</td>
             <td>${escapeHtml(doc.date)}</td>
             <td>${escapeHtml(doc.size)}</td>
-            <td><span class="med-badge normal">${escapeHtml(doc.access)}</span></td>
+            <td><span class="med-badge ${badgeClass}">${escapeHtml(doc.access)}</span></td>
             <td>
               ${isAuthenticatedVault
-                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
-                     <button class="button small secondary" type="button" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-name="${escapeHtml(doc.name)}">Download</button>
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                     ${isFileAvailable
+                       ? `<button class="button small secondary" type="button" data-action="download-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-name="${escapeHtml(doc.name)}">Download</button>`
+                       : `<span style="color:#64748B;font-size:12px;" title="Metadata-only Health Vault record; binary file unavailable">File unavailable (metadata only)</span>`}
                      <button class="button small secondary" type="button" data-action="delete-doc" data-doc-id="${escapeHtml(doc.id)}">Delete</button>
                    </div>`
                 : `<span style="color:#64748B;font-size:12px;">Sign in to manage files</span>`}
             </td>
           </tr>
-        `).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748B;padding:20px;">No medical documents uploaded yet. Sign in and click "＋ Upload Medical Document" above to upload PDF, PNG, or JPEG reports.</td></tr>`;
+        `;
+        }).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748B;padding:20px;">No medical documents uploaded yet. Sign in and click "＋ Upload Medical Document" above to upload PDF, PNG, or JPEG reports.</td></tr>`;
 
         tabContent = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">

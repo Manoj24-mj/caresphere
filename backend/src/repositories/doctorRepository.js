@@ -1,5 +1,6 @@
 const { getPrisma } = require("../config/database");
 const { AppError, withDb } = require("../utils/errors");
+const { parsePaginationOptions } = require("../utils/pagination");
 
 function formatDoctor(doc) {
   return {
@@ -167,38 +168,59 @@ async function createAppointment({ patientId, doctorId, hospitalId, appointmentD
   });
 }
 
-async function listAppointmentsByPatient(patientId) {
+async function listAppointmentsPaginated(patientId, options = {}) {
   return withDb(async () => {
+    const { page, limit, skip } = parsePaginationOptions(options);
     const prisma = getPrisma();
-    const rows = await prisma.appointmentRequest.findMany({
-      where: { patientId },
-      orderBy: { createdAt: "desc" },
-      include: {
-        doctor: { include: { specialization: true } },
-        hospital: true
-      }
-    });
+    const [rows, total] = await Promise.all([
+      prisma.appointmentRequest.findMany({
+        where: { patientId },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip,
+        take: limit,
+        include: {
+          doctor: { include: { specialization: true } },
+          hospital: true
+        }
+      }),
+      prisma.appointmentRequest.count({ where: { patientId } })
+    ]);
 
-    return rows.map(row => ({
-      id: row.id,
-      patientId: row.patientId,
-      doctorId: row.doctorId,
-      doctorName: row.doctor?.name,
-      specialty: row.doctor?.specialization?.name,
-      hospitalId: row.hospitalId,
-      hospitalName: row.hospital?.name,
-      appointmentDate: row.appointmentDate.toISOString(),
-      timeSlot: row.timeSlot,
-      reason: row.reason,
-      status: row.status,
-      createdAt: row.createdAt.toISOString()
-    }));
+    return {
+      items: rows.map(row => ({
+        id: row.id,
+        patientId: row.patientId,
+        doctorId: row.doctorId,
+        doctorName: row.doctor?.name,
+        specialty: row.doctor?.specialization?.name,
+        hospitalId: row.hospitalId,
+        hospitalName: row.hospital?.name,
+        appointmentDate: row.appointmentDate.toISOString(),
+        timeSlot: row.timeSlot,
+        reason: row.reason,
+        status: row.status,
+        createdAt: row.createdAt.toISOString()
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        returned: rows.length,
+        hasMore: skip + rows.length < total
+      }
+    };
   });
+}
+
+async function listAppointmentsByPatient(patientId, options = {}) {
+  const { items } = await listAppointmentsPaginated(patientId, options);
+  return items;
 }
 
 module.exports = {
   listDoctors,
   getDoctorById,
   createAppointment,
+  listAppointmentsPaginated,
   listAppointmentsByPatient
 };

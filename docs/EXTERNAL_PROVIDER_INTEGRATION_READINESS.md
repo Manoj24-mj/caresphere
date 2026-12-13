@@ -1,7 +1,7 @@
 # CareSphere External Government & Healthcare Provider Integration Readiness
 
-**Repository:** `Manoj24-mj/caresphere` (`main` baseline `a262b0d`)  
-**Status:** **IMPLEMENTATION COMPLETE — EXTERNAL ACCESS BLOCKED (`BLOCKED_EXTERNAL_ACCESS`)**  
+**Repository:** `Manoj24-mj/caresphere` (`main` baseline `a77a428` + pending hardening)
+**Status:** **IMPLEMENTATION COMPLETE — EXTERNAL ACCESS BLOCKED (`BLOCKED_EXTERNAL_ACCESS`)**
 
 All integration adapters, webhook HMAC/replay guards, truthful health summaries (`/api/health`), and RBAC-protected admin diagnostics (`/api/integrations/*`) are implemented and covered by automated unit/HTTP tests. None of the 7 external institutional providers have live credentials, regulatory certificates, or network connectivity in this workspace; every adapter reports `BLOCKED_EXTERNAL_ACCESS` honestly and never fabricates live external responses.
 
@@ -59,3 +59,29 @@ All integration adapters, webhook HMAC/replay guards, truthful health summaries 
 
 - `GET /api/health` surfaces non-sensitive boolean flags (`realTimeHospitalTelemetry`, `liveEmergency108Dispatch`, `realAadhaarAbdmVerification`, `externalSmsPushGateway`, `sharedRedisRateLimiting`), all `false` until real configuration passes validation and live health checks.
 - `GET /api/integrations/status` & `POST /api/integrations/verify` require `ADMINISTRATOR` or `GOVERNMENT` authentication (`401`/`403` otherwise) and run `redactSensitive()` across diagnostic metadata so secrets never appear in JSON payloads or audit logs.
+
+---
+
+## 4. Complete 15-Point Integration Readiness & Activation Matrix
+
+Every dimension inspected directly across `backend/src/integrations/*.js`, `integrationController.js`, and `privacyController.js`:
+
+| Dimension | 1. Hospital HMS / FHIR R4 | 2. State 108 CAD / AVL | 3. NHA ABDM (HIP/HIU/ABHA) | 4. UIDAI Aadhaar KUA | 5. TRAI DLT SMS/Email/Push | 6. C-DAC e-RaktKosh |
+|---|---|---|---|---|---|---|
+| **1. Adapter Implementation** | Implemented (`hmsAdapter.js`) | Implemented (`ambulanceCadAdapter.js`) | Implemented (`abdmAdapter.js`) | Implemented (`aadhaarAdapter.js`) | Implemented (`notificationAdapter.js`) | Schema + RBAC manual sync only (no external adapter yet) |
+| **2. Authentication** | `Bearer <HMS_AUTH_TOKEN>` | `X-Api-Key` + HMAC webhook | OAuth session (`/sessions` -> `clientId`/`clientSecret`) + `X-CM-ID` + HMAC webhook | `X-AUA-License` + opaque partner `providerToken` | Channel API key + TRAI DLT Entity/Sender IDs | Institutional API auth (TBD per C-DAC spec) |
+| **3. Credentials Needed** | `HMS_API_BASE_URL`, `HMS_AUTH_TOKEN`, `HMS_PROVIDER_TYPE`, `HMS_HOSPITAL_MAP_JSON` | `AMBULANCE_CAD_ENABLED=true`, `AMBULANCE_CAD_API_URL`, `AMBULANCE_CAD_API_KEY`, `AMBULANCE_CAD_WEBHOOK_SECRET`, `AMBULANCE_CAD_PROVIDER_NAME` | `ABDM_ENV`, `ABDM_GATEWAY_URL`, `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`, `ABDM_HIP_ID`, `ABDM_HIU_ID`, `ABDM_WEBHOOK_SECRET` | `AADHAAR_VERIFICATION_ENABLED=true`, `AADHAAR_PROVIDER_TYPE`, `AADHAAR_KUA_GATEWAY_URL`, `AADHAAR_AUA_LICENSE_KEY` | `SMS_GATEWAY_URL`, `SMS_GATEWAY_API_KEY`, `DLT_ENTITY_ID`, `DLT_SENDER_ID`, email/push keys | Government blood-bank portal credentials / token |
+| **4. Sandbox Status** | Not connected (`BLOCKED`) | Explicitly blocked in `production` & `test` by default (`ALLOW_SANDBOX_CAD_TEST`) | `ABDM_ENV=sandbox` blocked in `production`; currently `blocked` | Disabled (`AADHAAR_VERIFICATION_ENABLED=false`) | Disabled in `test` unless injected sink; unconfigured | No external sandbox URL provisioned |
+| **5. Agreement / MoU** | Municipal / State Health HMIS MoU | State `108` / EMRI CAD Contract & SLA | NHA ABDM Sandbox/Prod Onboarding & WASA Audit | Licensed UIDAI AUA/KUA Agreement & DPO PIA | TRAI DLT Entity/Template Registration & Govt SMTP DKIM/SPF | NHM / State Blood Transfusion Council & C-DAC onboarding |
+| **6. Webhooks** | Polling sync (`POST /api/integrations/hms/sync`) | `POST /api/integrations/webhooks/ambulance-cad` (`sha256` HMAC + `300s` replay cache) | `POST /api/integrations/webhooks/abdm` (`sha256` HMAC + `300s` replay cache) | Not used (synchronous opaque token check) | Optional provider DLR callbacks (not connected) | None implemented |
+| **7. Network / Allowlist** | HTTPS enforced (`assertSafeProviderUrl`), no URL credentials | HTTPS enforced (`assertSafeProviderUrl`), ingress allowlist for webhook | HTTPS enforced (`assertSafeProviderUrl`), ABDM gateway IP allowlist | HTTPS enforced, ASA/KUA private channel | HTTPS gateway, SPF/DKIM/DMARC DNS records | HTTPS government VPN/allowlist |
+| **8. Data Mapping** | `REST_HMS` & `FHIR_R4` Bundles mapped via `HMS_HOSPITAL_MAP_JSON` + staleness gate | `PROVIDER_STATUS_MAP` -> internal `DispatchLifecycleStatus` | `SUPPORTED_FHIR_RESOURCES` (`8` clinical types) + `ConsentStatus` | Returns opaque `verificationReferenceId` + stripped `prefill` only | `TEMPLATE_SCHEMAS` (`APPOINTMENT_UPDATE`, `EMERGENCY_DISPATCH_ACK`, `PRESCRIPTION_OR_RECORD_READY`) | Local `BloodInventory` (`0–500` units, `AVAILABLE`/`LIMITED`/`UNAVAILABLE`) |
+| **9. Failure Handling** | Upstream error -> `DEGRADED`/`UNAVAILABLE`; unconfigured -> `503 BLOCKED_EXTERNAL_ACCESS`; stale feeds ignored | Timeouts -> `UNKNOWN` (never double-dispatches); unconfigured -> `503` | Upstream error -> `IntegrationError` (`502`/`503`) | Returns `{ verified: false }` + non-Aadhaar `fallback` methods | `IntegrationError`; PII/OTP scrubbed before any return/log | Standard DB `withDb` `503` error handler |
+| **10. Retry Behavior** | Bounded `maxRetries: 1` on `GET` health/sync | **`maxRetries: 0`** on emergency `POST /dispatches` (uses `Idempotency-Key`); `maxRetries: 1` on `GET /health` | `fetchWithRetry` bounded on safe/idempotent requests | `maxRetries: 1` with per-request `X-Request-Id` idempotency | Idempotency dedup map (`_dedupKeys`), bounded retries | Manual transactional update (`prisma.$transaction`) |
+| **11. Timeout Handling** | `4000ms` health probe timeout (`AbortController`) | `4000ms` health probe; `5000ms` dispatch timeout | `fetchWithRetry` bounded HTTP timeout | `6000ms` KUA HTTP timeout | `fetchWithRetry` bounded HTTP timeout | Prisma query error boundary |
+| **12. Audit Logging** | Logged via `recordAudit` (`HMS_SYNC_*`), credentials redacted via `redactSensitive()` | `CAD_WEBHOOK_PROCESSED`, `EMERGENCY_AMBULANCE_REQUEST` | `ABDM_WEBHOOK_PROCESSED` | `AADHAAR_EKYC_VERIFIED` (`rawAadhaarStored: false`) | PII scrubbed (`scrubMedicalPii`), opt-out enforced | Immutable `BloodInventoryHistory` + `AuditLog` |
+| **13. Privacy & Consent** | Inventory aggregates only (zero patient PHI sent) | Explicit `consentConfirmed === true` required; min dispatch fields | Explicit `<handle>@abdm|@sbx` + `GRANTED` unexpired consent required | `CONSENT_REQUIRED` (`explicitConsent === true`), strips `SENSITIVE_AADHAAR_KEYS`, emergency bypass always preserved | Respects user notification opt-out & `scrubMedicalPii` removes clinical/OTP/UID strings | Non-patient depot aggregate counts only |
+| **14. Test Status** | Mocked HTTP & `503` block tested in `integrations.test.js` | Mocked timeout/`UNKNOWN`, HMAC webhook, `NODE_ENV=test` block verified | Mocked ABDM token/consent/webhook verified | Mocked `400`/`503`/scrubbing verified | Mocked E.164/email, opt-out, PII scrub verified | Exact inventory update & RBAC tested in `api.test.js` |
+| **15. Activation Blocker** | Missing hospital HMIS credentials & MoU | Missing 108 CAD credentials, webhook secret & State contract | Missing NHA ABDM sandbox/prod onboarding & certs | Missing licensed KUA partner, ASA connectivity & DPO PIA | Missing TRAI DLT IDs, templates & SMS/Email gateway keys | Adapter not yet built pending official C-DAC API spec & MoU |
+
+*Law-Enforcement Disclosure Endpoint (`/api/privacy/police-access*`):* Permanently locked at `HTTP 403 POLICE_ACCESS_DISABLED` (`recordAudit` `"BLOCKED_POLICE_ACCESS_REQUEST"`) until formal statutory mandate, judicial SOP, and DPO governance approval.

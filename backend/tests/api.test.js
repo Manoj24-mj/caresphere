@@ -1,7 +1,7 @@
 const path = require("node:path");
-require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+const { initializeTestDatabaseEnvironment } = require("./helpers/testDbConfig");
 
-process.env.NODE_ENV = process.env.NODE_ENV || "test";
+const isolatedTestTarget = initializeTestDatabaseEnvironment();
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "caresphere-test-suite-explicit-secret-32chars-2026";
 }
@@ -53,6 +53,14 @@ const createdDispatchIds = [];
 test.before(async () => {
   const connected = await connectDatabase();
   assert.equal(connected, true, "PostgreSQL database must be reachable for backend persistence tests");
+
+  const activeDbRows = await prisma.$queryRawUnsafe("SELECT current_database() AS db");
+  assert.equal(
+    activeDbRows[0]?.db,
+    isolatedTestTarget.database,
+    `Tests must execute strictly on isolated database '${isolatedTestTarget.database}'`
+  );
+  assert.notEqual(activeDbRows[0]?.db, "caresphere_dev_db", "Tests must never write to caresphere_dev_db");
 
   return new Promise((resolve) => {
     server = http.createServer(app);

@@ -1,9 +1,8 @@
 "use strict";
 
-const path = require("node:path");
-require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+const { initializeTestDatabaseEnvironment } = require("./helpers/testDbConfig");
 
-process.env.NODE_ENV = "test";
+const isolatedTestTarget = initializeTestDatabaseEnvironment();
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "caresphere-test-suite-explicit-secret-32chars-2026";
 }
@@ -32,6 +31,9 @@ test.beforeEach(() => {
 
 test("OTP FLOW SECURITY & REGRESSION: existing user logs in directly without Choose Profile Method; new user gets registrationToken and strict single-use completion", async () => {
   await connectDatabase();
+  const activeDbRows = await prisma.$queryRawUnsafe("SELECT current_database() AS db");
+  assert.equal(activeDbRows[0]?.db, isolatedTestTarget.database);
+  assert.notEqual(activeDbRows[0]?.db, "caresphere_dev_db");
   const suffix = `${Date.now()}`.slice(-6);
   const existingMobile = `+919870${suffix}`;
   const newMobileRaw = `9871${suffix}`; // 10-digit Indian mobile -> canonical +919871<suffix>

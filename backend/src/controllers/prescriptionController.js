@@ -1,4 +1,5 @@
 const { success } = require("../utils/response");
+const { setPaginationHeaders } = require("../utils/pagination");
 const medicalRecordRepository = require("../repositories/medicalRecordRepository");
 
 /**
@@ -8,8 +9,12 @@ const medicalRecordRepository = require("../repositories/medicalRecordRepository
 async function getMyPrescriptions(req, res, next) {
   try {
     const userId = req.user.id;
-    const prescriptions = await medicalRecordRepository.listPrescriptionsByPatient(userId);
-    return success(res, prescriptions, `Retrieved ${prescriptions.length} prescriptions.`);
+    const result = await medicalRecordRepository.listPrescriptionsPaginated(userId, {
+      page: req.query?.page,
+      limit: req.query?.limit
+    });
+    setPaginationHeaders(res, result.pagination);
+    return success(res, result.items, `Retrieved ${result.items.length} prescriptions.`);
   } catch (err) {
     next(err);
   }

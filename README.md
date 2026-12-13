@@ -349,7 +349,7 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 | Method | Endpoint | Auth / Role | Description |
 |---|---|---|---|
 | `POST` | `/api/appointments` | `PATIENT` only | Submit appointment booking (rejects past dates `400`, missing hospital `404`, and duplicate active slots `409`) |
-| `GET` | `/api/appointments/my` | `PATIENT` only | List authenticated patient's own appointment requests |
+| `GET` | `/api/appointments/my` | `PATIENT` only | List authenticated patient's appointment requests (supports `?page=&limit=`, emits pagination headers) |
 
 ### Blood Banks & Medicines
 | Method | Endpoint | Auth / Role | Description |
@@ -369,8 +369,8 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 ### Private Medical Records / Health Vault & Prescriptions
 | Method | Endpoint | Auth / Role | Description |
 |---|---|---|---|
-| `GET` | `/api/medical-records/me` | `PATIENT` only | Fetch owning patient's medical profile, diagnoses, prescriptions, lab reports & document metadata |
-| `GET` | `/api/medical-records/documents` | `PATIENT` only | List patient's uploaded document metadata |
+| `GET` | `/api/medical-records/me` | `PATIENT` only | Fetch owning patient's medical profile, diagnoses, prescriptions, lab reports & documents (supports `?page=&limit=`, explicit `pagination` metadata) |
+| `GET` | `/api/medical-records/documents` | `PATIENT` only | List patient's uploaded document metadata (supports `?page=&limit=`, emits pagination headers) |
 | `POST` | `/api/medical-records/documents` | `PATIENT` only | Upload `PDF`/`PNG`/`JPEG` (<= 5 MB default) stored encrypted at rest with `AES-256-GCM` |
 | `GET` | `/api/medical-records/documents/:id/download` | `PATIENT` or authorized `DOCTOR` | Stream decrypted file strictly to owning patient or verified temporary/break-glass `DOCTOR` |
 | `DELETE` | `/api/medical-records/documents/:id` | `PATIENT` only | Permanently delete patient's document |
@@ -378,12 +378,12 @@ All API routes are mounted under `/api` (verified in [`backend/src/routes/index.
 | `POST` | `/api/medical-records/access-grants/:grantId/revoke` | `PATIENT` only | Revoke an individual clinician access grant immediately |
 | `GET` | `/api/medical-records/access-history` | `PATIENT` only | Inspect Vault audit log entries for patient's records |
 | `POST` | `/api/medical-records/access-pass/generate` | `PATIENT` only (rate-limited) | Generate 15-minute 6-digit clinician sharing pass |
-| `POST` | `/api/medical-records/access-pass/verify` | `DOCTOR` only (rate-limited) | Redeem 6-digit pass for scoped temporary clinical view |
+| `POST` | `/api/medical-records/access-pass/verify` | `DOCTOR` only (rate-limited) | Selective unique pass verification for scoped temporary clinical view (`?page=&limit=`) |
 | `POST` | `/api/medical-records/access-pass/revoke` | `PATIENT` only | Revoke active clinician access passes |
-| `POST` | `/api/medical-records/emergency-access` | `DOCTOR` or `AMBULANCE_STAFF` (rate-limited) | Create 30-minute Break-Glass emergency grant returning limited clinical profile (blood group, allergies, chronic conditions, emergency contact) |
+| `POST` | `/api/medical-records/emergency-access` | `DOCTOR` or `AMBULANCE_STAFF` (rate-limited) | Create 30-minute Break-Glass emergency grant returning limited clinical profile (synthetic accounts blocked by default and unconditionally in production) |
 | `GET` | `/api/medical-records/emergency-access/review` | `ADMINISTRATOR` only | Review Break-Glass metadata queue (zero patient PHI exposed) |
 | `PATCH` | `/api/medical-records/emergency-access/:id/review` | `ADMINISTRATOR` only | Acknowledge or flag a Break-Glass access event |
-| `GET` | `/api/prescriptions` / `/api/prescriptions/my` | Authenticated | Fetch authenticated patient's prescriptions |
+| `GET` | `/api/prescriptions` / `/api/prescriptions/my` | Authenticated | Fetch authenticated patient's prescriptions (supports `?page=&limit=`) |
 
 ### Privacy, Governance, Integrations & AI Assistant
 | Method | Endpoint | Auth / Role | Description |
@@ -438,12 +438,13 @@ npm test
 ### Verified Test Results (Current Branch)
 - **Frontend Test Suites (`node --test assets/*.test.js`):** `76` tests across `3` suites — **76 passed, 0 failed, 0 skipped**.
   - Covers `CareSphereAPI` endpoints, integration methods, offline/error normalization (`normalizeErrorMessage`, eliminating `[object Object]`), landing page separation of Sign In (Password + Forgot Password + Mobile OTP) vs Create Account (Name+Mobile -> OTP -> Choose Method [Aadhaar/Manual] -> 9-role selection -> Consent -> Review), Break-Glass Clinician/Responder request & Admin Review UI RBAC/validation/XSS-escaping, floating chatbot launcher/panel/offline honesty, `CareSphereGuide` interactive demo `Skip` step preservation, Health Vault zero-`sessionStorage` regression, Preferences engine (`light`/`dark`/`system`, typography, high contrast, motion), and CSV parser validation.
-- **Backend Integration Suites (`cd backend && npm test`):** `41` tests across [`api.test.js`](./backend/tests/api.test.js), [`integrations.test.js`](./backend/tests/integrations.test.js), and [`otp-auth.test.js`](./backend/tests/otp-auth.test.js) — **41 passed, 0 failed, 0 skipped**.
-  - Covers `/api/health`, `/api/ready`, city/hospital/bed/doctor/blood/medicine/ambulance endpoints, public registration `PATIENT` role lock, JWT revocation & expiry, server-side Mobile OTP request/verify/complete-registration, shared Redis OTP & single-use `registrationToken` JTI storage (TTL, atomic consumption, multi-instance sync, fail-closed policy), Forgot Password OTP reset with `tokenVersion` revocation, Aadhaar KUA `400`/`503 BLOCKED_EXTERNAL_ACCESS` enforcement, patient-only appointments & prescriptions (`401`/`403`/`400`/`409`/`201`), exact blood-stock ID updates (`403`/`400`/`200`), AES-256-GCM encryption & tamper rejection, Break-Glass emergency grants & Admin review queue RBAC/validation, `POLICE_ACCESS_DISABLED` (`403`), rate limiters, strict CSP (`SERVE_FRONTEND=true` SHA-256 inline script hashes & `SERVE_FRONTEND=false` API-only policy), production fail-fast startup checks, `/api/chat`, external adapter contracts (`BLOCKED_EXTERNAL_ACCESS`, HMS REST/FHIR normalization & staleness, CAD timeouts/webhooks, ABDM consent/FHIR, Aadhaar privacy/emergency bypass, DLT notifications), TCP RESP2 multi-instance Redis rate limiting + `fail_closed` (`503`), and `/api/integrations/*` RBAC.
-- **Total Combined Automated Suite (`npm run test:all`):** **117 passed, 0 failed, 0 skipped**.
+- **Backend Isolated Test Suites (`cd backend && npm test`):** `63` tests across [`api.test.js`](./backend/tests/api.test.js), [`integrations.test.js`](./backend/tests/integrations.test.js), [`otp-auth.test.js`](./backend/tests/otp-auth.test.js), [`performance.test.js`](./backend/tests/performance.test.js), [`emergency-access-safeguard.test.js`](./backend/tests/emergency-access-safeguard.test.js), and [`synthetic-import.test.js`](./backend/tests/synthetic-import.test.js) — **63 passed, 0 failed, 0 skipped** (DB-writing suites enforce isolated `TEST_DATABASE_URL` → `caresphere_test_db` and fail fast against `caresphere_dev_db`).
+  - Covers `/api/health`, `/api/ready`, city/hospital/bed/doctor/blood/medicine/ambulance endpoints, public registration `PATIENT` role lock, JWT revocation & expiry, server-side Mobile OTP request/verify/complete-registration, shared Redis OTP & single-use `registrationToken` JTI storage (TTL, atomic consumption, multi-instance sync, fail-closed policy), Forgot Password OTP reset with `tokenVersion` revocation, Aadhaar KUA `400`/`503 BLOCKED_EXTERNAL_ACCESS` enforcement, patient-only appointments & prescriptions (`401`/`403`/`400`/`409`/`201`), exact blood-stock ID updates (`403`/`400`/`200`), AES-256-GCM encryption & tamper rejection, selective unique `verifyAndRedeemAccessPass`, bounded pagination & tie-breaking (`?page=&limit=`), synthetic Break-Glass safeguard (`404` anti-oracle default & prod block), `POLICE_ACCESS_DISABLED` (`403`), strict CSP (`SERVE_FRONTEND=true` & `SERVE_FRONTEND=false`), `/api/chat`, external adapter contracts, and synthetic dataset validation/recovery.
+- **Total Combined Automated Suite (`npm run test:all`):** **139 passed, 0 failed, 0 skipped**.
 
-### Testing Limitations & Manual Verification Status
-- Backend HTTP integration tests assume a running PostgreSQL instance matching `backend/.env`.
+### Testing Limitations & Pre-Import Status
+- PostgreSQL integration tests require isolated `caresphere_test_db` (`backend/.env.test`, `TEST_DATABASE_URL`) so `caresphere_dev_db` is never mutated by tests.
+- The `70,000`-record synthetic import into `caresphere_dev_db` remains strictly locked (`PREPARATION_PHASE_LOCK=true`) and has **not** been executed; awaiting explicit human authorization ([docs/PHASE3_DEVELOPMENT_DB_IMPORT_RUNBOOK.md](./docs/PHASE3_DEVELOPMENT_DB_IMPORT_RUNBOOK.md)).
 - Landing Page Sign In, Forgot Password, Mobile OTP, Create Account, Manual Registration, Review Profile, and Auth Error handling have been manually verified locally by the developer.
 - Live interactive Chrome DevTools automation was unavailable on this host (`DevToolsActivePort` missing); full core healthcare service pages (Hospitals, Beds, Doctors/Appointments, Blood Bank, Medicines, Ambulance preview, Health Vault upload/download/revoke, Integration dashboard, Chatbot, Light/Dark themes, and `390x844` mobile layout) still require live interactive browser verification alongside a restarted local backend server.
 
