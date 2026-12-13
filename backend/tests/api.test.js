@@ -2174,29 +2174,276 @@ test("PRODUCTION READINESS: /api/ready probe, MemoryRateLimitStore bounded pruni
   const { validateDatabaseConfig } = require("../src/config/database");
   assert.throws(() => validateDatabaseConfig({ NODE_ENV: "production", DATABASE_URL: "" }), /DATABASE_URL/);
 
-  // Optional SERVE_FRONTEND=true serves safe SPA assets while rejecting tests, dotfiles, traversal, and /backend/*
-  const prevServe = process.env.SERVE_FRONTEND;
-  process.env.SERVE_FRONTEND = "true";
-  const appPath = require.resolve("../src/app");
-  delete require.cache[appPath];
-  const staticApp = require("../src/app");
-  delete require.cache[appPath];
-  if (prevServe === undefined) delete process.env.SERVE_FRONTEND;
-  else process.env.SERVE_FRONTEND = prevServe;
+  const loadAppWithServeFrontend = (serveFlag) => {
+    const prevServe = process.env.SERVE_FRONTEND;
+    process.env.SERVE_FRONTEND = serveFlag;
+    const appPath = require.resolve("../src/app");
+    delete require.cache[appPath];
+    let loaded;
+    try {
+      loaded = require("../src/app");
+    } finally {
+      delete require.cache[appPath];
+      if (prevServe === undefined) delete process.env.SERVE_FRONTEND;
+      else process.env.SERVE_FRONTEND = prevServe;
+    }
+    return loaded;
+  };
 
+  const getCspDirective = (cspHeader, name) => {
+    const directives = String(cspHeader || "")
+      .split(";")
+      .map(part => part.trim())
+      .filter(Boolean);
+    return directives.find(part => part === name || part.startsWith(`${name} `)) || "";
+  };
+
+  const extractInlineScripts = (html) => {
+    const bodies = [];
+    const regex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+    let match;
+    while ((match = regex.exec(String(html || ""))) !== null) {
+      if (!/\bsrc\s*=/i.test(match[1] || "") && (match[2] || "").trim().length > 0) {
+        bodies.push(match[2]);
+      }
+    }
+    return bodies;
+  };
+
+  // Optional SERVE_FRONTEND=true serves safe SPA assets while emitting exact SHA-256 CSP script hashes
+  const staticApp = loadAppWithServeFrontend("true");
   const staticServer = staticApp.listen(0);
   try {
     const staticPort = staticServer.address().port;
     const staticBase = `http://127.0.0.1:${staticPort}`;
-    assert.equal((await fetch(`${staticBase}/index.html`)).status, 200);
-    assert.equal((await fetch(`${staticBase}/assets/caresphere-api.js`)).status, 200);
-    assert.equal((await fetch(`${staticBase}/assets/caresphere-api.test.js`)).status, 404);
-    assert.equal((await fetch(`${staticBase}/backend/.env`)).status, 404);
-    assert.equal((await fetch(`${staticBase}/backend/src/server.js`)).status, 404);
-    assert.equal((await fetch(`${staticBase}/.git/HEAD`)).status, 404);
-    assert.equal((await fetch(`${staticBase}/assets/%2e%2e/backend/.env`)).status, 404);
-    assert.equal((await fetch(`${staticBase}/api/ready`)).status, 200);
+
+    for (const htmlPath of ["/index.html", "/onboarding.html", "/features/index.html"]) {
+      const htmlRes = await fetch(`${staticBase}${htmlPath}`);
+      assert.equal(htmlRes.status, 200, `${htmlPath} should return 200 when SERVE_FRONTEND=true`);
+      const cspHeader = htmlRes.headers.get("content-security-policy") || "";
+      const scriptSrc = getCspDirective(cspHeader, "script-src");
+      const scriptSrcAttr = getCspDirective(cspHeader, "script-src-attr");
+      const htmlBody = await htmlRes.text();
+
+      assert.ok(scriptSrc, `${htmlPath} response must include script-src CSP directive`);
+      assert.ok(!scriptSrc.includes("'unsafe-inline'"), `${htmlPath} script-src must never enable 'unsafe-inline'`);
+      assert.equal(scriptSrcAttr, "script-src-attr 'none'", `${htmlPath} must forbid inline event attributes via script-src-attr 'none'`);
+
+      const inlineScripts = extractInlineScripts(htmlBody);
+      assert.ok(inlineScripts.length > 0, `${htmlPath} must contain at least one inline <script> block to verify`);
+      for (const scriptBody of inlineScripts) {
+        const expectedDigest = crypto.createHash("sha256").update(scriptBody, "utf8").digest("base64");
+        const expectedToken = `'sha256-${expectedDigest}'`;
+        assert.ok(
+          scriptSrc.includes(expectedToken),
+          `${htmlPath} script-src must contain computed inline script hash ${expectedToken}`
+        );
+      }
+    }
+
+    for (const [pathname, expectedStatus] of [
+      ["/assets/caresphere-api.js", 200],
+      ["/assets/caresphere-api.test.js", 404],
+      ["/backend/.env", 404],
+      ["/backend/src/server.js", 404],
+      ["/.git/HEAD", 404],
+      ["/assets/%2e%2e/backend/.env", 404],
+      ["/api/ready", 200]
+    ]) {
+      const probeRes = await fetch(`${staticBase}${pathname}`);
+      assert.equal(probeRes.status, expectedStatus);
+      await probeRes.body?.cancel?.();
+    }
   } finally {
+    staticServer.closeAllConnections?.();
     await new Promise(resolve => staticServer.close(resolve));
   }
+
+  // API-only mode (SERVE_FRONTEND=false) keeps strict script-src 'self' and style-src without 'unsafe-inline' or hashes
+  const apiOnlyApp = loadAppWithServeFrontend("false");
+  const apiOnlyServer = apiOnlyApp.listen(0);
+  try {
+    const apiPort = apiOnlyServer.address().port;
+    const apiBase = `http://127.0.0.1:${apiPort}`;
+    const apiRes = await fetch(`${apiBase}/api/ready`);
+    assert.equal(apiRes.status, 200);
+    const cspHeader = apiRes.headers.get("content-security-policy") || "";
+    const scriptSrc = getCspDirective(cspHeader, "script-src");
+    const styleSrc = getCspDirective(cspHeader, "style-src");
+    await apiRes.body?.cancel?.();
+
+    assert.ok(scriptSrc, "API-only response must include script-src CSP directive");
+    assert.ok(!scriptSrc.includes("'sha256-"), "SERVE_FRONTEND=false script-src must not include inline script hashes");
+    assert.ok(!scriptSrc.includes("'unsafe-inline'"), "SERVE_FRONTEND=false script-src must not allow 'unsafe-inline'");
+    assert.ok(styleSrc, "API-only response must include style-src CSP directive");
+    assert.ok(!styleSrc.includes("'unsafe-inline'"), "SERVE_FRONTEND=false style-src must not allow 'unsafe-inline'");
+  } finally {
+    apiOnlyServer.closeAllConnections?.();
+    await new Promise(resolve => apiOnlyServer.close(resolve));
+  }
+});
+
+test("BREAK-GLASS RBAC & VALIDATION: Clinician/Responder request rules, patient history isolation, and Admin-only review workflow", async () => {
+  const hash = await bcrypt.hash("CareSphere@2026", 10);
+  const ts = Date.now();
+  const [patient, otherPatient, doctor, admin] = await Promise.all([
+    prisma.user.create({
+      data: {
+        mobile: `+91 93111 ${String(ts).slice(-5)}`,
+        email: `bg-pat-${ts}@example.com`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "BreakGlass Target", address: "14 Indiranagar, Bengaluru", pinCode: "560038" } },
+        medicalProfile: {
+          create: {
+            bloodGroup: "O+",
+            allergies: "Penicillin",
+            chronicConditions: "Asthma",
+            emergencyContactName: "Meera Nair",
+            emergencyContactPhone: "+91 98450 22222"
+          }
+        }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 93222 ${String(ts).slice(-5)}`,
+        email: `bg-other-${ts}@example.com`,
+        passwordHash: hash,
+        role: "PATIENT",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Unrelated Patient", address: "22 Whitefield, Bengaluru", pinCode: "560066" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 93333 ${String(ts).slice(-5)}`,
+        email: `bg-doc-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "DOCTOR",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Dr. Kiran Rao", address: "District General, Bengaluru", pinCode: "560002" } }
+      }
+    }),
+    prisma.user.create({
+      data: {
+        mobile: `+91 93444 ${String(ts).slice(-5)}`,
+        email: `bg-adm-${ts}@caresphere.gov.in`,
+        passwordHash: hash,
+        role: "ADMINISTRATOR",
+        cityId: "bengaluru",
+        profile: { create: { fullName: "Privacy Admin", address: "Command Center, Bengaluru", pinCode: "560001" } }
+      }
+    })
+  ]);
+  createdUserIds.push(patient.id, otherPatient.id, doctor.id, admin.id);
+
+  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
+  })).json()).data.token;
+
+  const [patTok, otherPatTok, docTok, admTok] = await Promise.all([
+    login(patient.email),
+    login(otherPatient.email),
+    login(doctor.email),
+    login(admin.email)
+  ]);
+
+  // 1. Unauthenticated and PATIENT / ADMINISTRATOR cannot trigger Break-Glass requests
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patientIdentifier: patient.mobile, caseReference: "ER-2026-01", reason: "Emergency triage justification here" })
+  })).status, 401);
+
+  for (const forbiddenTok of [patTok, admTok]) {
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${forbiddenTok}` },
+      body: JSON.stringify({ patientIdentifier: patient.mobile, caseReference: "ER-2026-01", reason: "Emergency triage justification here" })
+    })).status, 403);
+  }
+
+  // 2. DOCTOR validation rules (missing patientIdentifier, short caseReference, short reason, unknown patient)
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({ caseReference: "ER-101", reason: "Long enough clinical emergency reason" })
+  })).status, 400);
+
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({ patientIdentifier: patient.mobile, caseReference: "ER", reason: "Long enough clinical emergency reason" })
+  })).status, 400);
+
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({ patientIdentifier: patient.mobile, caseReference: "ER-2026-01", reason: "Too short" })
+  })).status, 400);
+
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({ patientIdentifier: "+91 90000 00000", caseReference: "ER-2026-01", reason: "Valid length emergency triage justification" })
+  })).status, 404);
+
+  // 3. Valid DOCTOR Break-Glass request succeeds (201) with 30-minute TTL
+  const okBgRes = await fetch(`${baseUrl}/api/medical-records/emergency-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${docTok}` },
+    body: JSON.stringify({
+      patientIdentifier: patient.mobile,
+      caseReference: "ER-BLR-2026-884",
+      reason: "Severe acute anaphylaxis in ER resuscitation bay"
+    })
+  });
+  assert.equal(okBgRes.status, 201);
+  const okBgData = (await okBgRes.json()).data;
+  assert.equal(okBgData.grant.scope, "EMERGENCY_MINIMUM");
+  assert.equal(okBgData.grant.reviewStatus, "PENDING_REVIEW");
+  assert.equal(okBgData.emergencySummary.allergies, "Penicillin");
+  const ttlMs = Date.parse(okBgData.grant.expiresAt) - Date.parse(okBgData.grant.grantedAt);
+  assert.ok(ttlMs >= 29 * 60 * 1000 && ttlMs <= 31 * 60 * 1000, "Break-glass grant must keep 30-minute policy");
+
+  // 4. Owning patient sees Break-Glass event; unrelated patient sees none; non-admin cannot access admin review queue
+  const ownGrantsJson = (await (await fetch(`${baseUrl}/api/medical-records/access-grants`, {
+    headers: { Authorization: `Bearer ${patTok}` }
+  })).json()).data;
+  assert.equal(ownGrantsJson.emergencyGrants.some(e => e.id === okBgData.grant.id), true);
+
+  const otherGrantsJson = (await (await fetch(`${baseUrl}/api/medical-records/access-grants`, {
+    headers: { Authorization: `Bearer ${otherPatTok}` }
+  })).json()).data;
+  assert.equal(otherGrantsJson.emergencyGrants.length, 0);
+
+  for (const nonAdminTok of [patTok, docTok]) {
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access/review`, {
+      headers: { Authorization: `Bearer ${nonAdminTok}` }
+    })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access/${okBgData.grant.id}/review`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${nonAdminTok}` },
+      body: JSON.stringify({ reviewStatus: "ACKNOWLEDGED" })
+    })).status, 403);
+  }
+
+  // 5. ADMINISTRATOR invalid status -> 400; FLAGGED -> 200
+  assert.equal((await fetch(`${baseUrl}/api/medical-records/emergency-access/${okBgData.grant.id}/review`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${admTok}` },
+    body: JSON.stringify({ reviewStatus: "APPROVED" })
+  })).status, 400);
+
+  const flaggedRes = await fetch(`${baseUrl}/api/medical-records/emergency-access/${okBgData.grant.id}/review`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${admTok}` },
+    body: JSON.stringify({ reviewStatus: "FLAGGED" })
+  });
+  assert.equal(flaggedRes.status, 200);
+  assert.equal((await flaggedRes.json()).data.reviewStatus, "FLAGGED");
 });

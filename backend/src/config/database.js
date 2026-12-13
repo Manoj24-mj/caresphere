@@ -87,6 +87,9 @@ function validateDatabaseConfig(env = process.env) {
   if (nodeEnv === "production" && !dbUrl) {
     throw new Error("DATABASE_URL environment variable is required in production.");
   }
+  if (nodeEnv === "production" && /(?:[?&])sslmode=disable(?:&|$)/i.test(dbUrl)) {
+    throw new Error("DATABASE_URL must not disable TLS (sslmode=disable) in production.");
+  }
   return { configured: Boolean(dbUrl), nodeEnv };
 }
 

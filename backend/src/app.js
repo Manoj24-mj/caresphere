@@ -1,3 +1,5 @@
+const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
@@ -55,13 +57,47 @@ const devOrigins = isProduction
 
 const allowedOrigins = Array.from(new Set([...configuredOrigins, ...devOrigins]));
 
+const serveFrontend = String(process.env.SERVE_FRONTEND || "").toLowerCase() === "true";
+
+function computeInlineScriptCspHashes(frontendRoot) {
+  const hashes = new Set();
+  const candidates = ["index.html", "onboarding.html", "logo-animation.html"];
+  const featuresDir = path.join(frontendRoot, "features");
+  if (fs.existsSync(featuresDir)) {
+    for (const entry of fs.readdirSync(featuresDir)) {
+      if (entry.toLowerCase().endsWith(".html")) {
+        candidates.push(path.join("features", entry));
+      }
+    }
+  }
+  for (const relPath of candidates) {
+    const absPath = path.join(frontendRoot, relPath);
+    if (!fs.existsSync(absPath)) continue;
+    const html = fs.readFileSync(absPath, "utf8");
+    const regex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+    let match;
+    while ((match = regex.exec(html)) !== null) {
+      if (!/\bsrc\s*=/i.test(match[1] || "") && match[2] && match[2].trim().length > 0) {
+        const digest = crypto.createHash("sha256").update(match[2], "utf8").digest("base64");
+        hashes.add(`'sha256-${digest}'`);
+      }
+    }
+  }
+  return Array.from(hashes);
+}
+
+const frontendRootDir = path.resolve(__dirname, "..", "..");
+const frontendScriptHashes = serveFrontend ? computeInlineScriptCspHashes(frontendRootDir) : [];
+
 // Security Headers with explicit Content Security Policy
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
-      styleSrc: ["'self'", "https://fonts.googleapis.com"],
+      scriptSrc: ["'self'", ...frontendScriptHashes],
+      styleSrc: serveFrontend
+        ? ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"]
+        : ["'self'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       imgSrc: ["'self'", "data:", "blob:"],
       connectSrc: ["'self'", ...allowedOrigins],
@@ -135,8 +171,8 @@ app.get("/", (req, res) => {
 app.use("/api", routes);
 
 // Optional single-origin static SPA serving when SERVE_FRONTEND=true (never exposes backend/, dotfiles, or .env)
-if (String(process.env.SERVE_FRONTEND || "").toLowerCase() === "true") {
-  const frontendRoot = path.resolve(__dirname, "..", "..");
+if (serveFrontend) {
+  const frontendRoot = frontendRootDir;
   const publicOptions = { dotfiles: "deny", maxAge: isProduction ? "1h" : 0 };
   app.use(
     "/assets",
