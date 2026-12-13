@@ -90,7 +90,7 @@ Run the comprehensive test suite verifying server startup, health checks, city f
 npm test
 ```
 
-Latest verified run (`npm test`): **39 passed, 0 failed, 0 skipped** (across `tests/api.test.js`, `tests/integrations.test.js`, and `tests/otp-auth.test.js`).
+Latest verified run (`npm test`): **41 passed, 0 failed, 0 skipped** (across `tests/api.test.js`, `tests/integrations.test.js`, and `tests/otp-auth.test.js`).
 
 ---
 

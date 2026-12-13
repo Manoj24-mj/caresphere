@@ -48,7 +48,8 @@ Required production environment variables (see backend startup checks in `backen
 
 - Backend runtime Express/CORS/Helmet/Auth middlewares enforce:
   - `app.disable("x-powered-by")`
-  - Strict origin rejection & explicit Content Security Policy
+  - Strict origin rejection & explicit Content Security Policy (`SERVE_FRONTEND=false` emits strict `script-src 'self'` and `style-src 'self' https://fonts.googleapis.com` with zero `'unsafe-inline'`; `SERVE_FRONTEND=true` adds dynamically computed `'sha256-...'` hashes for all served HTML entry points while keeping `script-src-attr 'none'`).
+  - **Part 6 Style-Hardening Audit (`SERVE_FRONTEND=true`):** Moved `guideFloatingToast` inline `cssText` out of `assets/caresphere-guide.js` into `.guide-floating-toast` (`assets/caresphere-guide.css`). Full removal of `'unsafe-inline'` from `style-src` in `SERVE_FRONTEND=true` remains intentionally deferred without visual regression because `442` inline `style="..."` HTML attributes (`394` in `index.html`, `6` in `onboarding.html`, `33` in `features/feature-pages.js`, `9` in `assets/caresphere-guide.js`), `2` large `<style>` blocks (`index.html`, `onboarding.html`), and `assets/localization.js` dynamic style injection still exist across UI templates; split CDN/proxy hosting (`SERVE_FRONTEND=false`) remains the recommended strict-CSP production topology.
   - Authentication & password-reset rate limits
   - Server-side `tokenVersion` JWT revocation
   - Query-string redaction in HTTP access logs
@@ -101,7 +102,7 @@ Before flipping any integration adapter from `BLOCKED_EXTERNAL_ACCESS` to active
 - **DLT SMS / Email / Push Notifications:** TRAI DLT Portal (e.g., `https://trueconnect.jio.com`, `https://dltconnect.airtel.in`, `https://www.vilpower.in`, `https://www.ucc-bsnl.co.in`) for Principal Entity & Template approval + verified SMTP/Push provider.
 
 ### 5.2 Shared Redis Sizing, HA, Security & Failure Policy
-- **Transport Security:** `REDIS_URL` MUST use `rediss://` TLS in `production` (`parseRedisConfig` fails fast otherwise unless `REDIS_ALLOW_INSECURE_TLS=true` is explicitly set for private VPC testing).
+- **Transport Security:** `REDIS_URL` MUST use `rediss://` TLS in `production` (`parseRedisConfig` fails fast otherwise unless `REDIS_TLS_REQUIRED=false` is explicitly set for private VPC testing).
 - **Rate-Limit Failure Policy:** Set `REDIS_FAIL_POLICY=fail_closed` (`503` when Redis is unreachable) in production so rate limits cannot be bypassed across replicas; `/api/ready` automatically reports `503 unavailable` when required production Redis fails health checks.
 - **High Availability & Sizing:** Deploy Redis 7+ with primary-replica Sentinel or managed cluster failover, `maxmemory-policy volatile-ttl` (or `allkeys-lru` with rate-limit keys bounded by `PEXPIRE` TTLs), TLS client auth, and encrypted snapshots if storing persistent state.
 
@@ -165,7 +166,7 @@ All 7 external ecosystems remain **`BLOCKED_EXTERNAL_ACCESS` / Disabled** until 
   1. Create an isolated branch `chore/prisma-major-upgrade` from updated integration branch.
   2. Provision an isolated test/staging PostgreSQL database (restore sanitized snapshot — never touch production or active dev data blindly).
   3. Update `prisma` and `@prisma/client` together (`package.json` + `package-lock.json`), adapt `prisma.config.*` / generator paths as required, and regenerate Prisma Client (`npx prisma generate`).
-  4. Verify `npx prisma validate`, `npx prisma migrate status`, seed idempotency, and full `npm run test:all` (`115` tests: `75` frontend + `40` backend) + `npm audit` clean output.
+  4. Verify `npx prisma validate`, `npx prisma migrate status`, seed idempotency, and full `npm run test:all` (`117` tests: `76` frontend + `41` backend) + `npm audit` clean output.
   5. **Rollback:** If any regression occurs, revert `package.json`, `package-lock.json`, and config changes cleanly, run `npm ci` + `npx prisma generate`, and verify schema state (avoiding destructive SQL migrations during tooling upgrades).
 
 ---
@@ -184,12 +185,4 @@ CareSphere models every domain resource (`Hospital`, `Doctor`, `BloodBank`, `Med
 
 ## 10. Manual Interactive Browser Verification Checklist
 
-Sign In, Forgot Password, Mobile OTP, Create Account, Manual Registration, Review Profile, and normalized authentication error handling have already been manually tested locally. Because host Chrome remote debugging (`DevToolsActivePort`) was unavailable during automated runs, execute the remaining module checks (including the 9-role **Choose Your Role** step and removal of **Save for later**) in Chrome/Edge against a freshly restarted server with `SERVE_FRONTEND=true` (`http://localhost:5000/index.html`) before release:
-
-1. **Create Account Role Selection & No Save-Later Check:** Walk through both **Aadhaar** and **Manual** paths to verify **Choose Your Role** renders all 9 CareSphere roles, keeps **Continue** disabled until a role is selected, preserves selection across Back/Next, routes clinical/organizational/admin selections strictly to verification previews without creating privileged accounts, and confirms **Save for later** is absent from Basic Information.
-2. **Auth Session Persistence:** Log in as a patient, reload tab to verify `sessionStorage` continuity and reactive Health Vault / Profile unlocking, log out, and confirm token/UI session clears cleanly.
-3. **Role & Integration Dashboard:** Switch to `System Administrator` / `Government Official` preview and (when logged in with admin credentials) verify `External Integration Readiness (Non-PII)` displays truthful unconfigured notices (`Integration not configured`, `Local preview — no real dispatch`, `Verification unavailable`) without exposing secrets or allowing patient Health Vault downloads.
-4. **Core Services & Transparency:** Inspect Hospitals, Beds, Doctors, Blood Stock, Medicines, and Appointment booking (past-date/duplicate guards, loading/empty/stale/unavailable notices).
-5. **Ambulance Local Preview:** Open Ambulance Dispatch form and confirm the warning explicitly shows `Local preview — no real dispatch` alongside `108`/`112` call links.
-6. **Private Health Vault:** Upload/view/download/revoke/delete a test document as patient, sign out, and confirm cached records disappear from memory immediately.
-7. **Chatbot, Profile, Themes & Mobile:** Query `Ask CareSphere` chatbot online & offline, switch Light/Dark/High-Contrast themes in Profile & Settings, and resize to `390x844` mobile viewport to verify bottom nav and layout without horizontal clipping.
+See [MANUAL_BROWSER_TEST_CHECKLIST.md](./MANUAL_BROWSER_TEST_CHECKLIST.md), [PRODUCTION_INFRASTRUCTURE_READINESS.md](./PRODUCTION_INFRASTRUCTURE_READINESS.md), [EXTERNAL_PROVIDER_INTEGRATION_READINESS.md](./EXTERNAL_PROVIDER_INTEGRATION_READINESS.md), and [BREAK_GLASS_WORKFLOW.md](./BREAK_GLASS_WORKFLOW.md). Live interactive browser verification remains `NOT TESTED` in this environment (`DevToolsActivePort` unavailable; `playwright`/`puppeteer` not installed).
