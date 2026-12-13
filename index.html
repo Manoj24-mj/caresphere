@@ -1456,14 +1456,14 @@
   <script>
     const roleInfo = {
       patient: { label: "Patient account", nav: [["Home","⌂"],["Hospitals","✚","Hospitals","hospitals"],["Beds","▦","Beds","beds"],["Doctors","♧","Doctors","doctors"],["Blood Bank","♡","Blood Bank","blood"],["Medicines","＋","Medicines","medicines"],["Ambulance","↗","Ambulance","ambulances"],["Medical Records","▤","Medical Records","records"],["Profile & Settings","⚙","Profile & Settings","profile"],["Help","?","Help",null,null,"help"]] },
-      doctor: { label: "Doctor · pending verification", nav: [["Dashboard","⌂"],["My patients","♧"],["Appointments","▦"],["Prescriptions","▤"],["Referrals","↗"]] },
+      doctor: { label: "Doctor · pending verification", nav: [["Dashboard","⌂"],["My patients","♧"],["Appointments","▦"],["Prescriptions","▤"],["Emergency Access","🚨","Emergency Access","emergency-access"],["Referrals","↗"]] },
       nurse: { label: "Nurse · pending verification", nav: [["Dashboard","⌂"],["Patients","♧"],["Assigned tasks","▦"],["Emergency","✚"],["Ward","▤"],["Shift","◷"]] },
       hospital: { label: "Hospital staff · pending verification", nav: [["Dashboard","⌂"],["Patients","♧"],["Resources","▦"],["PredictAI","◎","PredictAI"],["Emergency","✚"],["Referrals","↗"],["Reports","▤"]] },
-      ambulance: { label: "Ambulance staff · pending verification", nav: [["Dashboard","⌂"],["Emergency requests","✚"],["Active trips","↗"],["Hospital readiness","▦"],["Trip history","◷"]] },
+      ambulance: { label: "Ambulance staff · pending verification", nav: [["Dashboard","⌂"],["Emergency requests","✚"],["Active trips","↗"],["Emergency Access","🚨","Emergency Access","emergency-access"],["Hospital readiness","▦"],["Trip history","◷"]] },
       blood: { label: "Blood bank · pending verification", nav: [["Dashboard","⌂"],["Blood stock","▤"],["Blood requests","✚"],["Donors","♧"],["Shortage alerts","⚑"]] },
       supplier: { label: "Supplier · pending verification", nav: [["Dashboard","⌂"],["Medicine inventory","▤"],["Orders","▦"],["Supply requests","♧"],["Deliveries","↗"],["Reports","◷"]] },
       government: { label: "Government staff · pending verification", nav: [["Command center","⌂"],["PredictAI","◎","PredictAI"],["Hospitals","▦"],["Resources","▤"],["Emergency","✚"],["Schemes","◉"],["Analytics","↗"]] },
-      admin: { label: "Administrator · pending verification", nav: [["Dashboard","⌂"],["Users","♧"],["Roles & permissions","▤"],["Organizations","▦"],["Verification","◷"],["Audit logs","↗"]] }
+      admin: { label: "Administrator · pending verification", nav: [["Dashboard","⌂"],["Users","♧"],["Roles & permissions","▤"],["Organizations","▦"],["Verification","◷"],["Access Review","🛡️","Access Review","access-review"],["Audit logs","↗"]] }
     };
     const roleCards = [
       ["patient","◉","Patient / Citizen","Find care, manage your health information, and connect with doctors, hospitals, medicines and emergency support."],
@@ -1882,8 +1882,48 @@
         snapshot: null,
         error: null,
         lastCheckedAt: null
+      },
+      breakGlass: {
+        submitting: false,
+        error: null,
+        grantResult: null,
+        sessionHistory: [],
+        reviewLoading: false,
+        reviewError: null,
+        reviewItems: [],
+        reviewFilter: "pending",
+        reviewActionId: null,
+        reviewActionStatus: null
       }
     };
+
+    async function fetchEmergencyAccessReviewFromAPI(force = false) {
+      const api = window.CareSphereAPI;
+      const user = api?.getUser?.();
+      if (!api || !api.getToken?.() || String(user?.role || "").toUpperCase() !== "ADMINISTRATOR") {
+        return;
+      }
+      if (apiResourceState.breakGlass.reviewLoading && !force) return;
+      apiResourceState.breakGlass.reviewLoading = true;
+      apiResourceState.breakGlass.reviewError = null;
+      render();
+      try {
+        const res = await api.getEmergencyAccessReview();
+        if (res.success && Array.isArray(res.data)) {
+          apiResourceState.breakGlass.reviewItems = res.data;
+        } else if (res.status === 401) {
+          clearAuthenticatedUiState();
+          showToast("Your session has expired. Please sign in again.");
+        } else {
+          apiResourceState.breakGlass.reviewError = safeAuthErrorMessage(res, "Unable to retrieve Break-Glass access review queue.");
+        }
+      } catch (err) {
+        apiResourceState.breakGlass.reviewError = safeAuthErrorMessage(err, "Network error loading Break-Glass access review queue.");
+      } finally {
+        apiResourceState.breakGlass.reviewLoading = false;
+        render();
+      }
+    }
 
     async function fetchAdminIntegrationsFromAPI(verifyLive = false) {
       const api = window.CareSphereAPI;
@@ -2604,6 +2644,18 @@
         prefSuccessMsg: null,
         passwordError: null,
         passwordSuccessMsg: null
+      };
+      apiResourceState.breakGlass = {
+        submitting: false,
+        error: null,
+        grantResult: null,
+        sessionHistory: [],
+        reviewLoading: false,
+        reviewError: null,
+        reviewItems: [],
+        reviewFilter: "pending",
+        reviewActionId: null,
+        reviewActionStatus: null
       };
       updateAuthUI();
     }
@@ -6343,6 +6395,325 @@
         </div>`;
     }
 
+    /* 9B. BREAK-GLASS EMERGENCY ACCESS (CLINICIAN/RESPONDER) & ADMIN REVIEW */
+    function canUserRequestBreakGlass(user) {
+      const role = String(user?.role || "").toUpperCase();
+      return role === "DOCTOR" || role === "AMBULANCE_STAFF";
+    }
+
+    function canUserReviewBreakGlass(user) {
+      return String(user?.role || "").toUpperCase() === "ADMINISTRATOR";
+    }
+
+    async function submitBreakGlassAccessRequest({ patientIdentifier, caseReference, reason }) {
+      const state = apiResourceState.breakGlass;
+      if (state.submitting) return { blocked: true };
+
+      const api = window.CareSphereAPI;
+      const authState = api?.getAuthState ? api.getAuthState() : { authenticated: Boolean(api?.getToken?.() && api?.getUser?.()), user: api?.getUser?.() };
+      if (!api || !authState.authenticated || !canUserRequestBreakGlass(authState.user)) {
+        state.error = "Only authenticated Doctors or Ambulance Responders may submit Break-Glass requests.";
+        render();
+        return { success: false, error: state.error };
+      }
+
+      const cleanPatient = String(patientIdentifier || "").trim();
+      const cleanCase = String(caseReference || "").trim();
+      const cleanReason = String(reason || "").trim();
+
+      if (!cleanPatient) {
+        state.error = "Patient ID, registered mobile number, or email is required.";
+        render();
+        return { success: false, error: state.error };
+      }
+      if (cleanCase.length < 4) {
+        state.error = "Case reference ID must be at least 4 characters (e.g., ER-BLR-2026-0412).";
+        render();
+        return { success: false, error: state.error };
+      }
+      if (cleanReason.length < 15) {
+        state.error = "Clinical emergency justification must be at least 15 characters.";
+        render();
+        return { success: false, error: state.error };
+      }
+
+      state.submitting = true;
+      state.error = null;
+      render();
+
+      try {
+        const res = await api.requestEmergencyAccess({
+          patientIdentifier: cleanPatient,
+          caseReference: cleanCase,
+          reason: cleanReason
+        });
+        state.submitting = false;
+        if (res.success && res.data) {
+          state.grantResult = res.data;
+          state.sessionHistory = [
+            {
+              grantId: res.data.grant?.id || "",
+              caseReference: res.data.grant?.caseReference || cleanCase,
+              patientId: res.data.patient?.id || cleanPatient,
+              patientName: res.data.patient?.fullName || "Verified Patient",
+              scope: res.data.grant?.scope || "EMERGENCY_MINIMUM",
+              reviewStatus: res.data.grant?.reviewStatus || "PENDING_REVIEW",
+              grantedAt: res.data.grant?.grantedAt || new Date().toISOString(),
+              expiresAt: res.data.grant?.expiresAt || ""
+            },
+            ...(state.sessionHistory || [])
+          ].slice(0, 15);
+          render();
+          showToast("Time-limited Break-Glass emergency summary granted and audited.");
+          return res;
+        }
+        if (res.status === 401) {
+          clearAuthenticatedUiState();
+          render();
+          showToast("Your session has expired. Please sign in again.");
+          return res;
+        }
+        state.error = safeAuthErrorMessage(res, "Break-Glass emergency request could not be authorized.");
+        render();
+        return res;
+      } catch (err) {
+        state.submitting = false;
+        state.error = safeAuthErrorMessage(err, "Network failure while contacting CareSphere emergency access service.");
+        render();
+        return { success: false, error: state.error };
+      }
+    }
+
+    async function submitBreakGlassReviewDecision(grantId, reviewStatus) {
+      const state = apiResourceState.breakGlass;
+      if (state.reviewActionId) return { blocked: true };
+
+      const normalizedStatus = String(reviewStatus || "").trim().toUpperCase();
+      if (!["ACKNOWLEDGED", "FLAGGED"].includes(normalizedStatus)) {
+        state.reviewError = "Review decision must be ACKNOWLEDGED or FLAGGED.";
+        render();
+        return { success: false, error: state.reviewError };
+      }
+
+      const api = window.CareSphereAPI;
+      const authState = api?.getAuthState ? api.getAuthState() : { authenticated: Boolean(api?.getToken?.() && api?.getUser?.()), user: api?.getUser?.() };
+      if (!api || !authState.authenticated || !canUserReviewBreakGlass(authState.user)) {
+        state.reviewError = "Only authenticated CareSphere Administrators may review Break-Glass grants.";
+        render();
+        return { success: false, error: state.reviewError };
+      }
+
+      state.reviewActionId = String(grantId);
+      state.reviewActionStatus = normalizedStatus;
+      state.reviewError = null;
+      render();
+
+      try {
+        const res = await api.reviewEmergencyAccess(grantId, normalizedStatus);
+        state.reviewActionId = null;
+        state.reviewActionStatus = null;
+        if (res.success && res.data) {
+          state.reviewItems = (state.reviewItems || []).map(item =>
+            item.id === grantId
+              ? {
+                  ...item,
+                  reviewStatus: res.data.reviewStatus || normalizedStatus,
+                  reviewedAt: res.data.reviewedAt || new Date().toISOString()
+                }
+              : item
+          );
+          render();
+          showToast(`Break-Glass event marked as ${normalizedStatus}.`);
+          return res;
+        }
+        if (res.status === 401) {
+          clearAuthenticatedUiState();
+          render();
+          showToast("Your session has expired. Please sign in again.");
+          return res;
+        }
+        state.reviewError = safeAuthErrorMessage(res, "Unable to record Break-Glass review status.");
+        render();
+        return res;
+      } catch (err) {
+        state.reviewActionId = null;
+        state.reviewActionStatus = null;
+        state.reviewError = safeAuthErrorMessage(err, "Network error while recording Break-Glass review decision.");
+        render();
+        return { success: false, error: state.reviewError };
+      }
+    }
+
+    function renderEmergencyAccessPage() {
+      const api = window.CareSphereAPI;
+      const authState = api?.getAuthState ? api.getAuthState() : { authenticated: Boolean(api?.getToken?.() && api?.getUser?.()), user: api?.getUser?.() };
+      const isAuthorized = Boolean(authState.authenticated && canUserRequestBreakGlass(authState.user));
+      const state = apiResourceState.breakGlass;
+
+      if (!isAuthorized) {
+        return `${sectionHeading("Emergency Access", "Exceptional time-limited emergency clinical access strictly for authorized clinicians and ambulance responders.")}
+          <div class="service-notice warning" style="margin-bottom:16px;" role="alert">
+            <strong>Authorized Clinician or Responder Session Required:</strong> Request Break-Glass Access is restricted to verified <strong>DOCTOR</strong> or <strong>AMBULANCE_STAFF</strong> accounts enforced by backend RBAC. Patient records are never exposed prior to authorization.
+          </div>
+          <section class="detail-panel">
+            <h3 style="margin-top:0;">Request Break-Glass Access Locked</h3>
+            <p style="color:var(--cs-ink-muted,#64748B);font-size:13.5px;">Sign in with an authorized Doctor or Ambulance Staff account to request audited 30-minute urgent clinical summaries.</p>
+            <button class="button" type="button" data-action="open-login">Sign In as Clinician / Responder</button>
+          </section>`;
+      }
+
+      const grant = state.grantResult?.grant || null;
+      const patient = state.grantResult?.patient || null;
+      const summary = state.grantResult?.emergencySummary || null;
+      const grantCard = state.grantResult ? `
+        <section class="detail-panel" style="margin-top:18px;border-left:4px solid #10B981;" aria-live="polite">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <span class="med-badge active">GRANTED · ${escapeHtml(grant?.scope || "EMERGENCY_MINIMUM")}</span>
+              <h3 style="margin:8px 0 4px;">Emergency Clinical Summary — ${escapeHtml(patient?.fullName || "Verified Patient")}</h3>
+              <p style="margin:0;font-size:12.5px;color:var(--cs-ink-muted,#64748B);">Case Ref: <strong>${escapeHtml(grant?.caseReference || "")}</strong> · Review: <strong>${escapeHtml(grant?.reviewStatus || "PENDING_REVIEW")}</strong> · Expires: <strong>${escapeHtml(grant?.expiresAt ? new Date(grant.expiresAt).toLocaleString("en-IN") : "30m")}</strong></p>
+            </div>
+            <button class="button small secondary" type="button" data-action="clear-break-glass-result">Clear Summary</button>
+          </div>
+          <div class="detail-facts" style="margin-top:14px;">
+            <div class="detail-fact"><span>Patient ID</span><strong>${escapeHtml(patient?.id || "—")}</strong></div>
+            <div class="detail-fact"><span>Gender / DOB</span><strong>${escapeHtml(patient?.gender || "Not specified")}${patient?.dateOfBirth ? ` · ${escapeHtml(patient.dateOfBirth)}` : ""}</strong></div>
+            <div class="detail-fact"><span>Blood Group</span><strong>${escapeHtml(summary?.bloodGroup || "Unknown")}</strong></div>
+            <div class="detail-fact"><span>Known Allergies</span><strong>${escapeHtml(summary?.allergies || "None reported")}</strong></div>
+            <div class="detail-fact"><span>Chronic Conditions</span><strong>${escapeHtml(summary?.chronicConditions || "None reported")}</strong></div>
+            <div class="detail-fact"><span>Emergency Contact</span><strong>${escapeHtml(summary?.emergencyContactName || "Not assigned")}${summary?.emergencyContactPhone ? ` (${escapeHtml(summary.emergencyContactPhone)})` : ""}</strong></div>
+          </div>
+        </section>` : "";
+
+      const historyMarkup = (state.sessionHistory || []).length > 0 ? `
+        <section class="detail-panel" style="margin-top:18px;">
+          <h3 style="margin-top:0;">Emergency Access History (Current Session)</h3>
+          <table class="med-docs-table" style="margin-top:10px;">
+            <thead><tr><th>Case Ref</th><th>Patient</th><th>Scope</th><th>Review Status</th><th>Expires</th></tr></thead>
+            <tbody>
+              ${state.sessionHistory.map(item => `
+                <tr>
+                  <td><strong>${escapeHtml(item.caseReference)}</strong></td>
+                  <td>${escapeHtml(item.patientName)} (${escapeHtml(item.patientId)})</td>
+                  <td>${escapeHtml(item.scope)}</td>
+                  <td><span class="med-badge warning">${escapeHtml(item.reviewStatus)}</span></td>
+                  <td>${escapeHtml(item.expiresAt ? new Date(item.expiresAt).toLocaleString("en-IN") : "—")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </section>` : "";
+
+      return `${sectionHeading("Emergency Access", "Controlled Break-Glass access limited to urgent minimum clinical safety data (30-minute TTL).")}
+        <div class="service-notice warning" style="margin-bottom:16px;" role="note">
+          <strong>Monitored &amp; Audited Emergency Protocol:</strong> All Break-Glass emergency access requests are permanently logged with requester identity, IP, timestamp, clinical reason, and case reference, and queued for CareSphere Privacy Administrator review. Never use for non-urgent lookups.
+        </div>
+        <section class="detail-panel">
+          <h3 style="margin-top:0;">Request Break-Glass Access</h3>
+          ${state.error ? `<div id="breakGlassError" class="service-notice error" role="alert" style="margin-bottom:12px;">${escapeHtml(state.error)}</div>` : ""}
+          <form id="breakGlassRequestForm" novalidate>
+            <div class="req-legend"><span class="required-star">*</span> Mandatory fields — audited on submission</div>
+            <div class="form-grid">
+              <label class="form-field"><span>Patient ID, Mobile, or Email <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="patientIdentifier" type="text" required placeholder="e.g. +91 98450 00001 or patient UUID">
+              </label>
+              <label class="form-field"><span>Emergency Case / ER Reference <span class="required-star" aria-hidden="true">*</span></span>
+                <input name="caseReference" type="text" required minlength="4" placeholder="e.g. ER-BLR-2026-0412">
+              </label>
+              <label class="form-field" style="grid-column:1 / -1;"><span>Mandatory Clinical Justification (min 15 characters) <span class="required-star" aria-hidden="true">*</span></span>
+                <textarea name="reason" rows="3" required minlength="15" placeholder="Describe the urgent life-safety clinical need requiring Break-Glass access..."></textarea>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;flex-wrap:wrap;">
+              <button id="breakGlassSubmitBtn" class="button emergency" type="submit" ${state.submitting ? "disabled" : ""}>${state.submitting ? "Authorizing & Auditing..." : "Request Break-Glass Access"}</button>
+            </div>
+          </form>
+        </section>
+        ${grantCard}
+        ${historyMarkup}`;
+    }
+
+    function renderAccessReviewPage() {
+      const api = window.CareSphereAPI;
+      const authState = api?.getAuthState ? api.getAuthState() : { authenticated: Boolean(api?.getToken?.() && api?.getUser?.()), user: api?.getUser?.() };
+      const isAdmin = Boolean(authState.authenticated && canUserReviewBreakGlass(authState.user));
+      const state = apiResourceState.breakGlass;
+
+      if (!isAdmin) {
+        return `${sectionHeading("Access Review", "Administrator privacy-audit review queue for Break-Glass emergency access events.")}
+          <div class="service-notice warning" style="margin-bottom:16px;" role="alert">
+            <strong>Administrator Authorization Required:</strong> Break-Glass Access Review is strictly limited to verified <strong>ADMINISTRATOR</strong> accounts enforced server-side. Patients and non-admin staff never receive access to administrative review controls.
+          </div>
+          <section class="detail-panel">
+            <h3 style="margin-top:0;">Administrator Review Queue Locked</h3>
+            <p style="color:var(--cs-ink-muted,#64748B);font-size:13.5px;">Sign in with an Administrator account to inspect and audit Break-Glass events (no patient clinical content or files are exposed on this queue).</p>
+            <button class="button" type="button" data-action="open-login">Sign In as Administrator</button>
+          </section>`;
+      }
+
+      const items = Array.isArray(state.reviewItems) ? state.reviewItems : [];
+      const pendingItems = items.filter(item => String(item.reviewStatus || "").toUpperCase() === "PENDING_REVIEW");
+      const activeFilter = state.reviewFilter === "all" ? "all" : "pending";
+      const visibleItems = activeFilter === "pending" ? pendingItems : items;
+      const nowMs = Date.now();
+
+      const rowsMarkup = state.reviewLoading && items.length === 0
+        ? `<p style="color:var(--cs-ink-muted,#64748B);font-size:13px;">Loading Break-Glass audit queue...</p>`
+        : visibleItems.length === 0
+          ? `<div class="service-notice">${activeFilter === "pending" ? "No Pending Requests in the Break-Glass compliance queue." : "No Break-Glass Emergency Access History events recorded yet."}</div>`
+          : `<div style="display:grid;gap:12px;margin-top:12px;">
+              ${visibleItems.map(item => {
+                const statusUpper = String(item.reviewStatus || "PENDING_REVIEW").toUpperCase();
+                const isExpired = item.expiresAt ? Date.parse(item.expiresAt) <= nowMs : false;
+                const isUpdatingThis = state.reviewActionId === item.id;
+                const badgeClass = statusUpper === "ACKNOWLEDGED" ? "active" : statusUpper === "FLAGGED" ? "alert" : "warning";
+                return `
+                  <article class="detail-panel" style="padding:14px 16px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+                      <div>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                          <strong>${escapeHtml(item.caseReference || "CASE-REF")}</strong>
+                          <span class="med-badge ${badgeClass}">${escapeHtml(statusUpper)}</span>
+                          <span class="med-badge ${isExpired ? "completed" : "active"}">${isExpired ? "Expired (30m TTL)" : "Active Window"}</span>
+                        </div>
+                        <p style="margin:0 0 6px;font-size:13px;"><strong>Reason:</strong> ${escapeHtml(item.reason || "")}</p>
+                        <p style="margin:0;font-size:12px;color:var(--cs-ink-muted,#64748B);">
+                          <strong>Requester:</strong> ${escapeHtml(item.requesterName || "Clinician")} (${escapeHtml(item.requesterRole || "UNKNOWN")}) ·
+                          <strong>Patient ID:</strong> <code>${escapeHtml(item.patientId || "—")}</code> ·
+                          <strong>Scope:</strong> ${escapeHtml(item.scope || "EMERGENCY_MINIMUM")}
+                        </p>
+                        <p style="margin:4px 0 0;font-size:12px;color:var(--cs-ink-muted,#64748B);">
+                          <strong>Granted:</strong> ${escapeHtml(item.grantedAt ? new Date(item.grantedAt).toLocaleString("en-IN") : "—")} ·
+                          <strong>Expires:</strong> ${escapeHtml(item.expiresAt ? new Date(item.expiresAt).toLocaleString("en-IN") : "—")}
+                          ${item.reviewedAt ? ` · <strong>Reviewed:</strong> ${escapeHtml(new Date(item.reviewedAt).toLocaleString("en-IN"))}` : ""}
+                        </p>
+                      </div>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="button small" type="button" data-action="review-emergency-grant" data-grant-id="${escapeHtml(item.id)}" data-review-status="ACKNOWLEDGED" ${isUpdatingThis || statusUpper === "ACKNOWLEDGED" ? "disabled" : ""}>${isUpdatingThis && state.reviewActionStatus === "ACKNOWLEDGED" ? "Saving..." : "Acknowledge"}</button>
+                        <button class="button small emergency" type="button" data-action="review-emergency-grant" data-grant-id="${escapeHtml(item.id)}" data-review-status="FLAGGED" ${isUpdatingThis || statusUpper === "FLAGGED" ? "disabled" : ""}>${isUpdatingThis && state.reviewActionStatus === "FLAGGED" ? "Flagging..." : "Flag for Review"}</button>
+                      </div>
+                    </div>
+                  </article>`;
+              }).join("")}
+            </div>`;
+
+      return `${sectionHeading("Access Review", "Administrator privacy-compliance queue for monitoring Break-Glass emergency accesses (zero patient PHI displayed).")}
+        <div class="service-notice warning" style="margin-bottom:16px;" role="note">
+          <strong>Monitored Audit Queue:</strong> All Break-Glass accesses are logged and reviewed here (<code>ACKNOWLEDGED</code> or <code>FLAGGED</code> via <code>PATCH /api/medical-records/emergency-access/:id/review</code>). Early grant revocation or free-text reviewer notes require a separate backend schema/API update and are not simulated in UI.
+        </div>
+        <section class="detail-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="button small ${activeFilter === "pending" ? "" : "secondary"}" type="button" data-action="set-access-review-filter" data-review-filter="pending">Pending Requests (${pendingItems.length})</button>
+              <button class="button small ${activeFilter === "all" ? "" : "secondary"}" type="button" data-action="set-access-review-filter" data-review-filter="all">Emergency Access History (${items.length})</button>
+            </div>
+            <button class="button small secondary" type="button" data-action="refresh-access-review" ${state.reviewLoading ? "disabled" : ""}>${state.reviewLoading ? "Refreshing..." : "↻ Refresh Queue"}</button>
+          </div>
+          ${state.reviewError ? `<div id="accessReviewError" class="service-notice error" role="alert" style="margin-top:12px;">${escapeHtml(state.reviewError)}</div>` : ""}
+          ${rowsMarkup}
+        </section>`;
+    }
+
     /* 10. ROUTE DISPATCHER */
     function renderServicePage() {
       const pages = {
@@ -6358,6 +6729,8 @@
         "ambulance-request": renderAmbulanceRequest,
         "ambulance-tracking": renderAmbulanceTracking,
         records: renderMedicalRecords,
+        "emergency-access": renderEmergencyAccessPage,
+        "access-review": renderAccessReviewPage,
         profile: renderProfileAndSettings,
         search: renderUnifiedSearch
       };
@@ -6515,7 +6888,7 @@
           </div>
           <div class="modal-actions">
             <button class="button secondary" type="button" data-action="close">Close Report</button>
-            <button class="button" type="button" onclick="showToast('Report PDF downloaded to device.')">Download PDF Copy</button>
+            <button class="button" type="button" data-action="report-download-preview">Download PDF Copy</button>
           </div>
         </section></div>`;
       } else if (kind === "upload-doc") {
@@ -6794,9 +7167,9 @@
         if (route === "beds") { serviceState.query = ""; serviceState.bedType = target.dataset.bedType || "All"; }
         if (route === "medicines" && target.dataset.medicineQuery) { serviceState.medicineQuery = target.dataset.medicineQuery; serviceState.medicineProvider = "All"; serviceState.medicineAvailableOnly = false; }
         if (route === "records") { if (target.dataset.recordsTab) serviceState.recordsTab = target.dataset.recordsTab; }
-        const servicePages = ["hub", "hospitals", "hospital", "beds", "doctors", "blood", "medicines", "pharmacy", "ambulances", "ambulance-request", "ambulance-tracking", "records", "profile", "search"];
+        const servicePages = ["hub", "hospitals", "hospital", "beds", "doctors", "blood", "medicines", "pharmacy", "ambulances", "ambulance-request", "ambulance-tracking", "records", "emergency-access", "access-review", "profile", "search"];
         serviceState.page = servicePages.includes(route) ? route : null;
-        activeNav = serviceState.page === "records" ? "Medical Records" : serviceState.page === "profile" ? "Profile & Settings" : serviceState.page === "hospitals" ? "Hospitals" : serviceState.page === "beds" ? "Beds" : serviceState.page === "doctors" ? "Doctors" : serviceState.page === "blood" ? "Blood Bank" : serviceState.page === "medicines" ? "Medicines" : serviceState.page === "ambulances" ? "Ambulance" : "Home";
+        activeNav = serviceState.page === "records" ? "Medical Records" : serviceState.page === "emergency-access" ? "Emergency Access" : serviceState.page === "access-review" ? "Access Review" : serviceState.page === "profile" ? "Profile & Settings" : serviceState.page === "hospitals" ? "Hospitals" : serviceState.page === "beds" ? "Beds" : serviceState.page === "doctors" ? "Doctors" : serviceState.page === "blood" ? "Blood Bank" : serviceState.page === "medicines" ? "Medicines" : serviceState.page === "ambulances" ? "Ambulance" : "Home";
         if (serviceState.page === "hospitals" || serviceState.page === "beds" || serviceState.page === "hospital") {
           fetchHospitalsFromAPI(getActiveCity().id);
         } else if (serviceState.page === "doctors") {
@@ -6809,6 +7182,8 @@
           fetchAmbulancesFromAPI(getActiveCity().id);
         } else if (serviceState.page === "records") {
           fetchMedicalRecordsFromAPI();
+        } else if (serviceState.page === "access-review") {
+          fetchEmergencyAccessReviewFromAPI();
         } else if (serviceState.page === "profile") {
           fetchMyProfileFromAPI();
         }
@@ -6818,7 +7193,7 @@
         const label = target.dataset.label || target.dataset.nav;
         if (label === "Emergency") { openModal("sos"); return; }
         activeNav = target.dataset.nav;
-        const navMap = { "Hospitals": "hospitals", "Beds": "beds", "Doctors": "doctors", "Blood Bank": "blood", "Medicines": "medicines", "Ambulance": "ambulances", "Medical Records": "records", "Profile & Settings": "profile" };
+        const navMap = { "Hospitals": "hospitals", "Beds": "beds", "Doctors": "doctors", "Blood Bank": "blood", "Medicines": "medicines", "Ambulance": "ambulances", "Medical Records": "records", "Emergency Access": "emergency-access", "Access Review": "access-review", "Profile & Settings": "profile" };
         serviceState.page = navMap[activeNav] || null;
         if (serviceState.page === "hospitals" || serviceState.page === "beds") {
           fetchHospitalsFromAPI(getActiveCity().id);
@@ -6832,6 +7207,8 @@
           fetchAmbulancesFromAPI(getActiveCity().id);
         } else if (serviceState.page === "records") {
           fetchMedicalRecordsFromAPI();
+        } else if (serviceState.page === "access-review") {
+          fetchEmergencyAccessReviewFromAPI();
         } else if (serviceState.page === "profile") {
           fetchMyProfileFromAPI();
         }
@@ -6839,6 +7216,20 @@
       } else if (target.dataset.action === "verify-integrations") {
         showToast("Running authenticated integration readiness verification...");
         fetchAdminIntegrationsFromAPI(true);
+      } else if (target.dataset.action === "refresh-access-review") {
+        showToast("Refreshing Break-Glass compliance review queue...");
+        fetchEmergencyAccessReviewFromAPI(true);
+      } else if (target.dataset.action === "set-access-review-filter") {
+        apiResourceState.breakGlass.reviewFilter = target.dataset.reviewFilter === "all" ? "all" : "pending";
+        render();
+      } else if (target.dataset.action === "review-emergency-grant") {
+        if (target.dataset.grantId && target.dataset.reviewStatus) {
+          submitBreakGlassReviewDecision(target.dataset.grantId, target.dataset.reviewStatus);
+        }
+      } else if (target.dataset.action === "clear-break-glass-result") {
+        apiResourceState.breakGlass.grantResult = null;
+        apiResourceState.breakGlass.error = null;
+        render();
       } else if (target.dataset.action === "change-city") openCityModal();
       else if (target.dataset.action === "set-city-bengaluru") setActiveCity("bengaluru");
       else if (target.dataset.action === "refresh-hospitals") {
@@ -7188,6 +7579,7 @@
         showToast("Connecting to CareSphere health vault API...");
         fetchMedicalRecordsFromAPI(true);
       } else if (target.dataset.action === "close") document.getElementById("overlays").innerHTML = "";
+      else if (target.dataset.action === "report-download-preview") showToast("Preview report summary only — real PDF downloads are available for your uploaded Health Vault documents.");
       else if (target.dataset.action === "confirm-emergency") { document.getElementById("overlays").innerHTML = ""; showToast("Emergency readiness preview logged locally. No live 108/112 dispatch was triggered — dial 108 or 112 immediately for real emergencies."); }
       else if (target.dataset.action === "notifications") showToast("You’re all caught up on regional health notifications.");
       else if (target.dataset.action === "help") { if (window.CareSphereGuide) window.CareSphereGuide.openDrawer(); else showToast("CareSphere user support is here to help."); }
@@ -7284,13 +7676,14 @@
               showToast("Emergency dispatch server offline. Dial 108 or 112 immediately.");
               render();
             } else {
-              apiResourceState.ambulances.dispatchError = res.error || "Dispatch order was rejected by emergency triage service.";
-              showToast(`Dispatch failed: ${res.error || "Unknown server error"}`);
+              const safeDispatchMsg = safeAuthErrorMessage(res.error, "Dispatch order was rejected by emergency triage service.");
+              apiResourceState.ambulances.dispatchError = safeDispatchMsg;
+              showToast(`Dispatch failed: ${safeDispatchMsg}`);
               render();
             }
           }).catch(err => {
             apiResourceState.ambulances.dispatchSubmitting = false;
-            apiResourceState.ambulances.dispatchError = err.message || "Failed to communicate with emergency response service.";
+            apiResourceState.ambulances.dispatchError = safeAuthErrorMessage(err, "Failed to communicate with emergency response service.");
             showToast("Connection to dispatch network failed.");
             render();
           });
@@ -7299,6 +7692,14 @@
           apiResourceState.ambulances.dispatchError = "CareSphere API client not loaded. Dial 108 or 112 immediately.";
           render();
         }
+      } else if (event.target.id === "breakGlassRequestForm") {
+        event.preventDefault();
+        const formData = new FormData(event.target);
+        submitBreakGlassAccessRequest({
+          patientIdentifier: formData.get("patientIdentifier"),
+          caseReference: formData.get("caseReference"),
+          reason: formData.get("reason")
+        });
       } else if (event.target.id === "modalOtpRequestForm") {
         event.preventDefault();
         const mobile = String(new FormData(event.target).get("mobile") || "").trim();
@@ -7983,6 +8384,18 @@
             emergencyGrants: [],
             history: []
           };
+          apiResourceState.breakGlass = {
+            submitting: false,
+            error: null,
+            grantResult: null,
+            sessionHistory: [],
+            reviewLoading: false,
+            reviewError: null,
+            reviewItems: [],
+            reviewFilter: "pending",
+            reviewActionId: null,
+            reviewActionStatus: null
+          };
           currentRole = "patient";
           activeNav = roleInfo.patient.nav[0][0];
           updateAuthUI();
@@ -8196,6 +8609,8 @@
           medicines: "Medicines",
           ambulances: "Ambulance",
           records: "Medical Records",
+          "emergency-access": "Emergency Access",
+          "access-review": "Access Review",
           profile: "Profile & Settings"
         };
         if (route === "help") {
@@ -8214,6 +8629,7 @@
         else if (route === "medicines") fetchMedicinesFromAPI(cityId);
         else if (route === "ambulances") fetchAmbulancesFromAPI(cityId);
         else if (route === "records") fetchMedicalRecordsFromAPI();
+        else if (route === "access-review") fetchEmergencyAccessReviewFromAPI();
         else if (route === "profile") fetchMyProfileFromAPI();
         render();
         window.scrollTo({ top: 0, behavior: "smooth" });

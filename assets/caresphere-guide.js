@@ -1540,24 +1540,7 @@
       if (!toast) {
         toast = document.createElement('div');
         toast.id = 'guideFloatingToast';
-        toast.style.cssText = `
-          position: fixed;
-          bottom: 84px;
-          right: 24px;
-          z-index: 860;
-          padding: 12px 18px;
-          border-radius: 12px;
-          background: #101B35;
-          color: #FFFFFF;
-          border: 1px solid rgba(52, 120, 246, 0.4);
-          box-shadow: 0 10px 28px rgba(16, 27, 53, 0.3);
-          font-size: 12.5px;
-          font-weight: 650;
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          animation: guide-scale-up 0.3s ease both;
-        `;
+        toast.className = 'guide-floating-toast';
         document.body.appendChild(toast);
       }
       toast.innerHTML = `<span>🤖</span> <span>${message}</span>`;

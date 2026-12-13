@@ -601,6 +601,24 @@
       return this.request("/medical-records/access-history");
     }
 
+    async requestEmergencyAccess({ patientIdentifier, caseReference, reason }) {
+      return this.request("/medical-records/emergency-access", {
+        method: "POST",
+        body: JSON.stringify({ patientIdentifier, caseReference, reason })
+      });
+    }
+
+    async getEmergencyAccessReview() {
+      return this.request("/medical-records/emergency-access/review");
+    }
+
+    async reviewEmergencyAccess(grantId, reviewStatus) {
+      return this.request(`/medical-records/emergency-access/${encodeURIComponent(grantId)}/review`, {
+        method: "PATCH",
+        body: JSON.stringify({ reviewStatus })
+      });
+    }
+
     async getPrivacyPolicy() {
       return this.request("/privacy/policy");
     }

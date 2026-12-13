@@ -2136,4 +2136,222 @@ describe("CareSphere Frontend API Client", () => {
     assert.ok(!scriptBody.includes('showAuthError(res.error ||'));
     assert.doesNotThrow(() => new vm.Script(scriptBody));
   });
+
+  test("Break-Glass Clinician/Responder & Admin Review client methods and RBAC UI enforce role isolation, validation, and escaping", async () => {
+    const calls = [];
+    let currentSessionUser = { id: "doc-1", role: "DOCTOR" };
+    let currentSessionToken = "jwt-doc-token";
+    const origGetToken = api.getToken.bind(api);
+    const origGetUser = api.getUser.bind(api);
+    const origGetAuthState = api.getAuthState.bind(api);
+    const origClearSession = api.clearSession.bind(api);
+    const origRequest = api.request.bind(api);
+
+    api.getToken = () => currentSessionToken;
+    api.getUser = () => currentSessionUser;
+    api.getAuthState = () => ({
+      authenticated: Boolean(currentSessionToken && currentSessionUser),
+      token: currentSessionToken,
+      user: currentSessionUser,
+      role: currentSessionUser?.role || null
+    });
+    api.clearSession = () => {
+      currentSessionToken = null;
+      currentSessionUser = null;
+    };
+    api.request = async (endpoint, options = {}) => {
+      calls.push({ endpoint, method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
+      if (endpoint === "/medical-records/emergency-access") {
+        return {
+          success: true,
+          status: 201,
+          data: {
+            grant: {
+              id: "bg-1",
+              scope: "EMERGENCY_MINIMUM",
+              caseReference: "ER-BLR-991",
+              grantedAt: "2026-12-13T10:00:00.000Z",
+              expiresAt: "2026-12-13T10:30:00.000Z",
+              reviewStatus: "PENDING_REVIEW"
+            },
+            patient: { id: "pat-1", fullName: "<img src=x onerror=alert(1)>", gender: "Female", dateOfBirth: "1992-05-10" },
+            emergencySummary: { bloodGroup: "O+", allergies: "Penicillin", chronicConditions: "Asthma", emergencyContactName: "Rohan" }
+          }
+        };
+      }
+      if (endpoint === "/medical-records/emergency-access/review") {
+        return {
+          success: true,
+          status: 200,
+          data: [
+            {
+              id: "bg-1",
+              patientId: "pat-1",
+              requesterRole: "DOCTOR",
+              requesterName: "Dr. Priya",
+              caseReference: "ER-BLR-991",
+              reason: "Acute cardiac distress triage",
+              scope: "EMERGENCY_MINIMUM",
+              grantedAt: "2026-12-13T10:00:00.000Z",
+              expiresAt: "2099-01-01T00:00:00.000Z",
+              reviewStatus: "PENDING_REVIEW"
+            }
+          ]
+        };
+      }
+      return {
+        success: true,
+        status: 200,
+        data: { id: "bg-1", reviewStatus: "ACKNOWLEDGED", reviewedAt: "2026-12-13T10:05:00.000Z" }
+      };
+    };
+
+    try {
+      // 1. Verify API client helper methods
+      await api.requestEmergencyAccess({ patientIdentifier: "+91 98450 11111", caseReference: "ER-BLR-991", reason: "Acute trauma care justified" });
+      await api.getEmergencyAccessReview();
+      await api.reviewEmergencyAccess("bg-1", "ACKNOWLEDGED");
+      assert.deepEqual(calls.map(c => `${c.method} ${c.endpoint}`), [
+        "POST /medical-records/emergency-access",
+        "GET /medical-records/emergency-access/review",
+        "PATCH /medical-records/emergency-access/bg-1/review"
+      ]);
+
+      // 2. Verify extracted UI helpers from index.html
+      const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+      const roleInfoBlock = html.slice(html.indexOf("const roleInfo = {"), html.indexOf("const roleCards = ["));
+      const escBlock = html.slice(html.indexOf("function escapeHtml(value)"), html.indexOf("function openRolePicker()"));
+      const bgBlock = html.slice(html.indexOf("/* 9B. BREAK-GLASS EMERGENCY ACCESS"), html.indexOf("/* 10. ROUTE DISPATCHER */"));
+      let rendered = 0;
+      const toasts = [];
+      let cleared = false;
+
+      const uiCtx = {
+        window: { CareSphereAPI: api },
+        sectionHeading: (title, sub) => `<h1>${title}</h1><p>${sub}</p>`,
+        safeAuthErrorMessage: (err, fallback) => api.normalizeErrorMessage(err, fallback),
+        render: () => { rendered += 1; },
+        showToast: (msg) => { toasts.push(msg); },
+        clearAuthenticatedUiState: () => { cleared = true; api.clearSession(); },
+        apiResourceState: {
+          breakGlass: {
+            submitting: false,
+            error: null,
+            grantResult: null,
+            sessionHistory: [],
+            reviewLoading: false,
+            reviewError: null,
+            reviewItems: [],
+            reviewFilter: "pending",
+            reviewActionId: null,
+            reviewActionStatus: null
+          }
+        }
+      };
+      vm.createContext(uiCtx);
+      const { roleInfo: extractedRoleInfo } = vm.runInContext(`${roleInfoBlock}\n${escBlock}\n${bgBlock}\n({ roleInfo });`, uiCtx);
+
+      // Role-based nav visibility: Emergency Access only for doctor/ambulance; Access Review only for admin; none for patient
+      assert.equal(extractedRoleInfo.doctor.nav.some(item => item[3] === "emergency-access"), true);
+      assert.equal(extractedRoleInfo.ambulance.nav.some(item => item[3] === "emergency-access"), true);
+      assert.equal(extractedRoleInfo.admin.nav.some(item => item[3] === "access-review"), true);
+      assert.equal(extractedRoleInfo.patient.nav.some(item => item[3] === "emergency-access" || item[3] === "access-review"), false);
+
+      // Patient blocked from clinician request UI & admin review UI
+      currentSessionUser = { id: "pat-1", role: "PATIENT" };
+      assert.ok(uiCtx.renderEmergencyAccessPage().includes("Authorized Clinician or Responder Session Required:"));
+      assert.ok(!uiCtx.renderEmergencyAccessPage().includes('id="breakGlassRequestForm"'));
+      assert.ok(uiCtx.renderAccessReviewPage().includes("Administrator Authorization Required:"));
+      assert.ok(!uiCtx.renderAccessReviewPage().includes('data-review-filter="pending"'));
+      const patSubmit = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "p1", caseReference: "ER-001", reason: "Emergency triage justification long" });
+      assert.equal(patSubmit.success, false);
+      const patRev = await uiCtx.submitBreakGlassReviewDecision("bg-1", "ACKNOWLEDGED");
+      assert.equal(patRev.success, false);
+
+      // Doctor form validation + duplicate submit guard + escaped XSS rendering
+      currentSessionUser = { id: "doc-1", role: "DOCTOR" };
+      const missingPat = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "", caseReference: "ER-100", reason: "Valid reason length 15+" });
+      assert.equal(missingPat.success, false);
+      assert.ok(uiCtx.apiResourceState.breakGlass.error.includes("Patient ID"));
+
+      const shortCase = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "+91 98450 11111", caseReference: "ER", reason: "Valid reason length 15+" });
+      assert.equal(shortCase.success, false);
+      assert.ok(uiCtx.apiResourceState.breakGlass.error.includes("4 characters"));
+
+      const shortReason = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "+91 98450 11111", caseReference: "ER-BLR-991", reason: "short" });
+      assert.equal(shortReason.success, false);
+      assert.ok(uiCtx.apiResourceState.breakGlass.error.includes("15 characters"));
+
+      uiCtx.apiResourceState.breakGlass.submitting = true;
+      const dupBlock = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "+91 98450 11111", caseReference: "ER-BLR-991", reason: "Valid clinical emergency reason" });
+      assert.equal(dupBlock.blocked, true);
+      uiCtx.apiResourceState.breakGlass.submitting = false;
+
+      const okSubmit = await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "+91 98450 11111", caseReference: "ER-BLR-991", reason: "Acute cardiac distress emergency triage" });
+      assert.equal(okSubmit.success, true);
+      const docHtml = uiCtx.renderEmergencyAccessPage();
+      assert.ok(docHtml.includes("Request Break-Glass Access"));
+      assert.ok(docHtml.includes("Emergency Access History"));
+      assert.ok(!docHtml.includes("<img src=x onerror=alert(1)>"), "Untrusted patient name must be HTML-escaped");
+      assert.ok(docHtml.includes("&lt;img src=x onerror=alert(1)&gt;"));
+
+      // 401 session expiry clears authenticated state cleanly
+      const mockReq = api.request;
+      api.request = async () => ({ success: false, status: 401, error: "Token expired" });
+      await uiCtx.submitBreakGlassAccessRequest({ patientIdentifier: "+91 98450 11111", caseReference: "ER-BLR-991", reason: "Acute cardiac distress emergency triage" });
+      assert.equal(cleared, true);
+      api.request = mockReq;
+
+      // Administrator review UI renders Pending Requests & Emergency Access History and updates grant status
+      currentSessionUser = { id: "adm-1", role: "ADMINISTRATOR" };
+      currentSessionToken = "jwt-adm-token";
+      uiCtx.apiResourceState.breakGlass.reviewItems = [
+        {
+          id: "bg-1",
+          patientId: "pat-1",
+          requesterRole: "DOCTOR",
+          requesterName: "Dr. Priya",
+          caseReference: "ER-BLR-991",
+          reason: "Acute cardiac distress triage",
+          scope: "EMERGENCY_MINIMUM",
+          grantedAt: "2026-12-13T10:00:00.000Z",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          reviewStatus: "PENDING_REVIEW"
+        },
+        {
+          id: "bg-old",
+          patientId: "pat-2",
+          requesterRole: "AMBULANCE_STAFF",
+          requesterName: "EMRI Unit",
+          caseReference: "ER-OLD-002",
+          reason: "Unconscious trauma handover",
+          scope: "EMERGENCY_MINIMUM",
+          grantedAt: "2025-01-01T00:00:00.000Z",
+          expiresAt: "2025-01-01T00:30:00.000Z",
+          reviewStatus: "FLAGGED"
+        }
+      ];
+      const pendingView = uiCtx.renderAccessReviewPage();
+      assert.ok(pendingView.includes("Pending Requests (1)"));
+      assert.ok(pendingView.includes("Emergency Access History (2)"));
+      assert.ok(pendingView.includes("ER-BLR-991"));
+      assert.ok(!pendingView.includes("ER-OLD-002"));
+
+      uiCtx.apiResourceState.breakGlass.reviewFilter = "all";
+      const historyView = uiCtx.renderAccessReviewPage();
+      assert.ok(historyView.includes("ER-OLD-002"));
+      assert.ok(historyView.includes("Expired (30m TTL)"));
+
+      await uiCtx.submitBreakGlassReviewDecision("bg-1", "ACKNOWLEDGED");
+      assert.equal(uiCtx.apiResourceState.breakGlass.reviewItems[0].reviewStatus, "ACKNOWLEDGED");
+      assert.ok(toasts.some(m => m.includes("ACKNOWLEDGED")));
+      assert.ok(rendered > 0);
+    } finally {
+      api.getToken = origGetToken;
+      api.getUser = origGetUser;
+      api.getAuthState = origGetAuthState;
+      api.clearSession = origClearSession;
+      api.request = origRequest;
+    }
+  });
 });
