@@ -21,12 +21,31 @@ const { prisma, connectDatabase, disconnectDatabase } = require("../src/config/d
 const { RedisRespClient } = require("../src/config/redisClient");
 const authRoutes = require("../src/routes/authRoutes");
 const otpService = require("../src/services/otpService");
+const { installEmailOtpHarness } = require("./helpers/emailOtpTestHarness");
 
-test.beforeEach(() => {
+const emailOtpHarness = installEmailOtpHarness(app);
+
+test.beforeEach(async () => {
   otpService.resetForTest();
-  authRoutes.rateLimiters?.otpRequestRateLimiter?.reset?.();
-  authRoutes.rateLimiters?.otpVerifyRateLimiter?.reset?.();
-  authRoutes.rateLimiters?.registerRateLimiter?.reset?.();
+  emailOtpHarness.reset();
+  await Promise.all([
+    authRoutes.rateLimiters?.loginRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpRequestRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpVerifyRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpResendRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.registerRateLimiter?.reset?.()
+  ].filter(Boolean));
+});
+
+test.after(async () => {
+  await Promise.all([
+    authRoutes.rateLimiters?.loginRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpRequestRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpVerifyRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpResendRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.registerRateLimiter?.reset?.()
+  ].filter(Boolean));
+  emailOtpHarness.restore();
 });
 
 test("OTP FLOW SECURITY & REGRESSION: existing user logs in directly without Choose Profile Method; new user gets registrationToken and strict single-use completion", async () => {
@@ -293,13 +312,12 @@ test("OTP FLOW SECURITY & REGRESSION: existing user logs in directly without Cho
     });
     assert.equal(rxPatientRes.status, 200);
 
-    const staffLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: "staff.victoria@caresphere.gov.in", password: "CareStaff#2026" })
+    const staffLoginRes = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+      identifier: "staff.victoria@caresphere.gov.in",
+      password: "CareStaff#2026"
     });
     if (staffLoginRes.status === 200) {
-      const staffToken = (await staffLoginRes.json()).data?.token;
+      const staffToken = staffLoginRes.json.data?.token;
       const rxStaffRes = await fetch(`${baseUrl}/api/prescriptions/my`, {
         headers: { Authorization: `Bearer ${staffToken}` }
       });
@@ -366,10 +384,9 @@ test("OTP FLOW SECURITY & REGRESSION: existing user logs in directly without Cho
     });
     assert.equal(oldSessionMe.status, 401, "Prior JWT must be revoked immediately after OTP password reset");
 
-    const loginWithReset = await fetch(`${baseUrl}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: newMobileCanonical, password: "ResetPass#2026" })
+    const loginWithReset = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+      identifier: newMobileCanonical,
+      password: "ResetPass#2026"
     });
     assert.equal(loginWithReset.status, 200);
 
@@ -597,5 +614,250 @@ test("SHARED REDIS OTP & JTI STORAGE: multi-instance synchronization, TTL expiry
     );
   } finally {
     await new Promise((resolve) => mockRedisServer.close(resolve));
+  }
+});
+
+test("STEP 1 EMAIL ADDRESS REGISTRATION & EMAIL OTP INTEGRATION: validates/normalizes Gmail & other providers, rejects invalid/missing/duplicate emails, and authenticates via Email OTP", async () => {
+  await connectDatabase();
+  const activeDbRows = await prisma.$queryRawUnsafe("SELECT current_database() AS db");
+  assert.equal(activeDbRows[0]?.db, isolatedTestTarget.database);
+  assert.notEqual(activeDbRows[0]?.db, "caresphere_dev_db");
+
+  const cleanupUserIds = [];
+  const tag = Date.now().toString(36);
+  const mobileA = `+9191${String(Date.now()).slice(-8)}`;
+  const mobileB = `+9192${String(Date.now() + 7).slice(-8)}`;
+  const rawGmail = `  CareSphere.User+${tag}@Gmail.COM `;
+  const normalizedGmail = `caresphere.user+${tag}@gmail.com`;
+  const otherProviderEmail = `Citizen.${tag}@healthcare.org.in`;
+  const normalizedOther = `citizen.${tag}@healthcare.org.in`;
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // 1. Missing mobile rejected on Mobile OTP request
+    const missingMobReq = await fetch(`${baseUrl}/api/auth/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    });
+    assert.equal(missingMobReq.status, 400);
+
+    // 2. Request & verify Mobile OTP (SMS verification workflow completely intact)
+    const otpReqA = await fetch(`${baseUrl}/api/auth/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mobile: mobileA })
+    });
+    assert.equal(otpReqA.status, 200);
+    const chA = (await otpReqA.json()).data;
+    const verifyA = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        challengeId: chA.challengeId,
+        mobile: mobileA,
+        otp: chA.devOtpPreview,
+        purpose: "REGISTRATION"
+      })
+    });
+    assert.equal(verifyA.status, 200);
+    const regTokenA = (await verifyA.json()).data.registrationToken;
+    assert.ok(regTokenA);
+
+    // 3. Reject missing email on OTP registration completion (400 EMAIL_REQUIRED)
+    const missingEmailRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: regTokenA,
+        mobile: mobileA,
+        fullName: "Missing Email Patient",
+        password: "StrongPassword#2026",
+        address: "MG Road, Bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(missingEmailRes.status, 400);
+    assert.equal((await missingEmailRes.json()).errors.code, "EMAIL_REQUIRED");
+
+    // 4. Reject invalid email format (400 INVALID_EMAIL)
+    const badEmailRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: regTokenA,
+        mobile: mobileA,
+        email: "not-a-valid-email@",
+        fullName: "Bad Email Patient",
+        password: "StrongPassword#2026",
+        address: "MG Road, Bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(badEmailRes.status, 400);
+    assert.equal((await badEmailRes.json()).errors.code, "INVALID_EMAIL");
+
+    // 5. Complete 12-step registration with Gmail (normalized lowercase, PATIENT role forced)
+    const gmailCompleteRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: regTokenA,
+        role: "DOCTOR", // must stay strictly PATIENT
+        mobile: mobileA,
+        email: rawGmail,
+        fullName: "Gmail Registered Citizen",
+        password: "GmailUser#2026",
+        address: "Koramangala, Bengaluru",
+        pinCode: "560034",
+        cityId: "bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(gmailCompleteRes.status, 201);
+    const gmailJson = await gmailCompleteRes.json();
+    assert.equal(gmailJson.data.user.email, normalizedGmail);
+    assert.equal(gmailJson.data.user.role, "PATIENT");
+    cleanupUserIds.push(gmailJson.data.user.id);
+
+    // 6. Newly registered Gmail user can authenticate through 2-step Email OTP login
+    const otpLoginRes = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+      identifier: normalizedGmail.toUpperCase(),
+      password: "GmailUser#2026"
+    });
+    assert.equal(otpLoginRes.status, 200);
+    assert.equal(otpLoginRes.json.data.requiresOtp, undefined);
+    assert.equal(otpLoginRes.loginJson.data.requiresOtp, true);
+    assert.ok(otpLoginRes.json.data.token);
+    assert.equal(otpLoginRes.json.data.user.email, normalizedGmail);
+    assert.equal(otpLoginRes.json.data.user.role, "PATIENT");
+
+    // 7. Reject duplicate email registration (case-insensitive 409 DUPLICATE_EMAIL), then succeed with non-Gmail email
+    const otpReqB = await fetch(`${baseUrl}/api/auth/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mobile: mobileB })
+    });
+    const chB = (await otpReqB.json()).data;
+    const verifyB = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        challengeId: chB.challengeId,
+        mobile: mobileB,
+        otp: chB.devOtpPreview,
+        purpose: "REGISTRATION"
+      })
+    });
+    const regTokenB = (await verifyB.json()).data.registrationToken;
+
+    const dupEmailRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: regTokenB,
+        mobile: mobileB,
+        email: normalizedGmail.toUpperCase(),
+        fullName: "Duplicate Email Citizen",
+        password: "OtherUser#2026",
+        address: "Indiranagar, Bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(dupEmailRes.status, 409);
+    assert.equal((await dupEmailRes.json()).errors.code, "DUPLICATE_EMAIL");
+
+    // Non-Gmail email succeeds using same single-use registrationTokenB (not consumed on 409!)
+    const otherRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: regTokenB,
+        mobile: mobileB,
+        email: otherProviderEmail,
+        fullName: "Non-Gmail Provider Citizen",
+        password: "OtherUser#2026",
+        address: "Indiranagar, Bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(otherRes.status, 201);
+    const otherJson = await otherRes.json();
+    assert.equal(otherJson.data.user.email, normalizedOther);
+    cleanupUserIds.push(otherJson.data.user.id);
+
+    // 8. Verify PostgreSQL stores a bcrypt passwordHash (never plaintext) for registered user
+    const dbUser = await prisma.user.findUnique({
+      where: { id: gmailJson.data.user.id },
+      select: { passwordHash: true }
+    });
+    assert.ok(dbUser && dbUser.passwordHash.startsWith("$2"));
+    assert.notEqual(dbUser.passwordHash, "GmailUser#2026");
+
+    // 9. Reject weak password and client-supplied passwordHash on OTP registration
+    const weakMobile = `+9193${String(Date.now() + 19).slice(-8)}`;
+    const weakReq = await fetch(`${baseUrl}/api/auth/otp/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mobile: weakMobile })
+    });
+    const weakCh = (await weakReq.json()).data;
+    const weakVerify = await fetch(`${baseUrl}/api/auth/otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        challengeId: weakCh.challengeId,
+        mobile: weakMobile,
+        otp: weakCh.devOtpPreview,
+        purpose: "REGISTRATION"
+      })
+    });
+    const weakRegTok = (await weakVerify.json()).data.registrationToken;
+
+    const clientHashRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationToken: weakRegTok,
+        mobile: weakMobile,
+        email: `clienthash.${tag}@gmail.com`,
+        fullName: "Client Hash Reject",
+        password: "ValidPass#2026",
+        passwordHash: "$2b$10$fakehashsuppliedbyclient",
+        address: "MG Road, Bengaluru",
+        consentAccepted: true
+      })
+    });
+    assert.equal(clientHashRes.status, 400);
+    assert.equal((await clientHashRes.json()).errors.code, "INVALID_PASSWORD_INPUT");
+
+    for (const weakPwd of ["short1", "onlyletters", "12345678"]) {
+      const weakPwdRes = await fetch(`${baseUrl}/api/auth/otp/complete-registration`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          registrationToken: weakRegTok,
+          mobile: weakMobile,
+          email: `weak.${tag}@gmail.com`,
+          fullName: "Weak Pwd Reject",
+          password: weakPwd,
+          address: "MG Road, Bengaluru",
+          consentAccepted: true
+        })
+      });
+      assert.equal(weakPwdRes.status, 400);
+      assert.equal((await weakPwdRes.json()).errors.code, "WEAK_PASSWORD");
+    }
+  } finally {
+    if (cleanupUserIds.length > 0) {
+      await prisma.auditLog.deleteMany({ where: { userId: { in: cleanupUserIds } } }).catch(() => {});
+      await prisma.user.deleteMany({ where: { id: { in: cleanupUserIds } } }).catch(() => {});
+    }
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    await disconnectDatabase();
   }
 });

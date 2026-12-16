@@ -1,0 +1,334 @@
+"use strict";
+
+const { getPrisma } = require("../../config/database");
+const { runChronologicalForecast } = require("../forecasting/timeSeriesEngine");
+const { getMlWorkerStatus } = require("../forecasting/mlWorkerClient");
+const { getIndianSeasonLabel } = require("../ingestion/catalogMapper");
+
+/**
+ * Module 1: Comprehensive Seasonal & Geographical Disease Predictor.
+ * Discovers ALL diseases dynamically from ingested DiseaseCatalog & DiseaseSurveillanceSeries.
+ * Strictly distinguishes HISTORICAL_DATA / PUBLIC_DATA observations from FORECAST points.
+ */
+async function getDiseasePredictorReport({
+  cityId = null,
+  state = null,
+  district = null,
+  category = null,
+  diseaseCode = null,
+  limit = 40
+} = {}) {
+  const prisma = getPrisma();
+
+  const where = {};
+  if (cityId) where.cityId = String(cityId).toLowerCase();
+  if (state) where.state = { equals: String(state), mode: "insensitive" };
+  if (district) where.district = { equals: String(district), mode: "insensitive" };
+  if (category) {
+    where.disease = { category: String(category).toUpperCase() };
+  }
+  if (diseaseCode) {
+    where.disease = { ...(where.disease || {}), canonicalCode: String(diseaseCode).toLowerCase() };
+  }
+
+  const seriesRows = await prisma.diseaseSurveillanceSeries.findMany({
+    where,
+    include: {
+      disease: true,
+      datasetSource: true
+    },
+    orderBy: [{ periodStart: "asc" }]
+  });
+
+  // Load city weather summary (historical + 14-day forecast) when city or district maps cleanly
+  const weatherWhere = {};
+  if (cityId) weatherWhere.cityId = String(cityId).toLowerCase();
+  else if (district) weatherWhere.district = { equals: String(district), mode: "insensitive" };
+  else if (state) weatherWhere.state = { equals: String(state), mode: "insensitive" };
+
+  const weatherRows = Object.keys(weatherWhere).length > 0
+    ? await prisma.weatherObservation.findMany({
+        where: weatherWhere,
+        orderBy: { observedDate: "asc" }
+      })
+    : [];
+
+  // Aggregate rainfall, temperature & humidity by year/overall to pass as covariates when aligned
+  const rainByYear = new Map();
+  const tempByYear = new Map();
+  const rhByYear = new Map();
+  const upcomingWeatherForecast = [];
+  let histTempSum = 0;
+  let histTempCount = 0;
+  let histRhSum = 0;
+  let histRhCount = 0;
+  let histPrecipSum = 0;
+  for (const w of weatherRows) {
+    if (w.dataTag === "FORECAST") {
+      upcomingWeatherForecast.push({
+        date: w.observedDate.toISOString().slice(0, 10),
+        tempMaxC: w.tempMaxC,
+        tempMinC: w.tempMinC,
+        precipMm: w.precipMm,
+        rhMeanPct: w.rhMeanPct,
+        dataTag: "FORECAST"
+      });
+    } else {
+      const yr = String(w.observedDate.getUTCFullYear());
+      if (Number.isFinite(w.precipMm)) {
+        rainByYear.set(yr, (rainByYear.get(yr) || 0) + w.precipMm);
+        histPrecipSum += w.precipMm;
+      }
+      if (Number.isFinite(w.tempMeanC)) {
+        const cur = tempByYear.get(yr) || { sum: 0, count: 0 };
+        cur.sum += w.tempMeanC;
+        cur.count += 1;
+        tempByYear.set(yr, cur);
+        histTempSum += w.tempMeanC;
+        histTempCount += 1;
+      }
+      if (Number.isFinite(w.rhMeanPct)) {
+        const cur = rhByYear.get(yr) || { sum: 0, count: 0 };
+        cur.sum += w.rhMeanPct;
+        cur.count += 1;
+        rhByYear.set(yr, cur);
+        histRhSum += w.rhMeanPct;
+        histRhCount += 1;
+      }
+    }
+  }
+
+  // Group dynamically by disease + state + district + cadence
+  const groups = new Map();
+  const discoveredCategories = new Set();
+  const discoveredDiseasesMap = new Map();
+
+  for (const row of seriesRows) {
+    discoveredCategories.add(row.disease.category);
+    if (!discoveredDiseasesMap.has(row.disease.canonicalCode)) {
+      discoveredDiseasesMap.set(row.disease.canonicalCode, {
+        canonicalCode: row.disease.canonicalCode,
+        displayName: row.disease.displayName,
+        category: row.disease.category,
+        transmissionRoute: row.disease.transmissionRoute
+      });
+    }
+
+    const gKey = `${row.disease.canonicalCode}|${row.state}|${row.district}|${row.cadence}`;
+    if (!groups.has(gKey)) {
+      groups.set(gKey, {
+        disease: row.disease,
+        state: row.state,
+        district: row.district,
+        cityId: row.cityId,
+        cadence: row.cadence,
+        dataTag: row.dataTag,
+        source: row.datasetSource ? {
+          title: row.datasetSource.title,
+          publisher: row.datasetSource.publisher,
+          licenseName: row.datasetSource.licenseName,
+          sourceUrl: row.datasetSource.sourceUrl
+        } : null,
+        points: []
+      });
+    }
+
+    const yr = String(row.periodStart.getUTCFullYear());
+    const tAgg = tempByYear.get(yr);
+    const rhAgg = rhByYear.get(yr);
+    groups.get(gKey).points.push({
+      date: row.periodStart.toISOString(),
+      periodEnd: row.periodEnd.toISOString().slice(0, 10),
+      value: row.cases,
+      deaths: row.deaths,
+      precipMm: rainByYear.has(yr) ? Number(rainByYear.get(yr).toFixed(1)) : undefined,
+      tempMeanC: tAgg ? Number((tAgg.sum / tAgg.count).toFixed(1)) : undefined,
+      rhMeanPct: rhAgg ? Number((rhAgg.sum / rhAgg.count).toFixed(1)) : undefined
+    });
+  }
+
+  const diseaseTrends = [];
+  for (const g of groups.values()) {
+    const pts = g.points;
+    const latest = pts[pts.length - 1];
+    const prev = pts.length >= 2 ? pts[pts.length - 2] : null;
+    const changePct = prev && prev.value > 0
+      ? Number((((latest.value - prev.value) / prev.value) * 100).toFixed(1))
+      : null;
+
+    const fc = runChronologicalForecast(pts, { cadence: g.cadence });
+
+    diseaseTrends.push({
+      diseaseCode: g.disease.canonicalCode,
+      diseaseName: g.disease.displayName,
+      category: g.disease.category,
+      transmissionRoute: g.disease.transmissionRoute,
+      state: g.state,
+      district: g.district,
+      cityId: g.cityId,
+      cadence: g.cadence,
+      dataTag: g.dataTag,
+      source: g.source,
+      observationsCount: pts.length,
+      latestPeriod: latest.date.slice(0, 10),
+      latestObservedCases: latest.value,
+      latestObservedDeaths: latest.deaths,
+      previousPeriodCases: prev ? prev.value : null,
+      periodOverPeriodChangePct: changePct,
+      historicalSeries: pts.slice(-24).map(p => ({
+        date: p.date.slice(0, 10),
+        cases: p.value,
+        deaths: p.deaths,
+        dataTag: g.dataTag
+      })),
+      forecastStatus: fc.status,
+      modelName: fc.modelName,
+      modelVersion: fc.modelVersion,
+      baselineModel: fc.baselineModel,
+      beatsBaseline: fc.beatsBaseline,
+      evaluation: fc.evaluation,
+      forecastPoints: fc.forecasts.map(f => ({
+        date: f.targetDate.toISOString().slice(0, 10),
+        predictedCases: f.predictedValue,
+        lower80: f.lower80,
+        upper80: f.upper80,
+        baselineCases: f.baselineValue,
+        dataTag: "FORECAST"
+      })),
+      limitations: fc.limitations
+    });
+  }
+
+  // Sort by latest case burden descending cleanly
+  diseaseTrends.sort((a, b) => (b.latestObservedCases || 0) - (a.latestObservedCases || 0));
+
+  // Query persisted dataset sources for quality, freshness & monitoring transparency
+  const datasetSources = await prisma.predictDatasetSource.findMany({
+    where: { module: "DISEASE" },
+    orderBy: { ingestedAt: "desc" },
+    take: 15
+  });
+
+  const dataQualityAndFreshness = datasetSources.map(src => {
+    let qualityReport = {};
+    try { qualityReport = JSON.parse(src.qualityReportJson || "{}"); } catch { qualityReport = {}; }
+    return {
+      id: src.id,
+      title: src.title,
+      publisher: src.publisher,
+      licenseName: src.licenseName,
+      dataTag: src.dataTag,
+      cadence: src.cadence,
+      geographicCoverage: src.geographicCoverage,
+      startDate: src.startDate ? src.startDate.toISOString().slice(0, 10) : null,
+      endDate: src.endDate ? src.endDate.toISOString().slice(0, 10) : null,
+      rowCount: src.rowCount,
+      ingestedAt: src.ingestedAt,
+      qualityIndicators: {
+        missingValues: qualityReport.missingValues ?? 0,
+        duplicates: qualityReport.duplicates ?? 0,
+        errorCount: qualityReport.errorCount ?? 0,
+        warnings: qualityReport.warnings || []
+      },
+      limitationsNote: src.limitationsNote
+    };
+  });
+
+  const monitoringSummary = {
+    totalSeriesEvaluated: diseaseTrends.length,
+    fullSeasonalModels: diseaseTrends.filter(t => t.forecastStatus === "EVALUATED").length,
+    limitedHistoryModels: diseaseTrends.filter(t => t.forecastStatus === "LIMITED_HISTORY_EVALUATED").length,
+    experimentalBelowBaselineModels: diseaseTrends.filter(t => t.forecastStatus === "EXPERIMENTAL_BELOW_BASELINE").length,
+    insufficientHistorySeries: diseaseTrends.filter(t => t.forecastStatus === "INSUFFICIENT_HISTORY").length,
+    latestObservationDate: diseaseTrends.reduce((max, t) => (!max || t.latestPeriod > max ? t.latestPeriod : max), null),
+    latestDatasetIngestedAt: datasetSources[0]?.ingestedAt || null
+  };
+
+  return {
+    module: "DISEASE",
+    generatedAt: new Date().toISOString(),
+    currentSeason: getIndianSeasonLabel(),
+    engine: getMlWorkerStatus(),
+    discoveredDiseasesCount: discoveredDiseasesMap.size,
+    discoveredDiseases: Array.from(discoveredDiseasesMap.values()),
+    discoveredCategories: Array.from(discoveredCategories),
+    weatherOutlook: {
+      hasHistoricalWeather: weatherRows.some(w => w.dataTag !== "FORECAST"),
+      historicalClimateSummary: histTempCount > 0 || histRhCount > 0 ? {
+        meanTempC: histTempCount > 0 ? Number((histTempSum / histTempCount).toFixed(1)) : null,
+        meanHumidityPct: histRhCount > 0 ? Number((histRhSum / histRhCount).toFixed(1)) : null,
+        totalObservedPrecipMm: Number(histPrecipSum.toFixed(1)),
+        observedYears: rainByYear.size
+      } : null,
+      upcoming14DayForecast: upcomingWeatherForecast.slice(0, 14),
+      attribution: upcomingWeatherForecast.length ? "Open-Meteo.com (CC BY 4.0) & NASA POWER" : "NASA POWER (where ingested)"
+    },
+    trends: diseaseTrends.slice(0, Math.max(1, Math.min(Number(limit) || 40, 100))),
+    totalMatchingSeries: diseaseTrends.length,
+    dataQualityAndFreshness,
+    monitoringSummary,
+    liveSurveillanceStatus: {
+      ihipLivePortal: "BLOCKED_EXTERNAL_ACCESS",
+      note: "Real-time IHIP/IDSP automated feed requires government institutional authorization; trends displayed reflect ingested historical/public surveillance records strictly labeled by source date."
+    }
+  };
+}
+
+/**
+ * Administrator Cross-Module Model Monitoring & Error/Freshness Diagnostic Report.
+ */
+async function getAdminMonitoringReport() {
+  const prisma = getPrisma();
+  const [sources, modelRuns, diseaseCount, resourceCount, weatherCount] = await Promise.all([
+    prisma.predictDatasetSource.findMany({ orderBy: { ingestedAt: "desc" }, take: 25 }),
+    prisma.forecastModelRun.findMany({ orderBy: { evaluatedAt: "desc" }, take: 25 }),
+    prisma.diseaseSurveillanceSeries.count(),
+    prisma.resourceDemandSeries.count(),
+    prisma.weatherObservation.count()
+  ]);
+
+  const qualityIssues = [];
+  for (const s of sources) {
+    let q = {};
+    try { q = JSON.parse(s.qualityReportJson || "{}"); } catch { q = {}; }
+    if ((q.errorCount || 0) > 0 || (q.missingValues || 0) > 0 || (q.duplicates || 0) > 0 || (q.warnings || []).length > 0) {
+      qualityIssues.push({
+        sourceId: s.id,
+        title: s.title,
+        module: s.module,
+        missingValues: q.missingValues || 0,
+        duplicates: q.duplicates || 0,
+        errorCount: q.errorCount || 0,
+        warnings: q.warnings || []
+      });
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    engine: getMlWorkerStatus(),
+    totals: {
+      datasetSources: sources.length,
+      diseaseObservations: diseaseCount,
+      resourceObservations: resourceCount,
+      weatherObservations: weatherCount,
+      persistedModelRuns: modelRuns.length
+    },
+    sources: sources.map(s => ({
+      id: s.id,
+      title: s.title,
+      module: s.module,
+      dataTag: s.dataTag,
+      cadence: s.cadence,
+      rowCount: s.rowCount,
+      ingestedAt: s.ingestedAt
+    })),
+    qualityIssues,
+    modelRuns
+  };
+}
+
+module.exports = {
+  getDiseasePredictorReport,
+  getAdminMonitoringReport
+};

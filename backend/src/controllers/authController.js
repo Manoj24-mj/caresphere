@@ -4,10 +4,23 @@ const jwt = require("jsonwebtoken");
 const { success, error } = require("../utils/response");
 const { recordAudit } = require("../middleware/audit");
 const { getJwtSecret, getJwtExpiresIn } = require("../config/jwt");
+const { normalizeValidUserRole } = require("../config/roles");
 const userRepository = require("../repositories/userRepository");
 const otpService = require("../services/otpService");
+const { createEmailOtpService } = require("../services/emailOtpService");
+const { createEmailService } = require("../services/emailService");
 const { defaultRegistry } = require("../integrations/registry");
 const { NotificationChannel } = require("../integrations/notificationAdapter");
+
+const defaultEmailOtpService = createEmailOtpService();
+const defaultEmailService = createEmailService();
+
+function resolveEmailAuthServices(req) {
+  return {
+    emailOtpService: req?.app?.locals?.emailOtpService || defaultEmailOtpService,
+    emailService: req?.app?.locals?.emailService || defaultEmailService
+  };
+}
 const { stripAadhaarSensitiveFields } = require("../integrations/aadhaarAdapter");
 
 const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[A-Za-z])(?=.*[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,128}$/;
@@ -19,10 +32,17 @@ function enforcePublicRegistrationRole(_requestedRole) {
 }
 
 function buildAuthResponsePayload(user) {
+  const validRole = normalizeValidUserRole(user?.role);
+  if (!validRole) {
+    const err = new Error("Account role is missing or invalid. Please contact a CareSphere administrator.");
+    err.statusCode = 403;
+    err.code = "INVALID_USER_ROLE";
+    throw err;
+  }
   const token = jwt.sign(
     {
       id: user.id,
-      role: user.role,
+      role: validRole,
       mobile: user.mobile,
       cityId: user.cityId,
       tv: typeof user.tokenVersion === "number" ? user.tokenVersion : 0,
@@ -37,7 +57,7 @@ function buildAuthResponsePayload(user) {
       id: user.id,
       email: user.email,
       mobile: user.mobile,
-      role: user.role,
+      role: validRole,
       cityId: user.cityId,
       isVerified: user.isVerified,
       privacyPolicyVersion: user.privacyPolicyVersion,
@@ -55,26 +75,53 @@ function buildAuthResponsePayload(user) {
  */
 async function register(req, res, next) {
   try {
-    const { email, mobile, password, fullName, address, pinCode, cityId = "bengaluru", gender } = req.body || {};
+    const { email, mobile, password, confirmPassword, fullName, address, pinCode, cityId = "bengaluru", gender } = req.body || {};
+
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "passwordHash")) {
+      return error(res, "Password hash cannot be supplied by client.", 400, { code: "INVALID_PASSWORD_INPUT" });
+    }
 
     if (!mobile || !password || !fullName || !address) {
       return error(res, "Missing required fields: mobile, password, fullName, address are required.", 400);
     }
 
-    if (typeof password !== "string" || password.length < 6) {
-      return error(res, "Password must be at least 6 characters.", 400);
+    if (confirmPassword !== undefined && confirmPassword !== password) {
+      return error(res, "Password and Confirm Password do not match.", 400, { code: "PASSWORD_MISMATCH" });
     }
 
-    const existing = await userRepository.findDuplicateUser({ mobile, email });
+    if (typeof password !== "string" || !PASSWORD_COMPLEXITY_REGEX.test(password)) {
+      return error(
+        res,
+        "Password must be 8-128 characters and include at least one letter and one number or symbol.",
+        400,
+        { code: "WEAK_PASSWORD" }
+      );
+    }
+
+    const emailCheck = userRepository.normalizeAndValidateEmail(email, { required: false });
+    if (!emailCheck.valid) {
+      return error(res, emailCheck.reason, emailCheck.statusCode, { code: emailCheck.code });
+    }
+
+    const existing = await userRepository.findDuplicateUser({ mobile, email: emailCheck.normalized });
     if (existing) {
-      return error(res, "A user with this mobile number or email already exists.", 409);
+      const existingEmail = existing.email ? String(existing.email).trim().toLowerCase() : null;
+      const emailConflict = Boolean(existingEmail && emailCheck.normalized && existingEmail === emailCheck.normalized);
+      return error(
+        res,
+        emailConflict
+          ? "An account with this email address already exists. Please sign in instead."
+          : "A user with this mobile number or email already exists.",
+        409,
+        { code: emailConflict ? "DUPLICATE_EMAIL" : "ALREADY_REGISTERED" }
+      );
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
     const enforcedRole = enforcePublicRegistrationRole(req.body?.role);
 
     const newUser = await userRepository.createPatientAccount({
-      email,
+      email: emailCheck.normalized,
       mobile,
       passwordHash,
       role: enforcedRole,
@@ -98,7 +145,7 @@ async function register(req, res, next) {
 }
 
 /**
- * Login User
+ * Login User (Step 1: Verify Password -> Issue Redis Email OTP Challenge -> Send Email)
  * POST /api/auth/login
  */
 async function login(req, res, next) {
@@ -120,37 +167,178 @@ async function login(req, res, next) {
       return error(res, "Invalid credentials.", 401);
     }
 
-    const token = jwt.sign(
-      {
-        id: userRecord.id,
-        role: userRecord.role,
-        mobile: userRecord.mobile,
-        cityId: userRecord.cityId,
-        tv: typeof userRecord.tokenVersion === "number" ? userRecord.tokenVersion : 0,
-        jti: crypto.randomUUID()
-      },
-      getJwtSecret(),
-      { expiresIn: getJwtExpiresIn() }
-    );
-
-    await recordAudit(userRecord.id, "USER_LOGIN", "USER", userRecord.id, req);
-
     const user = userRepository.formatUser(userRecord);
-    return success(res, {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        mobile: user.mobile,
-        role: user.role,
-        cityId: user.cityId,
-        isVerified: user.isVerified,
-        privacyPolicyVersion: user.privacyPolicyVersion,
-        privacyPolicyAcceptedAt: user.privacyPolicyAcceptedAt,
-        createdAt: user.createdAt,
-        profile: user.profile
-      }
-    }, "Login successful.");
+    const canonicalRole = normalizeValidUserRole(user?.role);
+    if (!canonicalRole) {
+      return error(res, "User account role could not be verified safely.", 403, {
+        code: "ROLE_RESOLUTION_FAILED"
+      });
+    }
+
+    const targetEmail = String(user.email || "").trim().toLowerCase();
+    if (!targetEmail || !targetEmail.includes("@")) {
+      return error(res, "A registered email address is required for Email OTP sign-in.", 400, {
+        code: "EMAIL_NOT_REGISTERED"
+      });
+    }
+
+    const { emailOtpService, emailService } = resolveEmailAuthServices(req);
+    const challenge = await emailOtpService.issueChallenge({
+      userId: user.id,
+      email: targetEmail,
+      context: "LOGIN_EMAIL_OTP"
+    });
+
+    if (!challenge.ok) {
+      return error(res, challenge.reason, challenge.statusCode || 400, {
+        code: challenge.code
+      });
+    }
+
+    try {
+      await emailService.sendLoginOtpEmail({
+        to: targetEmail,
+        otp: challenge.otp,
+        recipientName: user.profile?.fullName || "CareSphere User",
+        expiresInSeconds: challenge.expiresInSeconds
+      });
+    } catch (deliveryErr) {
+      await emailOtpService.revokeChallenge({
+        challengeId: challenge.challengeId,
+        userId: user.id
+      });
+      throw deliveryErr;
+    }
+
+    await recordAudit(userRecord.id, "USER_LOGIN_OTP_REQUESTED", "USER", userRecord.id, req, {
+      role: canonicalRole,
+      channel: "EMAIL",
+      maskedEmail: challenge.maskedEmail
+    });
+
+    return success(
+      res,
+      {
+        requiresOtp: true,
+        emailOtpRequired: true,
+        challengeId: challenge.challengeId,
+        maskedEmail: challenge.maskedEmail,
+        expiresInSeconds: challenge.expiresInSeconds,
+        resendCooldownSeconds: challenge.resendCooldownSeconds
+      },
+      "Verification code sent to your registered email address."
+    );
+  } catch (err) {
+    if (err && err.statusCode) {
+      return error(res, err.message, err.statusCode, err.code ? { code: err.code } : undefined);
+    }
+    next(err);
+  }
+}
+
+/**
+ * Login User (Step 2: Verify Email OTP -> Issue Authoritative Role JWT)
+ * POST /api/auth/verify-otp
+ */
+async function verifyLoginEmailOtp(req, res, next) {
+  try {
+    const { challengeId, otp } = req.body || {};
+    const { emailOtpService } = resolveEmailAuthServices(req);
+
+    const verified = await emailOtpService.verifyChallenge({ challengeId, otp });
+    if (!verified.ok) {
+      return error(res, verified.reason, verified.statusCode || 401, {
+        code: verified.code,
+        ...(typeof verified.attemptsRemaining === "number"
+          ? { attemptsRemaining: verified.attemptsRemaining }
+          : {})
+      });
+    }
+
+    const user = await userRepository.findById(verified.userId);
+    if (!user || String(user.email || "").trim().toLowerCase() !== String(verified.email || "").trim().toLowerCase()) {
+      return error(res, "Verification session does not match account email. Please sign in again.", 401, {
+        code: "EMAIL_OTP_EXPIRED"
+      });
+    }
+
+    const authPayload = buildAuthResponsePayload(user);
+
+    await recordAudit(user.id, "USER_LOGIN", "USER", user.id, req, {
+      role: authPayload.user.role,
+      channel: "EMAIL_OTP"
+    });
+
+    return success(res, authPayload, "Login successful.");
+  } catch (err) {
+    if (err && err.statusCode) {
+      return error(res, err.message, err.statusCode, err.code ? { code: err.code } : undefined);
+    }
+    next(err);
+  }
+}
+
+/**
+ * Resend Login Email OTP Challenge
+ * POST /api/auth/resend-otp
+ */
+async function resendLoginEmailOtp(req, res, next) {
+  try {
+    const { challengeId } = req.body || {};
+    const { emailOtpService, emailService } = resolveEmailAuthServices(req);
+
+    const resent = await emailOtpService.resendChallenge({ challengeId });
+    if (!resent.ok) {
+      return error(res, resent.reason, resent.statusCode || 429, {
+        code: resent.code,
+        ...(typeof resent.retryAfterSeconds === "number"
+          ? { retryAfterSeconds: resent.retryAfterSeconds }
+          : {})
+      });
+    }
+
+    const user = await userRepository.findById(resent.userId);
+    if (!user || String(user.email || "").trim().toLowerCase() !== String(resent.email || "").trim().toLowerCase()) {
+      await emailOtpService.revokeChallenge({ challengeId: resent.challengeId, userId: resent.userId });
+      return error(res, "Verification session is no longer valid. Please sign in again.", 401, {
+        code: "EMAIL_OTP_EXPIRED"
+      });
+    }
+
+    try {
+      await emailService.sendLoginOtpEmail({
+        to: resent.email,
+        otp: resent.otp,
+        recipientName: user.profile?.fullName || "CareSphere User",
+        expiresInSeconds: resent.expiresInSeconds
+      });
+    } catch (deliveryErr) {
+      await emailOtpService.revokeChallenge({
+        challengeId: resent.challengeId,
+        userId: user.id
+      });
+      throw deliveryErr;
+    }
+
+    await recordAudit(user.id, "USER_LOGIN_OTP_RESENT", "USER", user.id, req, {
+      role: normalizeValidUserRole(user.role),
+      channel: "EMAIL",
+      maskedEmail: resent.maskedEmail
+    });
+
+    return success(
+      res,
+      {
+        requiresOtp: true,
+        emailOtpRequired: true,
+        challengeId: resent.challengeId,
+        maskedEmail: resent.maskedEmail,
+        expiresInSeconds: resent.expiresInSeconds,
+        resendCooldownSeconds: resent.resendCooldownSeconds,
+        remainingResends: resent.remainingResends
+      },
+      "A new verification code has been sent to your registered email address."
+    );
   } catch (err) {
     if (err && err.statusCode) {
       return error(res, err.message, err.statusCode, err.code ? { code: err.code } : undefined);
@@ -170,11 +358,18 @@ async function me(req, res, next) {
       return error(res, "User profile not found.", 404);
     }
 
+    const validRole = normalizeValidUserRole(user.role);
+    if (!validRole) {
+      return error(res, "Account role is missing or invalid. Administrative review required.", 403, {
+        code: "INVALID_USER_ROLE"
+      });
+    }
+
     return success(res, {
       id: user.id,
       email: user.email,
       mobile: user.mobile,
-      role: user.role,
+      role: validRole,
       cityId: user.cityId,
       isVerified: user.isVerified,
       privacyPolicyVersion: user.privacyPolicyVersion,
@@ -450,6 +645,7 @@ async function completeOtpRegistration(req, res, next) {
       email,
       mobile,
       password,
+      confirmPassword,
       fullName,
       address,
       pinCode,
@@ -468,6 +664,14 @@ async function completeOtpRegistration(req, res, next) {
       privacyPolicyVersion = "2026-12-05-v1"
     } = cleanBody;
 
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "passwordHash")) {
+      return error(res, "Password hash cannot be supplied by client.", 400, { code: "INVALID_PASSWORD_INPUT" });
+    }
+
+    if (confirmPassword !== undefined && confirmPassword !== password) {
+      return error(res, "Password and Confirm Password do not match.", 400, { code: "PASSWORD_MISMATCH" });
+    }
+
     const tokenCheck = await otpService.validateRegistrationToken({ registrationToken, mobile });
     if (!tokenCheck.ok) {
       return error(res, tokenCheck.reason, tokenCheck.statusCode, { code: tokenCheck.code });
@@ -483,13 +687,39 @@ async function completeOtpRegistration(req, res, next) {
       );
     }
 
-    if (!fullName || !address || typeof password !== "string" || password.length < 6) {
-      return error(res, "Full name, address, and a password of at least 6 characters are required.", 400);
+    if (!fullName || !address || typeof password !== "string") {
+      return error(res, "Full name, address, and a strong password are required.", 400);
     }
 
-    const existing = await userRepository.findDuplicateUser({ mobile: tokenCheck.canonicalMobile, email });
+    if (!PASSWORD_COMPLEXITY_REGEX.test(password)) {
+      return error(
+        res,
+        "Password must be 8-128 characters and include at least one letter and one number or symbol.",
+        400,
+        { code: "WEAK_PASSWORD" }
+      );
+    }
+
+    const emailCheck = userRepository.normalizeAndValidateEmail(email, { required: true });
+    if (!emailCheck.valid) {
+      return error(res, emailCheck.reason, emailCheck.statusCode, { code: emailCheck.code });
+    }
+
+    const existing = await userRepository.findDuplicateUser({
+      mobile: tokenCheck.canonicalMobile,
+      email: emailCheck.normalized
+    });
     if (existing) {
-      return error(res, "An account with this mobile number or email already exists. Please sign in instead.", 409);
+      const existingEmail = existing.email ? String(existing.email).trim().toLowerCase() : null;
+      const emailConflict = Boolean(existingEmail && existingEmail === emailCheck.normalized);
+      return error(
+        res,
+        emailConflict
+          ? "An account with this email address already exists. Please sign in instead."
+          : "An account with this mobile number or email already exists. Please sign in instead.",
+        409,
+        { code: emailConflict ? "DUPLICATE_EMAIL" : "ALREADY_REGISTERED" }
+      );
     }
 
     const consumed = await otpService.consumeRegistrationJti(tokenCheck.jti);
@@ -505,7 +735,7 @@ async function completeOtpRegistration(req, res, next) {
     const passwordHash = await bcrypt.hash(password, 10);
     const enforcedRole = enforcePublicRegistrationRole(cleanBody?.role);
     const newUser = await userRepository.createPatientAccount({
-      email,
+      email: emailCheck.normalized,
       mobile: tokenCheck.canonicalMobile,
       passwordHash,
       role: enforcedRole,
@@ -591,14 +821,135 @@ async function resetPasswordWithOtp(req, res, next) {
   }
 }
 
+/**
+ * Administrator-Authorized Multi-Role Account Registration
+ * POST /api/auth/admin/register-role-account
+ * Supports creating any of the 9 CareSphere roles with mandatory password + confirmation,
+ * server-side bcrypt hashing, email validation, and NO pre-OTP JWT issuance.
+ */
+async function provisionRoleAccount(req, res, next) {
+  try {
+    const body = req.body || {};
+    if (Object.prototype.hasOwnProperty.call(body, "passwordHash")) {
+      return error(res, "Password hash cannot be supplied by client.", 400, { code: "INVALID_PASSWORD_INPUT" });
+    }
+
+    const {
+      fullName,
+      email,
+      mobile,
+      password,
+      confirmPassword,
+      role,
+      address = "Bengaluru Healthcare Network",
+      pinCode = "560001",
+      cityId = "bengaluru",
+      gender,
+      dateOfBirth,
+      preferredLanguage
+    } = body;
+
+    const targetRole = normalizeValidUserRole(role);
+    if (!targetRole) {
+      return error(res, "A valid CareSphere role is required.", 400, { code: "INVALID_USER_ROLE" });
+    }
+
+    if (!fullName || !mobile || typeof password !== "string" || !password) {
+      return error(res, "Full name, email, mobile number, and password are required.", 400, {
+        code: "MISSING_REQUIRED_FIELDS"
+      });
+    }
+
+    if (confirmPassword !== undefined && confirmPassword !== password) {
+      return error(res, "Password and Confirm Password do not match.", 400, { code: "PASSWORD_MISMATCH" });
+    }
+
+    if (!PASSWORD_COMPLEXITY_REGEX.test(password)) {
+      return error(
+        res,
+        "Password must be 8-128 characters and include at least one letter and one number or symbol.",
+        400,
+        { code: "WEAK_PASSWORD" }
+      );
+    }
+
+    const emailCheck = userRepository.normalizeAndValidateEmail(email, { required: true });
+    if (!emailCheck.valid) {
+      return error(res, emailCheck.reason, emailCheck.statusCode, { code: emailCheck.code });
+    }
+
+    const normMob = otpService.normalizeMobileNumber(mobile);
+    if (!normMob.valid) {
+      return error(res, normMob.reason || "Enter a valid mobile number.", 400);
+    }
+
+    const existing = await userRepository.findDuplicateUser({
+      mobile: normMob.canonical,
+      email: emailCheck.normalized
+    });
+    if (existing) {
+      const existingEmail = existing.email ? String(existing.email).trim().toLowerCase() : null;
+      const emailConflict = Boolean(existingEmail && existingEmail === emailCheck.normalized);
+      return error(
+        res,
+        emailConflict
+          ? "An account with this email address already exists. Please sign in instead."
+          : "An account with this mobile number or email already exists.",
+        409,
+        { code: emailConflict ? "DUPLICATE_EMAIL" : "ALREADY_REGISTERED" }
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const created = await userRepository.createAccountWithRole({
+      email: emailCheck.normalized,
+      mobile: normMob.canonical,
+      passwordHash,
+      role: targetRole,
+      cityId,
+      fullName,
+      address,
+      pinCode,
+      gender,
+      dateOfBirth,
+      preferredLanguage,
+      consentAccepted: true
+    });
+
+    await recordAudit(req.user.id, "ADMIN_PROVISION_ROLE_ACCOUNT", "USER", created.id, req, {
+      provisionedRole: created.role
+    });
+
+    return success(
+      res,
+      {
+        registered: true,
+        requiresSignIn: true,
+        emailOtpRequiredOnLogin: true,
+        user: created
+      },
+      `Account created for role ${created.role}. Sign in with Email OTP to activate session.`,
+      201
+    );
+  } catch (err) {
+    if (err && err.statusCode) {
+      return error(res, err.message, err.statusCode, err.code ? { code: err.code } : undefined);
+    }
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
   login,
+  verifyLoginEmailOtp,
+  resendLoginEmailOtp,
   me,
   logout,
   requestMobileOtp,
   verifyMobileOtp,
   verifyRegistrationAadhaar,
   completeOtpRegistration,
+  provisionRoleAccount,
   resetPasswordWithOtp
 };

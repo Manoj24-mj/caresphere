@@ -191,7 +191,9 @@ Latest verified run (`npm test`): **63 passed, 0 failed, 0 skipped** across `tes
 | Method | Endpoint | Description | Auth |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/auth/register` | Register new user account (`PATIENT` role locked) | None |
-| `POST` | `/api/auth/login` | Login with mobile/email & password | None |
+| `POST` | `/api/auth/login` | Step 1: verify password & role -> issue single-use Redis Email OTP & send via Nodemailer (`503` fail-closed if Redis/SMTP unavailable) | None |
+| `POST` | `/api/auth/verify-otp` | Step 2: atomically verify 6-digit Email OTP (`5` max attempts, `300s` TTL) and issue authoritative role JWT | None |
+| `POST` | `/api/auth/resend-otp` | Rotate active Email OTP challenge & resend email (`60s` cooldown, max `3` resends / `15m`) | None |
 | `POST` | `/api/auth/otp/request` | Request server-side 6-digit Mobile OTP (anti-enumeration) | None |
 | `POST` | `/api/auth/otp/verify` | Verify OTP (`SIGNIN` existing login / `REGISTRATION` token) | None |
 | `POST` | `/api/auth/otp/complete-registration` | Complete `PATIENT` registration with consent & token | None |

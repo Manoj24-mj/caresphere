@@ -31,7 +31,7 @@ const {
   NotificationChannel,
   scrubMedicalPii
 } = require("../src/integrations/notificationAdapter");
-const { parseRedisConfig, RedisRespClient, encodeRespCommand } = require("../src/config/redisClient");
+const { parseRedisConfig, RedisRespClient, encodeRespCommand, closeSharedRedisClient } = require("../src/config/redisClient");
 const { RedisRateLimitStore, createRateLimiter } = require("../src/middleware/rateLimiter");
 const { buildIntegrationRegistry } = require("../src/integrations/registry");
 
@@ -747,6 +747,7 @@ test("HTTP INTEGRATION ROUTES: RBAC, truthful health/ready, HMS 503 block, and s
       await prisma.auditLog.deleteMany({ where: { userId: { in: createdUserIds } } });
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
     }
+    await closeSharedRedisClient().catch(() => {});
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     await disconnectDatabase();

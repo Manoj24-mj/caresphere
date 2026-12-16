@@ -90,6 +90,39 @@ enum RecordType {
   IMMUNIZATION
 }
 
+enum DiseaseCategory {
+  VECTOR_BORNE
+  WATERBORNE
+  FOODBORNE
+  RESPIRATORY
+  COMMUNICABLE
+  ENDEMIC
+  VACCINE_PREVENTABLE
+  OTHER
+}
+
+enum PredictDataTag {
+  LIVE_DATA
+  HISTORICAL_DATA
+  PUBLIC_DATA
+  FORECAST
+  DEMONSTRATION_DATA
+}
+
+enum PredictModuleType {
+  DISEASE
+  BED
+  BLOOD
+  MEDICINE
+  HOSPITAL
+  STAFF
+}
+
+enum PredictConsentScope {
+  VAULT_PERSONALISATION
+  PAEDIATRIC_INTELLIGENCE
+}
+
 // ==========================================
 // 2. CITY ENGINE (Core City-Based Architecture)
 // ==========================================
@@ -112,6 +145,10 @@ model City {
   ambulanceProviders AmbulanceProvider[]
   ambulances         Ambulance[]
   medicineInventories MedicineInventory[]
+  dependents         DependentProfile[]
+  weatherObservations WeatherObservation[]
+  diseaseSurveillance DiseaseSurveillanceSeries[]
+  resourceDemandSeries ResourceDemandSeries[]
 
   @@index([status])
   @@index([state, district])
@@ -151,6 +188,11 @@ model User {
   emergencyGrantsReceived EmergencyAccessGrant[] @relation("PatientEmergencyGrants")
   emergencyGrantsRequested EmergencyAccessGrant[] @relation("RequesterEmergencyGrants")
   auditLogs          AuditLog[]
+  guardianLinks      GuardianLink[]      @relation("GuardianUser")
+  predictConsents    PredictAIConsent[]
+  symptomCheckIns    PatientSymptomCheckIn[]
+  clinicalContext    PredictClinicalContext?
+  uploadedDatasets   PredictDatasetSource[]
 
   @@index([role])
   @@index([cityId])
@@ -206,6 +248,7 @@ model Hospital {
   bloodBanks         BloodBank[]
   appointments       AppointmentRequest[]
   destinedAmbulances AmbulanceRequest[]  @relation("DestinationHospital")
+  resourceDemandSeries ResourceDemandSeries[]
 
   @@index([cityId])
   @@index([status])
@@ -687,4 +730,306 @@ model AuditLog {
   @@index([action])
   @@index([timestamp])
   @@map("audit_logs")
+}
+
+// ==========================================
+// 11. CARESPHERE PREDICTAI INTELLIGENCE
+// ==========================================
+
+model DependentProfile {
+  id                 String              @id @default(uuid())
+  displayName        String              @db.VarChar(120)
+  dateOfBirth        DateTime
+  gender             String?             @db.VarChar(30)
+  cityId             String?
+  bloodGroup         String?             @db.VarChar(10)
+  allergies          String?             @db.Text
+  chronicConditions  String?             @db.Text
+  gestationalWeeks   Int?
+  birthWeightGrams   Int?
+  neonatalNotes      String?             @db.Text
+  feedingMode        String?             @db.VarChar(60)
+  immunizationJson   String?             @db.Text
+  milestoneNotes     String?             @db.Text
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  city               City?               @relation(fields: [cityId], references: [id])
+  guardianLinks      GuardianLink[]
+  growthRecords      PediatricGrowthRecord[]
+  symptomCheckIns    PatientSymptomCheckIn[]
+  consents           PredictAIConsent[]
+
+  @@index([cityId])
+  @@map("dependent_profiles")
+}
+
+model GuardianLink {
+  id                 String              @id @default(uuid())
+  guardianUserId     String
+  dependentId        String
+  relationship       String              @db.VarChar(50) // "MOTHER" | "FATHER" | "LEGAL_GUARDIAN"
+  verificationStatus String              @default("SELF_ATTESTED") @db.VarChar(40) // "SELF_ATTESTED" | "VERIFIED_DOCS"
+  guardianConsentGiven Boolean           @default(false)
+  consentGrantedAt   DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  guardian           User                @relation("GuardianUser", fields: [guardianUserId], references: [id], onDelete: Cascade)
+  dependent          DependentProfile    @relation(fields: [dependentId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianUserId, dependentId])
+  @@index([dependentId])
+  @@map("guardian_links")
+}
+
+model PediatricGrowthRecord {
+  id                 String              @id @default(uuid())
+  dependentId        String
+  measuredAt         DateTime            @default(now())
+  weightKg           Float?
+  heightCm           Float?
+  headCircumferenceCm Float?
+  weightForAgeZ      Float?
+  heightForAgeZ      Float?
+  notes              String?             @db.VarChar(300)
+  createdAt          DateTime            @default(now())
+
+  dependent          DependentProfile    @relation(fields: [dependentId], references: [id], onDelete: Cascade)
+
+  @@index([dependentId, measuredAt])
+  @@map("pediatric_growth_records")
+}
+
+model PredictClinicalContext {
+  id                        String       @id @default(uuid())
+  userId                    String       @unique
+  hasPriorCancerHistory     Boolean      @default(false)
+  cancerHistoryDetails      String?      @db.VarChar(255)
+  inActiveCancerTreatment   Boolean      @default(false)
+  documentedImmunosuppression Boolean    @default(false)
+  immuneStatusNotes         String?      @db.VarChar(255)
+  isPregnant                Boolean      @default(false)
+  trimester                 Int?
+  activeMedicationsText     String?      @db.Text
+  previousSurgeriesText     String?      @db.Text
+  clinicianVerified         Boolean      @default(false)
+  updatedAt                 DateTime     @updatedAt
+
+  user                      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("predict_clinical_contexts")
+}
+
+model PatientSymptomCheckIn {
+  id                 String              @id @default(uuid())
+  userId             String
+  dependentId        String?
+  feverCelsius       Float?
+  symptomsJson       String              @db.Text // JSON array of symptom keys
+  dangerSignsJson    String?             @db.Text // JSON array of IMCI / emergency danger signs
+  durationDays       Int?
+  notes              String?             @db.VarChar(500)
+  checkedAt          DateTime            @default(now())
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dependent          DependentProfile?   @relation(fields: [dependentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, checkedAt])
+  @@index([dependentId, checkedAt])
+  @@map("patient_symptom_check_ins")
+}
+
+model PredictAIConsent {
+  id                 String              @id @default(uuid())
+  userId             String
+  dependentId        String?
+  scope              PredictConsentScope
+  granted            Boolean             @default(false)
+  consentVersion     String              @db.VarChar(40)
+  purposeSummary     String              @db.VarChar(300)
+  grantedAt          DateTime?
+  revokedAt          DateTime?
+  updatedAt          DateTime            @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dependent          DependentProfile?   @relation(fields: [dependentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, scope])
+  @@index([dependentId, scope])
+  @@map("predictai_consents")
+}
+
+model PredictDatasetSource {
+  id                 String              @id @default(uuid())
+  title              String              @db.VarChar(200)
+  module             PredictModuleType
+  publisher          String              @db.VarChar(180)
+  sourceUrl          String              @db.VarChar(500)
+  licenseName        String              @db.VarChar(150)
+  geographicCoverage String              @db.VarChar(200)
+  cadence            String              @db.VarChar(50) // "daily" | "weekly" | "monthly" | "annual"
+  dataTag            PredictDataTag      @default(PUBLIC_DATA)
+  startDate          DateTime?
+  endDate            DateTime?
+  rowCount           Int                 @default(0)
+  sha256             String?             @db.VarChar(64)
+  qualityReportJson  String?             @db.Text
+  limitationsNote    String?             @db.Text
+  uploadedByUserId   String?
+  ingestedAt         DateTime            @default(now())
+
+  uploadedBy         User?               @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  weatherObs         WeatherObservation[]
+  diseaseSeries      DiseaseSurveillanceSeries[]
+  resourceSeries     ResourceDemandSeries[]
+  modelRuns          ForecastModelRun[]
+
+  @@index([module, dataTag])
+  @@map("predict_dataset_sources")
+}
+
+model WeatherObservation {
+  id                 String              @id @default(uuid())
+  cityId             String
+  state              String              @db.VarChar(100)
+  district           String              @db.VarChar(100)
+  observedDate       DateTime
+  tempMaxC           Float?
+  tempMinC           Float?
+  tempMeanC          Float?
+  precipMm           Float?
+  rhMeanPct          Float?
+  dataTag            PredictDataTag      @default(HISTORICAL_DATA)
+  datasetSourceId    String?
+  createdAt          DateTime            @default(now())
+
+  city               City                @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  datasetSource      PredictDatasetSource? @relation(fields: [datasetSourceId], references: [id], onDelete: SetNull)
+
+  @@unique([cityId, observedDate, dataTag])
+  @@index([state, district, observedDate])
+  @@map("weather_observations")
+}
+
+model DiseaseCatalog {
+  id                 String              @id @default(uuid())
+  canonicalCode      String              @unique @db.VarChar(80)
+  displayName        String              @db.VarChar(150)
+  category           DiseaseCategory     @default(COMMUNICABLE)
+  transmissionRoute  String?             @db.VarChar(120)
+  description        String?             @db.Text
+  climateDriversJson String?             @db.Text
+  warningSignsJson   String?             @db.Text
+  createdAt          DateTime            @default(now())
+
+  series             DiseaseSurveillanceSeries[]
+
+  @@index([category])
+  @@map("disease_catalog")
+}
+
+model DiseaseSurveillanceSeries {
+  id                 String              @id @default(uuid())
+  diseaseId          String
+  cityId             String?
+  state              String              @db.VarChar(100)
+  district           String              @db.VarChar(100)
+  periodStart        DateTime
+  periodEnd          DateTime
+  cadence            String              @db.VarChar(20) // "daily" | "weekly" | "monthly" | "annual"
+  cases              Float               @default(0)
+  deaths             Float?
+  incidencePer100k   Float?
+  dataTag            PredictDataTag      @default(PUBLIC_DATA)
+  datasetSourceId    String?
+  createdAt          DateTime            @default(now())
+
+  disease            DiseaseCatalog      @relation(fields: [diseaseId], references: [id], onDelete: Cascade)
+  city               City?               @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  datasetSource      PredictDatasetSource? @relation(fields: [datasetSourceId], references: [id], onDelete: SetNull)
+
+  @@unique([diseaseId, state, district, periodStart, cadence, dataTag])
+  @@index([cityId, periodStart])
+  @@index([state, district, diseaseId, periodStart])
+  @@map("disease_surveillance_series")
+}
+
+model ResourceDemandSeries {
+  id                 String              @id @default(uuid())
+  module             PredictModuleType
+  cityId             String?
+  hospitalId         String?
+  state              String              @db.VarChar(100)
+  district           String              @db.VarChar(100)
+  itemKey            String              @db.VarChar(120) // e.g. "ICU", "O_POSITIVE", "Paracetamol", "DOCTOR_SHIFT"
+  periodStart        DateTime
+  cadence            String              @db.VarChar(20)
+  demandUnits        Float
+  usableStockUnits   Float?
+  capacityUnits      Float?
+  leadTimeDays       Float?
+  dataTag            PredictDataTag      @default(HISTORICAL_DATA)
+  datasetSourceId    String?
+  createdAt          DateTime            @default(now())
+
+  city               City?               @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  hospital           Hospital?           @relation(fields: [hospitalId], references: [id], onDelete: SetNull)
+  datasetSource      PredictDatasetSource? @relation(fields: [datasetSourceId], references: [id], onDelete: SetNull)
+
+  @@unique([module, state, district, itemKey, periodStart, cadence, dataTag])
+  @@index([module, cityId, itemKey, periodStart])
+  @@map("resource_demand_series")
+}
+
+model ForecastModelRun {
+  id                  String             @id @default(uuid())
+  module              PredictModuleType
+  regionKey           String             @db.VarChar(150) // e.g. "Karnataka|Bengaluru Urban"
+  targetKey           String             @db.VarChar(150) // disease canonicalCode or resource itemKey
+  modelName           String             @db.VarChar(100)
+  baselineModel       String             @db.VarChar(100)
+  cadence             String             @db.VarChar(20)
+  status              String             @db.VarChar(40)  // "EVALUATED" | "INSUFFICIENT_HISTORY"
+  trainPoints         Int                @default(0)
+  holdoutPoints       Int                @default(0)
+  trainStart          DateTime?
+  trainEnd            DateTime?
+  testStart           DateTime?
+  testEnd             DateTime?
+  mae                 Float?
+  rmse                Float?
+  mape                Float?
+  mapeNote            String?            @db.VarChar(180)
+  baselineMae         Float?
+  baselineRmse        Float?
+  calibrationCoverage Float?
+  limitationsJson     String?            @db.Text
+  datasetSourceId     String?
+  evaluatedAt         DateTime           @default(now())
+
+  datasetSource       PredictDatasetSource? @relation(fields: [datasetSourceId], references: [id], onDelete: SetNull)
+  forecasts           ForecastOutput[]
+
+  @@index([module, regionKey, targetKey, evaluatedAt])
+  @@map("forecast_model_runs")
+}
+
+model ForecastOutput {
+  id                 String              @id @default(uuid())
+  modelRunId         String
+  targetDate         DateTime
+  horizonStep        Int
+  predictedValue     Float
+  lower80            Float
+  upper80            Float
+  baselineValue      Float?
+  createdAt          DateTime            @default(now())
+
+  modelRun           ForecastModelRun    @relation(fields: [modelRunId], references: [id], onDelete: Cascade)
+
+  @@unique([modelRunId, targetDate])
+  @@index([modelRunId, horizonStep])
+  @@map("forecast_outputs")
 }

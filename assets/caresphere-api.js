@@ -17,10 +17,25 @@
     OTP_INVALID: "The verification code you entered is incorrect.",
     OTP_ATTEMPTS_EXCEEDED: "Too many incorrect verification attempts. Please request a new code.",
     OTP_CHALLENGE_USED: "This verification code has already been used. Please request a new code.",
+    EMAIL_OTP_EXPIRED: "Your email verification code has expired. Please sign in again or request a new code.",
+    EMAIL_OTP_INVALID: "The 6-digit email verification code you entered is incorrect.",
+    EMAIL_OTP_ATTEMPTS_EXCEEDED: "Maximum verification attempts exceeded. Please sign in again to request a new code.",
+    EMAIL_OTP_COOLDOWN: "Please wait before requesting another email verification code.",
+    EMAIL_OTP_RESEND_LIMIT: "Maximum resend attempts reached for this window. Please sign in again later.",
+    EMAIL_OTP_FIELDS_REQUIRED: "Please enter the 6-digit email verification code.",
+    REDIS_UNAVAILABLE: "Verification storage is temporarily unavailable. Please try again shortly.",
+    EMAIL_DELIVERY_FAILED: "Unable to send the verification email right now. Please try again shortly.",
+    EMAIL_NOT_REGISTERED: "A registered email address is required for Email OTP sign-in.",
     REGISTRATION_TOKEN_USED: "This verified registration session was already used or expired. Please start again.",
     REGISTRATION_TOKEN_EXPIRED: "Your verified registration session expired. Please verify your mobile again.",
     ACCOUNT_NOT_FOUND: "No CareSphere account is registered with this mobile number. Please use Create Account.",
     ALREADY_REGISTERED: "An account with this mobile number already exists. Please sign in instead.",
+    EMAIL_REQUIRED: "Email address is required to create your CareSphere account.",
+    INVALID_EMAIL: "Please enter a valid email address (e.g. name@gmail.com).",
+    DUPLICATE_EMAIL: "An account with this email address already exists. Please sign in instead.",
+    WEAK_PASSWORD: "Password must be 8-128 characters and include at least one letter and one number or symbol.",
+    PASSWORD_MISMATCH: "Password and Confirm Password do not match.",
+    INVALID_PASSWORD_INPUT: "Password must be entered directly as plain text during registration.",
     CONSENT_REQUIRED: "Explicit patient consent is required before proceeding."
   };
 
@@ -170,24 +185,59 @@
     return deployedSameOriginApi || DEFAULT_API_URL;
   }
 
-  function isJwtExpired(token, nowSec = Math.floor(Date.now() / 1000)) {
-    if (!token || typeof token !== "string") return true;
+  const CARE_ROLE_REGISTRY = Object.freeze({
+    PATIENT: Object.freeze({ backendRole: "PATIENT", viewRole: "patient", displayName: "Patient / Citizen", verifiedBadge: "Verified Patient Account" }),
+    DOCTOR: Object.freeze({ backendRole: "DOCTOR", viewRole: "doctor", displayName: "Doctor", verifiedBadge: "Verified Doctor" }),
+    NURSE: Object.freeze({ backendRole: "NURSE", viewRole: "nurse", displayName: "Nurse / Medical Staff", verifiedBadge: "Verified Nurse / Medical Staff" }),
+    HOSPITAL_STAFF: Object.freeze({ backendRole: "HOSPITAL_STAFF", viewRole: "hospital", displayName: "Hospital Staff", verifiedBadge: "Verified Hospital Staff" }),
+    HOSPITAL_ADMIN: Object.freeze({ backendRole: "HOSPITAL_STAFF", viewRole: "hospital", displayName: "Hospital Staff", verifiedBadge: "Verified Hospital Staff" }),
+    BLOOD_BANK_STAFF: Object.freeze({ backendRole: "BLOOD_BANK_STAFF", viewRole: "blood", displayName: "Blood Bank Staff", verifiedBadge: "Verified Blood Bank Staff" }),
+    BLOOD_BANK_ADMIN: Object.freeze({ backendRole: "BLOOD_BANK_STAFF", viewRole: "blood", displayName: "Blood Bank Staff", verifiedBadge: "Verified Blood Bank Staff" }),
+    AMBULANCE_STAFF: Object.freeze({ backendRole: "AMBULANCE_STAFF", viewRole: "ambulance", displayName: "Ambulance Staff", verifiedBadge: "Verified Ambulance Staff" }),
+    SUPPLIER: Object.freeze({ backendRole: "SUPPLIER", viewRole: "supplier", displayName: "Pharmacy / Supplier", verifiedBadge: "Verified Pharmacy / Supplier" }),
+    PHARMACY_ADMIN: Object.freeze({ backendRole: "SUPPLIER", viewRole: "supplier", displayName: "Pharmacy / Supplier", verifiedBadge: "Verified Pharmacy / Supplier" }),
+    GOVERNMENT: Object.freeze({ backendRole: "GOVERNMENT", viewRole: "government", displayName: "Government Official", verifiedBadge: "Verified Government Official" }),
+    ADMINISTRATOR: Object.freeze({ backendRole: "ADMINISTRATOR", viewRole: "admin", displayName: "System Administrator", verifiedBadge: "Verified System Administrator" }),
+    SYSTEM_ADMIN: Object.freeze({ backendRole: "ADMINISTRATOR", viewRole: "admin", displayName: "System Administrator", verifiedBadge: "Verified System Administrator" })
+  });
+
+  /**
+   * Authoritative role resolver. Never silently defaults missing/unknown roles to PATIENT.
+   */
+  function resolveRoleInfo(rawRole) {
+    if (typeof rawRole !== "string") return null;
+    const upper = rawRole.trim().toUpperCase();
+    if (!upper) return null;
+    return CARE_ROLE_REGISTRY[upper] || null;
+  }
+
+  function decodeJwtPayload(token) {
+    if (!token || typeof token !== "string") return null;
     const parts = token.split(".");
-    if (parts.length !== 3) return false;
+    if (parts.length !== 3) return null;
     try {
       const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
       const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
       const jsonStr = typeof atob === "function"
         ? atob(padded)
         : Buffer.from(padded, "base64").toString("utf8");
-      const payload = JSON.parse(jsonStr);
-      if (typeof payload.exp === "number") {
-        return payload.exp <= nowSec;
-      }
-      return false;
+      const parsed = JSON.parse(jsonStr);
+      return parsed && typeof parsed === "object" ? parsed : null;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  function isJwtExpired(token, nowSec = Math.floor(Date.now() / 1000)) {
+    if (!token || typeof token !== "string") return true;
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const payload = decodeJwtPayload(token);
+    if (!payload) return false;
+    if (typeof payload.exp === "number") {
+      return payload.exp <= nowSec;
+    }
+    return false;
   }
 
   class CareSphereAPIClient {
@@ -204,13 +254,65 @@
     getAuthState() {
       const token = this.getToken();
       const user = token ? this.getUser() : null;
+      if (!token || !user) {
+        return {
+          authenticated: false,
+          pendingRestore: Boolean(token && !user),
+          token: token || null,
+          user: null,
+          role: null,
+          viewRole: null,
+          roleMeta: null,
+          roleError: null,
+          initialized: this._authInitialized
+        };
+      }
+
+      const roleMeta = resolveRoleInfo(user.role);
+      if (!roleMeta) {
+        return {
+          authenticated: false,
+          token,
+          user: null,
+          role: null,
+          viewRole: null,
+          roleMeta: null,
+          roleError: "Authenticated session is missing a valid CareSphere role. Please sign in again.",
+          initialized: this._authInitialized
+        };
+      }
+
+      const jwtPayload = decodeJwtPayload(token);
+      if (token.split(".").length === 3) {
+        const jwtRoleMeta = resolveRoleInfo(jwtPayload?.role);
+        if (!jwtRoleMeta || jwtRoleMeta.backendRole !== roleMeta.backendRole) {
+          return {
+            authenticated: false,
+            token,
+            user: null,
+            role: null,
+            viewRole: null,
+            roleMeta: null,
+            roleError: "Session role mismatch detected. Please sign in again.",
+            initialized: this._authInitialized
+          };
+        }
+      }
+
       return {
-        authenticated: Boolean(token && user),
-        token: token || null,
-        user: user || null,
-        role: user?.role || null,
+        authenticated: true,
+        token,
+        user,
+        role: roleMeta.backendRole,
+        viewRole: roleMeta.viewRole,
+        roleMeta,
+        roleError: null,
         initialized: this._authInitialized
       };
+    }
+
+    resolveRoleInfo(rawRole) {
+      return resolveRoleInfo(rawRole);
     }
 
     isAuthenticated() {
@@ -238,15 +340,26 @@
     }
 
     setSession(token, user, reason = "session") {
+      const roleMeta = resolveRoleInfo(user?.role);
+      if (!token || !user || !roleMeta) {
+        this.clearSession("role-error");
+        return false;
+      }
+      const normalizedUser = {
+        ...user,
+        role: roleMeta.backendRole
+      };
       this.setToken(token, { silent: true });
-      this.setUser(user, { silent: true });
+      this.setUser(normalizedUser, { silent: true });
       this._authInitialized = true;
       this._emitAuthChange(reason);
+      return true;
     }
 
     async restoreSession() {
       const token = this.getToken();
       if (!token) {
+        try { sessionStorage.removeItem(USER_KEY); } catch {}
         this._authInitialized = true;
         this._emitAuthChange("guest");
         return { authenticated: false, user: null };
@@ -260,19 +373,58 @@
       const meRes = await this.getMe();
       this._authInitialized = true;
       if (meRes.success && meRes.data) {
-        this.setSession(token, meRes.data, "restored");
-        return { authenticated: true, user: meRes.data, verified: true };
+        const roleMeta = resolveRoleInfo(meRes.data.role);
+        if (!roleMeta) {
+          this.clearSession("role-error");
+          return {
+            authenticated: false,
+            roleError: "Account role could not be resolved. Administrative verification required.",
+            user: null
+          };
+        }
+        const ok = this.setSession(token, meRes.data, "restored");
+        if (!ok) {
+          return {
+            authenticated: false,
+            roleError: "Session role mismatch detected. Please sign in again.",
+            user: null
+          };
+        }
+        return {
+          authenticated: true,
+          user: this.getUser(),
+          role: roleMeta.backendRole,
+          viewRole: roleMeta.viewRole,
+          verified: true
+        };
       }
-      if (meRes.status === 401) {
-        this.clearSession("expired");
-        return { authenticated: false, expired: true, user: null };
+      if (meRes.status === 401 || meRes.status === 403 || meRes.status === 404) {
+        const isRoleErr = meRes.status === 403 && meRes.code === "INVALID_USER_ROLE";
+        this.clearSession(isRoleErr ? "role-error" : "expired");
+        return {
+          authenticated: false,
+          expired: !isRoleErr,
+          roleError: isRoleErr ? meRes.error : null,
+          user: null
+        };
       }
 
-      const cachedUser = this.getUser();
+      const cachedState = this.getAuthState();
+      if (!cachedState.authenticated) {
+        this.clearSession("role-error");
+        return {
+          authenticated: false,
+          roleError: cachedState.roleError || "Unable to verify your session role offline.",
+          user: null,
+          offline: Boolean(meRes.offline)
+        };
+      }
       this._emitAuthChange("restored-cached");
       return {
-        authenticated: Boolean(token && cachedUser),
-        user: cachedUser || null,
+        authenticated: true,
+        user: cachedState.user,
+        role: cachedState.role,
+        viewRole: cachedState.viewRole,
         offline: Boolean(meRes.offline)
       };
     }
@@ -429,7 +581,14 @@
         const json = await res.json().catch(() => null);
 
         if (!res.ok) {
-          if (res.status === 401 && token && !endpoint.startsWith("/auth/login") && !endpoint.startsWith("/auth/register")) {
+          if (
+            res.status === 401 &&
+            token &&
+            !endpoint.startsWith("/auth/login") &&
+            !endpoint.startsWith("/auth/register") &&
+            !endpoint.startsWith("/auth/verify-otp") &&
+            !endpoint.startsWith("/auth/resend-otp")
+          ) {
             this.clearSession("expired");
           }
           const statusFallback = res.status === 429
@@ -443,6 +602,13 @@
             status: res.status,
             error: errMsg,
             code: json?.errors?.code || json?.code || null,
+            ...(typeof json?.errors?.retryAfterSeconds === "number"
+              ? { retryAfterSeconds: json.errors.retryAfterSeconds }
+              : {}),
+            ...(typeof json?.errors?.attemptsRemaining === "number"
+              ? { attemptsRemaining: json.errors.attemptsRemaining }
+              : {}),
+            errors: json?.errors || null,
             data: json?.data || null
           };
         }
@@ -706,6 +872,17 @@
         method: "POST",
         body: JSON.stringify({ identifier, password })
       });
+      if (res.success && (res.data?.requiresOtp || res.data?.emailOtpRequired)) {
+        // Never persist any pre-OTP token or user session while Email OTP verification is pending
+        this.setToken(null, { silent: true });
+        this.setUser(null, { silent: true });
+        return {
+          ...res,
+          authenticated: false,
+          requiresOtp: true,
+          emailOtpRequired: true
+        };
+      }
       if (res.success && res.data?.token) {
         let resolvedUser = res.data.user || null;
         if (!resolvedUser) {
@@ -713,9 +890,18 @@
           const meRes = await this.getMe();
           if (meRes.success && meRes.data) resolvedUser = meRes.data;
         }
-        if (resolvedUser) {
-          this.setSession(res.data.token, resolvedUser, "login");
-          return { ...res, authenticated: true };
+        if (resolvedUser && resolveRoleInfo(resolvedUser.role)) {
+          const ok = this.setSession(res.data.token, resolvedUser, "login");
+          if (ok) return { ...res, authenticated: true };
+        }
+        if (resolvedUser && !resolveRoleInfo(resolvedUser.role)) {
+          this.clearSession("role-error");
+          return {
+            success: false,
+            status: 403,
+            code: "INVALID_USER_ROLE",
+            error: "Account role could not be verified. Please contact a CareSphere administrator."
+          };
         }
         this.clearSession("invalid-session");
         return {
@@ -725,6 +911,56 @@
         };
       }
       return res;
+    }
+
+    async verifyEmailLoginOtp({ challengeId, otp }) {
+      const cleanedOtp = String(otp || "").replace(/\D/g, "").slice(0, 6);
+      const res = await this.request("/auth/verify-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          challengeId: String(challengeId || "").trim(),
+          otp: cleanedOtp
+        })
+      });
+      if (res.success && res.data?.token) {
+        let resolvedUser = res.data.user || null;
+        if (!resolvedUser) {
+          this.setToken(res.data.token, { silent: true });
+          const meRes = await this.getMe();
+          if (meRes.success && meRes.data) resolvedUser = meRes.data;
+        }
+        if (resolvedUser && resolveRoleInfo(resolvedUser.role)) {
+          const ok = this.setSession(res.data.token, resolvedUser, "login");
+          if (ok) return { ...res, authenticated: true };
+        }
+        if (resolvedUser && !resolveRoleInfo(resolvedUser.role)) {
+          this.clearSession("role-error");
+          return {
+            success: false,
+            authenticated: false,
+            status: 403,
+            code: "INVALID_USER_ROLE",
+            error: "Account role could not be verified. Please contact a CareSphere administrator."
+          };
+        }
+        this.clearSession("invalid-session");
+        return {
+          success: false,
+          authenticated: false,
+          status: 401,
+          error: "Authentication succeeded without a verifiable user profile."
+        };
+      }
+      return { ...res, authenticated: false };
+    }
+
+    async resendEmailLoginOtp({ challengeId }) {
+      return this.request("/auth/resend-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          challengeId: String(challengeId || "").trim()
+        })
+      });
     }
 
     async register(userData) {
@@ -752,6 +988,17 @@
       return res;
     }
 
+    async registerRoleAccount(rolePayload) {
+      const res = await this.request("/auth/admin/register-role-account", {
+        method: "POST",
+        body: JSON.stringify(rolePayload || {})
+      });
+      if (res.success) {
+        return { ...res, authenticated: false, requiresSignIn: true };
+      }
+      return res;
+    }
+
     async getMe() {
       return this.request("/auth/me");
     }
@@ -771,8 +1018,20 @@
         body: JSON.stringify(payload)
       });
       if (res.success && res.data?.flow === "EXISTING_LOGIN" && res.data?.token && res.data?.user) {
-        this.setSession(res.data.token, res.data.user, "login");
-        return { ...res, authenticated: true };
+        if (!resolveRoleInfo(res.data.user.role)) {
+          this.clearSession("role-error");
+          return {
+            success: false,
+            authenticated: false,
+            status: 403,
+            code: "INVALID_USER_ROLE",
+            error: "Account role could not be verified. Please contact a CareSphere administrator."
+          };
+        }
+        const ok = this.setSession(res.data.token, res.data.user, "login");
+        return ok
+          ? { ...res, authenticated: true }
+          : { success: false, authenticated: false, status: 403, error: "Session role mismatch detected." };
       }
       return { ...res, authenticated: false };
     }
@@ -827,7 +1086,11 @@
     async getMyProfile() {
       const res = await this.request("/users/me");
       if (res.success && res.data) {
-        this.setUser(res.data);
+        const current = this.getUser();
+        const resolvedRole = resolveRoleInfo(res.data.role || current?.role);
+        if (resolvedRole) {
+          this.setUser({ ...res.data, role: resolvedRole.backendRole }, { silent: true });
+        }
       }
       return res;
     }
@@ -848,7 +1111,11 @@
         body: JSON.stringify(safeUpdates)
       });
       if (res.success && res.data) {
-        this.setUser(res.data);
+        const current = this.getUser();
+        const resolvedRole = resolveRoleInfo(res.data.role || current?.role);
+        if (resolvedRole) {
+          this.setUser({ ...res.data, role: resolvedRole.backendRole }, { silent: true });
+        }
       }
       return res;
     }
@@ -888,12 +1155,140 @@
         body: JSON.stringify(payload)
       });
     }
+
+    // ====================================================================
+    // CareSphere PredictAI Intelligence Endpoints
+    // ====================================================================
+
+    async getPredictAIHealth() {
+      return this.request("/predictai/health");
+    }
+
+    async getPredictAIDatasets(moduleType = "") {
+      const q = moduleType ? `?module=${encodeURIComponent(moduleType)}` : "";
+      return this.request(`/predictai/datasets${q}`);
+    }
+
+    async getPredictEnvironmentalOutlook(cityId = "bengaluru") {
+      return this.request(`/predictai/environmental/outlook?cityId=${encodeURIComponent(cityId)}`);
+    }
+
+    async getPredictMySummary({ dependentId = "", cityId = "", lang = "en" } = {}) {
+      const params = new URLSearchParams();
+      if (dependentId) params.set("dependentId", dependentId);
+      if (cityId) params.set("cityId", cityId);
+      if (lang) params.set("lang", lang);
+      const q = params.toString() ? `?${params.toString()}` : "";
+      return this.request(`/predictai/me/summary${q}`);
+    }
+
+    async getPredictConsents() {
+      return this.request("/predictai/me/consent");
+    }
+
+    async updatePredictConsent({ scope, granted, dependentId = null }) {
+      return this.request("/predictai/me/consent", {
+        method: "PUT",
+        body: JSON.stringify({ scope, granted, dependentId })
+      });
+    }
+
+    async updatePredictClinicalContext(payload) {
+      return this.request("/predictai/me/clinical-context", {
+        method: "PUT",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async listPredictDependents() {
+      return this.request("/predictai/me/dependents");
+    }
+
+    async createPredictDependent(payload) {
+      return this.request("/predictai/me/dependents", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async addPredictPediatricGrowth(payload) {
+      return this.request("/predictai/me/growth", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async submitPredictSymptomCheck(payload) {
+      return this.request("/predictai/me/symptom-check", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async assessPredictDiseaseRisk(payload) {
+      return this.request("/predictai/me/disease-assessment", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async getPredictAdminModule(moduleKey, params = {}) {
+      const allowed = new Set(["disease", "beds", "blood", "medicine", "hospital", "staff"]);
+      const key = allowed.has(String(moduleKey || "").toLowerCase()) ? String(moduleKey).toLowerCase() : "disease";
+      const qs = new URLSearchParams();
+      Object.entries(params || {}).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== "") qs.set(k, String(v).trim());
+      });
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return this.request(`/predictai/admin/modules/${key}${suffix}`);
+    }
+
+    async ingestPredictDataset(payload) {
+      return this.request("/predictai/admin/datasets/ingest", {
+        method: "POST",
+        body: JSON.stringify(payload || {})
+      });
+    }
+
+    async refreshPredictWeather(cityId = "bengaluru") {
+      return this.request("/predictai/admin/weather/refresh", {
+        method: "POST",
+        body: JSON.stringify({ cityId })
+      });
+    }
+
+    async getPredictDoctorAuthorizedPatients() {
+      return this.request("/predictai/doctor/authorized-patients");
+    }
+
+    async getPredictDoctorPredictor({ patientId = "", accessPassCode = "", cityId = "" } = {}) {
+      const params = new URLSearchParams();
+      if (patientId) params.set("patientId", patientId);
+      if (accessPassCode) params.set("accessPassCode", accessPassCode);
+      if (cityId) params.set("cityId", cityId);
+      const q = params.toString() ? `?${params.toString()}` : "";
+      return this.request(`/predictai/doctor/predictor${q}`);
+    }
+
+    async getPredictHospitalPredictor({ cityId = "bengaluru", hospitalId = "" } = {}) {
+      const params = new URLSearchParams();
+      if (cityId) params.set("cityId", cityId);
+      if (hospitalId) params.set("hospitalId", hospitalId);
+      const q = params.toString() ? `?${params.toString()}` : "";
+      return this.request(`/predictai/hospital/predictor${q}`);
+    }
+
+    async getPredictAdminMonitoring() {
+      return this.request("/predictai/admin/monitoring");
+    }
   }
 
   // Export singleton to global window scope
   const apiClient = new CareSphereAPIClient();
   apiClient.resolveDefaultApiUrl = resolveDefaultApiUrl;
   apiClient.normalizeErrorMessage = normalizeErrorMessage;
+  apiClient.resolveRoleInfo = resolveRoleInfo;
+  apiClient.CARE_ROLE_REGISTRY = CARE_ROLE_REGISTRY;
   window.CareSphereAPI = apiClient;
 
   // Perform background health check on load

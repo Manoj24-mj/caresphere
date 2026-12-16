@@ -20,11 +20,15 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const app = require("../src/app");
 const { prisma, connectDatabase, disconnectDatabase } = require("../src/config/database");
+const { closeSharedRedisClient } = require("../src/config/redisClient");
 const { validateJwtConfig, getJwtSecret, getJwtExpiresIn } = require("../src/config/jwt");
 const documentStorage = require("../src/services/documentStorage");
 const authRoutes = require("../src/routes/authRoutes");
 const userRoutes = require("../src/routes/userRoutes");
 const medicalRecordRoutes = require("../src/routes/medicalRecordRoutes");
+const { installEmailOtpHarness } = require("./helpers/emailOtpTestHarness");
+
+const emailOtpHarness = installEmailOtpHarness(app);
 
 function buildSamplePdfBuffer(label = "CareSphere") {
   return Buffer.from(`%PDF-1.4\n%${label}\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n`, "utf8");
@@ -73,13 +77,19 @@ test.before(async () => {
   });
 });
 
-test.beforeEach(() => {
-  authRoutes.rateLimiters?.loginRateLimiter?.reset?.();
-  authRoutes.rateLimiters?.registerRateLimiter?.reset?.();
-  userRoutes.rateLimiters?.passwordChangeRateLimiter?.reset?.();
-  medicalRecordRoutes.rateLimiters?.generateAccessPassRateLimiter?.reset?.();
-  medicalRecordRoutes.rateLimiters?.verifyAccessPassRateLimiter?.reset?.();
-  medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
+test.beforeEach(async () => {
+  emailOtpHarness.reset();
+  await Promise.all([
+    authRoutes.rateLimiters?.loginRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.registerRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpRequestRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpVerifyRateLimiter?.reset?.(),
+    authRoutes.rateLimiters?.otpResendRateLimiter?.reset?.(),
+    userRoutes.rateLimiters?.passwordChangeRateLimiter?.reset?.(),
+    medicalRecordRoutes.rateLimiters?.generateAccessPassRateLimiter?.reset?.(),
+    medicalRecordRoutes.rateLimiters?.verifyAccessPassRateLimiter?.reset?.(),
+    medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.()
+  ].filter(Boolean));
 });
 
 test.after(async () => {
@@ -136,6 +146,20 @@ test.after(async () => {
       data: { isActive: false, isRevoked: true, revokedAt: new Date() }
     });
   } finally {
+    await Promise.all([
+      authRoutes.rateLimiters?.loginRateLimiter?.reset?.(),
+      authRoutes.rateLimiters?.registerRateLimiter?.reset?.(),
+      authRoutes.rateLimiters?.otpRequestRateLimiter?.reset?.(),
+      authRoutes.rateLimiters?.otpVerifyRateLimiter?.reset?.(),
+      authRoutes.rateLimiters?.otpResendRateLimiter?.reset?.(),
+      userRoutes.rateLimiters?.passwordChangeRateLimiter?.reset?.(),
+      medicalRecordRoutes.rateLimiters?.generateAccessPassRateLimiter?.reset?.(),
+      medicalRecordRoutes.rateLimiters?.verifyAccessPassRateLimiter?.reset?.(),
+      medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.()
+    ].filter(Boolean));
+    emailOtpHarness.restore();
+    await closeSharedRedisClient().catch(() => {});
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     await disconnectDatabase();
   }
@@ -304,16 +328,12 @@ test("EMERGENCY DISPATCH: Submits ambulance dispatch request", async () => {
 });
 
 test("STAFF RBAC & INVENTORY: Trusted seeded hospital staff can sign in and update bed availability", async () => {
-  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      identifier: "staff@dgh.caresphere.gov.in",
-      password: "CareSphere@2026"
-    })
+  const loginRes = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "staff@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
   });
   assert.equal(loginRes.status, 200);
-  const loginJson = await loginRes.json();
+  const loginJson = loginRes.json;
   assert.equal(loginJson.data.user.role, "HOSPITAL_STAFF");
   const staffToken = loginJson.data.token;
 
@@ -335,30 +355,22 @@ test("STAFF RBAC & INVENTORY: Trusted seeded hospital staff can sign in and upda
 });
 
 test("SECURITY REGRESSION - AUTH: Normal patient login works via identifier and mobile payloads", async () => {
-  const resByIdentifier = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      identifier: "patient@caresphere.gov.in",
-      password: "CareSphere@2026"
-    })
+  const resByIdentifier = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "patient@caresphere.gov.in",
+    password: "CareSphere@2026"
   });
   assert.equal(resByIdentifier.status, 200);
-  const idJson = await resByIdentifier.json();
+  const idJson = resByIdentifier.json;
   assert.equal(idJson.success, true);
   assert.equal(idJson.data.user.role, "PATIENT");
   assert.ok(idJson.data.token);
 
-  const resByMobile = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      mobile: "+91 98450 12345",
-      password: "CareSphere@2026"
-    })
+  const resByMobile = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    mobile: "+91 98450 12345",
+    password: "CareSphere@2026"
   });
   assert.equal(resByMobile.status, 200);
-  const mobileJson = await resByMobile.json();
+  const mobileJson = resByMobile.json;
   assert.equal(mobileJson.data.user.role, "PATIENT");
   const decoded = jwt.verify(mobileJson.data.token, getJwtSecret());
   assert.equal(decoded.role, "PATIENT");
@@ -476,27 +488,24 @@ test("SECURITY REGRESSION - JWT: Tokens signed with another secret are rejected 
 });
 
 test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC, and rate limiting", async () => {
-  // Log in patient, doctor, and hospital staff
-  const patLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "patient@caresphere.gov.in", password: "CareSphere@2026" })
+  // Log in patient, doctor, and hospital staff via Email OTP
+  const patLogin = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "patient@caresphere.gov.in",
+    password: "CareSphere@2026"
   });
-  const patientToken = (await patLogin.json()).data.token;
+  const patientToken = patLogin.json.data.token;
 
-  const docLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "dr.priya@dgh.caresphere.gov.in", password: "CareSphere@2026" })
+  const docLogin = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "dr.priya@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
   });
-  const doctorToken = (await docLogin.json()).data.token;
+  const doctorToken = docLogin.json.data.token;
 
-  const staffLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "staff@dgh.caresphere.gov.in", password: "CareSphere@2026" })
+  const staffLogin = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "staff@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
   });
-  const staffToken = (await staffLogin.json()).data.token;
+  const staffToken = staffLogin.json.data.token;
 
   // Create a temporary second DOCTOR + ADMINISTRATOR for strict RBAC and per-clinician rate limit checks
   const secondDocHash = await bcrypt.hash("CareSphere@2026", 10);
@@ -513,12 +522,11 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
     }
   });
   createdUserIds.push(secondDocUser.id);
-  const doc2Login = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: secondDocUser.email, password: "CareSphere@2026" })
+  const doc2Login = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: secondDocUser.email,
+    password: "CareSphere@2026"
   });
-  const doc2Token = (await doc2Login.json()).data.token;
+  const doc2Token = doc2Login.json.data.token;
 
   const adminUser = await prisma.user.create({
     data: {
@@ -533,12 +541,11 @@ test("SECURITY REGRESSION - ACCESS PASS: Valid, invalid, expired, revoked, RBAC,
     }
   });
   createdUserIds.push(adminUser.id);
-  const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: adminUser.email, password: "CareSphere@2026" })
+  const adminLogin = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: adminUser.email,
+    password: "CareSphere@2026"
   });
-  const adminToken = (await adminLogin.json()).data.token;
+  const adminToken = adminLogin.json.data.token;
 
   // Capture stdout audit logs to confirm access-pass codes are never logged
   const capturedLogs = [];
@@ -761,6 +768,7 @@ test("PHASE 10 PERSISTENCE: Registrations, inventory, dispatches, and records pe
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       fullName: "Restart Persistence Patient",
+      email: `restart-${rand}@caresphere.test`,
       mobile: testMobile,
       password: "RestartPass123!",
       address: "Jayanagar 4th Block, Bengaluru",
@@ -808,12 +816,11 @@ test("PHASE 10 PERSISTENCE: Registrations, inventory, dispatches, and records pe
   const dispId = (await dispRes.json()).data.id;
   createdDispatchIds.push(dispId);
 
-  const staffLogin = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "staff@dgh.caresphere.gov.in", password: "CareSphere@2026" })
+  const staffLogin = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "staff@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
   });
-  const staffToken = (await staffLogin.json()).data.token;
+  const staffToken = staffLogin.json.data.token;
 
   const bedPatch = await fetch(`${baseUrl}/api/beds/update`, {
     method: "PATCH",
@@ -832,18 +839,19 @@ test("PHASE 10 PERSISTENCE: Registrations, inventory, dispatches, and records pe
     const assert = require("node:assert/strict");
     const app = require("./src/app");
     const { disconnectDatabase } = require("./src/config/database");
+    const { installEmailOtpHarness } = require("./tests/helpers/emailOtpTestHarness");
     (async () => {
+      const subHarness = installEmailOtpHarness(app);
       const s = http.createServer(app);
       await new Promise(r => s.listen(0, r));
       const url = "http://127.0.0.1:" + s.address().port;
       try {
-        const loginRes = await fetch(url + "/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ identifier: ${JSON.stringify(testMobile)}, password: "RestartPass123!" })
+        const loginRes = await subHarness.loginWithEmailOtp(url, {
+          identifier: ${JSON.stringify(testMobile)},
+          password: "RestartPass123!"
         });
         assert.equal(loginRes.status, 200);
-        const token = (await loginRes.json()).data.token;
+        const token = loginRes.json.data.token;
 
         const vaultRes = await fetch(url + "/api/medical-records/me", {
           headers: { Authorization: "Bearer " + token }
@@ -932,17 +940,15 @@ test("PHASE 11 DOCUMENT STORAGE: Secure binary upload, signature validation, own
   })).json()).data;
   createdUserIds.push(patB.user.id);
 
-  const docToken = (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "dr.priya@dgh.caresphere.gov.in", password: "CareSphere@2026" })
-  })).json()).data.token;
+  const docToken = (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "dr.priya@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
+  })).json.data.token;
 
-  const staffToken = (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: "staff@dgh.caresphere.gov.in", password: "CareSphere@2026" })
-  })).json()).data.token;
+  const staffToken = (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: "staff@dgh.caresphere.gov.in",
+    password: "CareSphere@2026"
+  })).json.data.token;
 
   // 1. Reject metadata-only JSON requests (must upload real file bytes)
   const jsonReject = await fetch(`${baseUrl}/api/medical-records/documents`, {
@@ -1037,7 +1043,7 @@ test("PHASE 11 DOCUMENT STORAGE: Secure binary upload, signature validation, own
   assert.equal(docNoPassDl.status, 403);
 
   // Grant access pass & verify via Doctor -> Doctor can now download (200)
-  medicalRecordRoutes.rateLimiters.verifyAccessPassRateLimiter.reset();
+  await medicalRecordRoutes.rateLimiters.verifyAccessPassRateLimiter.reset();
   const passGen = await fetch(`${baseUrl}/api/medical-records/access-pass/generate`, {
     method: "POST",
     headers: { Authorization: `Bearer ${patA.token}` }
@@ -1298,13 +1304,12 @@ test("PHASE 13 PROFILE & SETTINGS: Authenticated profile management, validation,
   });
   assert.equal(oldLoginRes.status, 401);
 
-  const newLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: newEmailA, password: updatedPassword })
+  const newLoginRes = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: newEmailA,
+    password: updatedPassword
   });
   assert.equal(newLoginRes.status, 200);
-  const newLoginUser = (await newLoginRes.json()).data.user;
+  const newLoginUser = newLoginRes.json.data.user;
   assert.equal(newLoginUser.profile.fullName, "Patient Thirteen Alpha Updated");
   assert.equal(newLoginUser.profile.preferredLanguage, "kn");
 });
@@ -1396,13 +1401,12 @@ test("APPLICATION SETTINGS: Persists theme, accessibility, and notification pref
   assert.equal(afterStale.appPreferences.fontSize, "large");
 
   // Preferences persist cleanly across fresh login
-  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: mobile, password })
+  const loginRes = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: mobile,
+    password
   });
   assert.equal(loginRes.status, 200);
-  const loginUser = (await loginRes.json()).data.user;
+  const loginUser = loginRes.json.data.user;
   assert.equal(loginUser.profile.preferredLanguage, "hi");
   assert.equal(loginUser.profile.appPreferences.theme, "dark");
   assert.equal(loginUser.profile.appPreferences.layoutDensity, "compact");
@@ -1456,7 +1460,7 @@ test("PHASE 15 P0 - AUTH RATE LIMITING: Login, Register, and Password Change enf
   assert.ok(blockedLogin.headers.get("retry-after"));
 
   // 2. Register rate limit (10 per hour per IP)
-  authRoutes.rateLimiters.registerRateLimiter.reset();
+  await authRoutes.rateLimiters.registerRateLimiter.reset();
   for (let i = 0; i < 10; i++) {
     const regAttempt = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
@@ -1472,7 +1476,7 @@ test("PHASE 15 P0 - AUTH RATE LIMITING: Login, Register, and Password Change enf
   });
   assert.equal(blockedRegister.status, 429);
   assert.ok(blockedRegister.headers.get("retry-after"));
-  authRoutes.rateLimiters.registerRateLimiter.reset();
+  await authRoutes.rateLimiters.registerRateLimiter.reset();
 
   // 3. Password change rate limit (5 per 15m per authenticated user)
   const suffix = `${Date.now()}${Math.floor(Math.random() * 90 + 10)}`;
@@ -1545,11 +1549,10 @@ test("PHASE 15 P0 - AMBULANCE TRACKING PRIVACY: Public endpoints strip PII while
   ]);
   createdUserIds.push(owner.id, otherPatient.id, ambStaff.id);
 
-  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
-  })).json()).data.token;
+  const login = async (email) => (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: email,
+    password: "CareSphere@2026"
+  })).json.data.token;
 
   const [ownerToken, otherToken, staffToken] = await Promise.all([
     login(owner.email),
@@ -1638,6 +1641,7 @@ test("PHASE 15 P0 - JWT REVOCATION & EXPIRY: 1h default lifetime, immediate inva
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       fullName: "JWT Revocation User",
+      email: `jwt-rev-${ts}@caresphere.test`,
       mobile,
       password: "InitialPass@2026",
       address: "100 Feet Road, Bengaluru",
@@ -1666,12 +1670,11 @@ test("PHASE 15 P0 - JWT REVOCATION & EXPIRY: 1h default lifetime, immediate inva
   assert.equal(afterLogoutMe.status, 401);
 
   // Re-login and change password -> old token2 immediately revoked
-  const login2 = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: mobile, password: "InitialPass@2026" })
+  const login2 = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: mobile,
+    password: "InitialPass@2026"
   });
-  const token2 = (await login2.json()).data.token;
+  const token2 = login2.json.data.token;
 
   const pwdRes = await fetch(`${baseUrl}/api/users/me/password`, {
     method: "PATCH",
@@ -1686,10 +1689,9 @@ test("PHASE 15 P0 - JWT REVOCATION & EXPIRY: 1h default lifetime, immediate inva
   });
   assert.equal(afterPwdMe.status, 401);
 
-  const login3 = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: mobile, password: "RotatedPass@2026" })
+  const login3 = await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: mobile,
+    password: "RotatedPass@2026"
   });
   assert.equal(login3.status, 200);
 });
@@ -1768,11 +1770,10 @@ test("PHASE 15 P1 - STRICT RBAC, CONSENT GRANTS, ACCESS HISTORY, BREAK-GLASS, PO
   ]);
   createdUserIds.push(patient.id, doctor.id, admin.id, staff.id, ambStaff.id, govt.id);
 
-  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
-  })).json()).data.token;
+  const login = async (email) => (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: email,
+    password: "CareSphere@2026"
+  })).json.data.token;
 
   const [patTok, docTok, admTok, stfTok, ambTok, govTok] = await Promise.all([
     login(patient.email),
@@ -2050,11 +2051,10 @@ test("FINAL INTEGRATION: health transparency, x-powered-by disabled, patient app
   ]);
   createdUserIds.push(patient.id, staff.id);
 
-  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
-  })).json()).data.token;
+  const login = async (email) => (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: email,
+    password: "CareSphere@2026"
+  })).json.data.token;
 
   const [patTok, stfTok] = await Promise.all([login(patient.email), login(staff.email)]);
 
@@ -2347,11 +2347,10 @@ test("BREAK-GLASS RBAC & VALIDATION: Clinician/Responder request rules, patient 
   ]);
   createdUserIds.push(patient.id, otherPatient.id, doctor.id, admin.id);
 
-  const login = async (email) => (await (await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: email, password: "CareSphere@2026" })
-  })).json()).data.token;
+  const login = async (email) => (await emailOtpHarness.loginWithEmailOtp(baseUrl, {
+    identifier: email,
+    password: "CareSphere@2026"
+  })).json.data.token;
 
   const [patTok, otherPatTok, docTok, admTok] = await Promise.all([
     login(patient.email),

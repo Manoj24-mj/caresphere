@@ -1,8 +1,12 @@
 "use strict";
 
+const crypto = require("node:crypto");
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = "caresphere-safeguard-unit-test-secret-32chars";
+}
+if (!process.env.REDIS_KEY_PREFIX) {
+  process.env.REDIS_KEY_PREFIX = `caresphere:test:${crypto.randomUUID().slice(0, 8)}:`;
 }
 
 const test = require("node:test");
@@ -139,7 +143,7 @@ async function withMockedEmergencyEnvironment(runFn) {
     return log;
   };
 
-  medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
+  await medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
 
   const server = http.createServer(createIsolatedEmergencyTestApp());
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -148,6 +152,7 @@ async function withMockedEmergencyEnvironment(runFn) {
   try {
     await runFn({ baseUrl, stats });
   } finally {
+    await medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
 
@@ -409,7 +414,7 @@ test("9: Missing, empty, and invalid ALLOW_SYNTHETIC_EMERGENCY_LOOKUP values all
         `Value ${JSON.stringify(val)} must fail closed`
       );
 
-      medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
+      await medicalRecordRoutes.rateLimiters?.emergencyAccessRateLimiter?.reset?.();
       const res = await postEmergencyAccess(baseUrl, docTok, {
         patientIdentifier: SYNTHETIC_PATIENT.id,
         caseReference: "ER-FAIL-CLOSED",

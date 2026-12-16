@@ -2354,4 +2354,518 @@ describe("CareSphere Frontend API Client", () => {
       api.request = origRequest;
     }
   });
+
+  test("Authoritative role resolution, session restoration, account switching, and tampered/missing role rejection", async () => {
+    api.clearSession();
+
+    // 1. Canonical role resolver maps all 9 CareSphere roles and rejects missing/unknown roles (never PATIENT fallback)
+    assert.equal(api.resolveRoleInfo("PATIENT").viewRole, "patient");
+    assert.equal(api.resolveRoleInfo("DOCTOR").viewRole, "doctor");
+    assert.equal(api.resolveRoleInfo("NURSE").viewRole, "nurse");
+    assert.equal(api.resolveRoleInfo("HOSPITAL_STAFF").viewRole, "hospital");
+    assert.equal(api.resolveRoleInfo("BLOOD_BANK_STAFF").viewRole, "blood");
+    assert.equal(api.resolveRoleInfo("AMBULANCE_STAFF").viewRole, "ambulance");
+    assert.equal(api.resolveRoleInfo("SUPPLIER").viewRole, "supplier");
+    assert.equal(api.resolveRoleInfo("GOVERNMENT").viewRole, "government");
+    assert.equal(api.resolveRoleInfo("ADMINISTRATOR").viewRole, "admin");
+    assert.equal(api.resolveRoleInfo("SYSTEM_ADMIN").viewRole, "admin");
+    assert.equal(api.resolveRoleInfo(null), null);
+    assert.equal(api.resolveRoleInfo(""), null);
+    assert.equal(api.resolveRoleInfo("UNKNOWN_ROLE"), null);
+
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const makeJwt = (id, role) =>
+      `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ id, role, exp: futureExp })).toString("base64url")}.sig`;
+
+    const origFetch = global.fetch;
+    try {
+      // 2. Login as ADMINISTRATOR -> preserves ADMINISTRATOR across restoreSession and getMyProfile
+      const adminJwt = makeJwt("usr-admin-1", "ADMINISTRATOR");
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/login")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                token: adminJwt,
+                user: { id: "usr-admin-1", role: "ADMINISTRATOR", email: "admin@caresphere.gov.in", profile: { fullName: "State Health Admin" } }
+              }
+            })
+          };
+        }
+        if (url.endsWith("/auth/me") || url.endsWith("/users/me")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: { id: "usr-admin-1", role: "ADMINISTRATOR", email: "admin@caresphere.gov.in", profile: { fullName: "State Health Admin" } }
+            })
+          };
+        }
+        if (url.endsWith("/auth/logout")) {
+          return { ok: true, status: 200, json: async () => ({ success: true }) };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+
+      const adminLogin = await api.login("admin@caresphere.gov.in", "CareSphere@2026");
+      assert.equal(adminLogin.authenticated, true);
+      assert.equal(api.getAuthState().role, "ADMINISTRATOR");
+      assert.equal(api.getAuthState().viewRole, "admin");
+
+      const restored = await api.restoreSession();
+      assert.equal(restored.authenticated, true);
+      assert.equal(restored.role, "ADMINISTRATOR");
+      assert.equal(restored.viewRole, "admin");
+
+      await api.getMyProfile();
+      assert.equal(api.getAuthState().role, "ADMINISTRATOR", "Loading profile must never overwrite role");
+
+      // 3. Tampered sessionStorage user role (mismatch vs JWT) -> rejected cleanly, never Patient fallback
+      global.sessionStorage.setItem("caresphere_user_session", JSON.stringify({ id: "usr-admin-1", role: "PATIENT" }));
+      const tamperedState = api.getAuthState();
+      assert.equal(tamperedState.authenticated, false);
+      assert.equal(tamperedState.role, null);
+      assert.match(tamperedState.roleError || "", /mismatch/i);
+
+      // 4. Logout & switch to DOCTOR without page refresh
+      await api.logout();
+      assert.equal(api.isAuthenticated(), false);
+
+      const docJwt = makeJwt("usr-doctor-1", "DOCTOR");
+      global.fetch = async (url) => {
+        if (url.endsWith("/auth/login")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                token: docJwt,
+                user: { id: "usr-doctor-1", role: "DOCTOR", email: "dr.priya@dgh.caresphere.gov.in", profile: { fullName: "Dr. Priya Sharma" } }
+              }
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+      const docLogin = await api.login("dr.priya@dgh.caresphere.gov.in", "CareSphere@2026");
+      assert.equal(docLogin.authenticated, true);
+      assert.equal(api.getAuthState().role, "DOCTOR");
+      assert.equal(api.getAuthState().viewRole, "doctor");
+
+      // 5. Token present in sessionStorage without user -> pendingRestore=true, NEVER Patient fallback
+      global.sessionStorage.setItem("caresphere_jwt_token", adminJwt);
+      global.sessionStorage.removeItem("caresphere_user_session");
+      const pendingState = api.getAuthState();
+      assert.equal(pendingState.authenticated, false);
+      assert.equal(pendingState.pendingRestore, true);
+      assert.equal(pendingState.viewRole, null);
+      assert.equal(pendingState.role, null);
+
+      // 6. Switching across all remaining valid backend roles preserves exact viewRole without Patient leakage
+      for (const [bRole, expectedView] of [
+        ["NURSE", "nurse"],
+        ["AMBULANCE_STAFF", "ambulance"],
+        ["BLOOD_BANK_STAFF", "blood"],
+        ["SUPPLIER", "supplier"],
+        ["GOVERNMENT", "government"]
+      ]) {
+        const tJwt = makeJwt(`usr-${expectedView}`, bRole);
+        assert.equal(api.setSession(tJwt, { id: `usr-${expectedView}`, role: bRole }, "switch"), true);
+        assert.equal(api.getAuthState().role, bRole);
+        assert.equal(api.getAuthState().viewRole, expectedView);
+      }
+
+      // 7. Login with missing/invalid role fails explicitly without becoming PATIENT
+      const badRoleRes = api.setSession(adminJwt, { id: "usr-bad", role: null }, "test-bad");
+      assert.equal(badRoleRes, false);
+      assert.equal(api.isAuthenticated(), false);
+    } finally {
+      global.fetch = origFetch;
+      api.clearSession();
+    }
+
+    // 8. Verify index.html helper functions enforce zero Patient fallback & register all Predictor + role dashboards
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+    assert.ok(!html.includes("if (profile && roleInfo[profile.role])"), "Undeclared profile ReferenceError must be removed");
+    assert.ok(!html.includes("Explore connected care"), "Legacy generic Patient booking stub must not appear inside non-Patient modules");
+    for (const fnName of [
+      "renderPatientHome",
+      "renderDoctorDashboard",
+      "renderNurseDashboard",
+      "renderHospitalDashboard",
+      "renderAmbulanceDashboard",
+      "renderBloodBankDashboard",
+      "renderSupplierDashboard",
+      "renderGovernmentDashboard",
+      "renderAdminDashboard",
+      "renderNonPatientSection"
+    ]) {
+      assert.ok(html.includes(`function ${fnName}`), `index.html must define ${fnName}`);
+    }
+    for (const route of ["disease-predictor", "doctor-predictor", "hospital-predictor", "admin-predictor"]) {
+      assert.ok(html.includes(`"${route}"`), `index.html route tables must include ${route}`);
+    }
+    const mapStart = html.indexOf("function resolveViewRoleMeta");
+    const mapEnd = html.indexOf("function updateRoleDisplay");
+    assert.ok(mapStart !== -1 && mapEnd > mapStart);
+    const mapCtx = { window: { CareSphereAPI: api } };
+    vm.createContext(mapCtx);
+    vm.runInContext(html.slice(mapStart, mapEnd), mapCtx);
+    assert.equal(mapCtx.mapBackendRoleToViewRole("ADMINISTRATOR"), "admin");
+    assert.equal(mapCtx.mapBackendRoleToViewRole("DOCTOR"), "doctor");
+    assert.equal(mapCtx.mapBackendRoleToViewRole("HOSPITAL_STAFF"), "hospital");
+    assert.equal(mapCtx.mapBackendRoleToViewRole(null), null);
+    assert.equal(mapCtx.mapBackendRoleToViewRole(""), null);
+    assert.equal(mapCtx.mapBackendRoleToViewRole("NOT_A_ROLE"), null);
+  });
+
+  test("EMAIL OTP FRONTEND FLOW: login defers session until verifyEmailLoginOtp, preserves roles, and sanitizes resend/errors", async () => {
+    api.clearSession();
+    const origFetch = global.fetch;
+    const calls = [];
+    const buildJwt = (id, role) => {
+      const h = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+      const p = Buffer.from(JSON.stringify({ id, role, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
+      return `${h}.${p}.sig`;
+    };
+    const doctorJwt = buildJwt("usr-doc-email-otp", "DOCTOR");
+
+    try {
+      global.fetch = async (url, options) => {
+        calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
+        if (url.includes("/api/auth/login")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              message: "Verification code sent to your registered email address.",
+              data: {
+                requiresOtp: true,
+                emailOtpRequired: true,
+                challengeId: "ch-email-1",
+                maskedEmail: "d***a@dgh.caresphere.gov.in",
+                expiresInSeconds: 300,
+                resendCooldownSeconds: 60
+              }
+            })
+          };
+        }
+        if (url.includes("/api/auth/resend-otp")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                requiresOtp: true,
+                challengeId: "ch-email-2",
+                maskedEmail: "d***a@dgh.caresphere.gov.in",
+                expiresInSeconds: 300,
+                resendCooldownSeconds: 60,
+                remainingResends: 2
+              }
+            })
+          };
+        }
+        if (url.includes("/api/auth/verify-otp")) {
+          const parsed = JSON.parse(options.body);
+          if (parsed.otp !== "654321") {
+            return {
+              ok: false,
+              status: 401,
+              json: async () => ({
+                success: false,
+                message: "Incorrect verification code. 4 attempt(s) remaining.",
+                errors: { code: "EMAIL_OTP_INVALID", attemptsRemaining: 4 }
+              })
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                token: doctorJwt,
+                user: { id: "usr-doc-email-otp", role: "DOCTOR", email: "dr.priya@dgh.caresphere.gov.in" }
+              }
+            })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ message: "Not found" }) };
+      };
+
+      // Step 1: password accepted (using mobile OR email identifier) -> NO session/token stored yet
+      const step1 = await api.login("+91 98450 11223", "CareSphere@2026");
+      assert.equal(step1.success, true);
+      assert.equal(step1.authenticated, false);
+      assert.equal(step1.requiresOtp, true);
+      assert.equal(step1.data.challengeId, "ch-email-1");
+      assert.equal(step1.data.maskedEmail, "d***a@dgh.caresphere.gov.in");
+      assert.equal(api.getToken(), null);
+      assert.equal(api.isAuthenticated(), false);
+
+      // Resend rotates challenge
+      const resendRes = await api.resendEmailLoginOtp({ challengeId: "ch-email-1" });
+      assert.equal(resendRes.success, true);
+      assert.equal(resendRes.data.challengeId, "ch-email-2");
+
+      // Wrong OTP stays unauthenticated with clear error and attemptsRemaining preserved
+      const badOtp = await api.verifyEmailLoginOtp({ challengeId: "ch-email-2", otp: "111111" });
+      assert.equal(badOtp.success, false);
+      assert.equal(badOtp.authenticated, false);
+      assert.equal(badOtp.code, "EMAIL_OTP_INVALID");
+      assert.equal(badOtp.attemptsRemaining, 4);
+      assert.equal(api.getToken(), null);
+
+      // Correct OTP with pasted/non-digit characters sanitized completes auth with DOCTOR role preserved
+      const goodOtp = await api.verifyEmailLoginOtp({ challengeId: "ch-email-2", otp: "65-43 21" });
+      assert.equal(goodOtp.success, true);
+      assert.equal(goodOtp.authenticated, true);
+      assert.equal(api.getToken(), doctorJwt);
+      assert.equal(api.getAuthState().role, "DOCTOR");
+      assert.equal(api.getAuthState().viewRole, "doctor");
+
+      // Cooldown 429 propagates retryAfterSeconds cleanly from json.errors
+      global.fetch = async () => ({
+        ok: false,
+        status: 429,
+        json: async () => ({
+          success: false,
+          message: "Please wait 42s before requesting another verification code.",
+          errors: { code: "EMAIL_OTP_COOLDOWN", retryAfterSeconds: 42 }
+        })
+      });
+      const cooldownRes = await api.resendEmailLoginOtp({ challengeId: "ch-email-2" });
+      assert.equal(cooldownRes.success, false);
+      assert.equal(cooldownRes.code, "EMAIL_OTP_COOLDOWN");
+      assert.equal(cooldownRes.retryAfterSeconds, 42);
+    } finally {
+      global.fetch = origFetch;
+      api.clearSession();
+    }
+
+    // Verify index.html defines Email OTP modal UX & passes vm.Script syntax compilation
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+    for (const marker of [
+      "Verify your email address",
+      "Enter the six-digit code sent to your registered email.",
+      'id="modalEmailOtpVerifyForm"',
+      'id="emailOtpInput"',
+      'id="emailOtpExpiryCountdown"',
+      'id="emailOtpExpiredBanner"',
+      'id="emailOtpResendInfo"',
+      'id="resendEmailOtpBtn"',
+      'data-action="resend-email-otp"',
+      "Back to Sign In / Change Account",
+      "clearEmailOtpTimer",
+      "startEmailOtpResendCountdown",
+      "markEmailOtpExpiredUi",
+      "verifyEmailLoginOtp",
+      "resendEmailLoginOtp"
+    ]) {
+      assert.ok(html.includes(marker), `index.html missing Email OTP UI hook: ${marker}`);
+    }
+
+    // Regression check: showToast() MUST NOT wipe open modals in #overlays (root cause fix!)
+    const toastFnStart = html.indexOf("function showToast(message) {");
+    const toastFnEnd = html.indexOf("function openModal(kind", toastFnStart);
+    assert.ok(toastFnStart !== -1 && toastFnEnd > toastFnStart);
+    const toastNodes = [];
+    let modalSurvives = true;
+    const fakeOverlays = {
+      children: [{ id: "emailOtpBackdrop" }],
+      querySelectorAll(sel) {
+        return sel === ".toast" ? toastNodes.slice() : [];
+      },
+      appendChild(node) {
+        toastNodes.push(node);
+        this.children.push(node);
+      },
+      set innerHTML(_val) {
+        modalSurvives = false;
+      },
+      get innerHTML() {
+        return modalSurvives ? "<div id='emailOtpBackdrop'></div>" : "";
+      }
+    };
+    const toastCtx = {
+      toastTimer: null,
+      safeAuthErrorMessage: (m) => String(m),
+      setTimeout: (fn) => {
+        fn();
+        return 1;
+      },
+      clearTimeout: () => {},
+      clearInterval: () => {},
+      window: { setInterval: () => 1 },
+      document: {
+        getElementById: (id) => (id === "overlays" ? fakeOverlays : null),
+        createElement: (tag) => ({
+          tagName: tag.toUpperCase(),
+          className: "",
+          textContent: "",
+          setAttribute() {},
+          remove() {
+            const idx = toastNodes.indexOf(this);
+            if (idx !== -1) toastNodes.splice(idx, 1);
+          }
+        })
+      }
+    };
+    vm.createContext(toastCtx);
+    vm.runInContext(html.slice(toastFnStart, toastFnEnd), toastCtx);
+    toastCtx.showToast("Verification code sent to your registered email.");
+    assert.equal(modalSurvives, true, "showToast must NEVER overwrite #overlays.innerHTML and destroy Email OTP modal");
+    assert.equal(toastNodes.length, 0, "toast timeout cleans up .toast elements cleanly without touching modal");
+
+    const scriptMatches = Array.from(html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi));
+    assert.ok(scriptMatches.length > 0);
+    for (const m of scriptMatches) {
+      assert.doesNotThrow(() => new vm.Script(m[1]));
+    }
+  });
+
+  test("STEP 1 REGISTRATION EMAIL ADDRESS FIELD: preserves 12-step UI order, validates/normalizes emails, persists through Back/Skip/Review", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+
+    // 1. Verify Step 1 Email Address field is placed strictly BELOW Mobile Number and BEFORE verification info
+    const step1Start = html.indexOf('id="wizardOtpRequestForm"');
+    const step1End = html.indexOf("</form>", step1Start);
+    assert.ok(step1Start !== -1 && step1End > step1Start);
+    const step1Markup = html.slice(step1Start, step1End);
+
+    const fullNameIdx = step1Markup.indexOf('id="otpFullNameInput"');
+    const mobileIdx = step1Markup.indexOf('id="otpMobileInput"');
+    const emailIdx = step1Markup.indexOf('id="otpEmailInput"');
+    const hintIdx = step1Markup.indexOf("We send an expiring 6-digit verification code");
+    assert.ok(fullNameIdx !== -1 && mobileIdx > fullNameIdx, "Full Name must precede Mobile Number");
+    assert.ok(emailIdx > mobileIdx, "Email Address must sit directly BELOW Mobile Number");
+    assert.ok(hintIdx > emailIdx, "Verification information must remain BELOW Email Address");
+
+    assert.ok(step1Markup.includes('Email Address <span class="required-star"'));
+    assert.ok(step1Markup.includes('placeholder="Enter your email address (e.g. name@gmail.com)"'));
+    assert.ok(step1Markup.includes('type="email"'));
+    assert.ok(step1Markup.includes("Back to welcome"));
+    assert.ok(step1Markup.includes('data-onboarding-action="demo-skip-step"'));
+    assert.ok(step1Markup.includes("Send Verification Code"));
+    assert.ok(step1Markup.includes("renderWizardProgressBar(1, totalSteps"));
+    assert.ok(html.includes('["Email address", data.email]'), "Final review Contact Information must include email");
+    assert.ok(!html.includes("sendLoginOtpEmail") && !step1Markup.includes("verify-otp"), "Step 1 must keep SMS OTP intact without sending email OTP");
+
+    // 2. Execute frontend normalizeAndValidateRegistrationEmail directly
+    const fnStart = html.indexOf("const REGISTRATION_EMAIL_REGEX =");
+    const fnEnd = html.indexOf("function safeAuthErrorMessage");
+    assert.ok(fnStart !== -1 && fnEnd > fnStart);
+    const emailCtx = {};
+    vm.createContext(emailCtx);
+    vm.runInContext(html.slice(fnStart, fnEnd), emailCtx);
+
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("  Aarav.Mehta+care@Gmail.COM ").valid, true);
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("  Aarav.Mehta+care@Gmail.COM ").normalized, "aarav.mehta+care@gmail.com");
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("clinic.user@hospital.org.in").valid, true);
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("").valid, false);
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("invalid-email").valid, false);
+    assert.equal(emailCtx.normalizeAndValidateRegistrationEmail("bad..dots@gmail.com").valid, false);
+
+    // 3. Verify CODE_MESSAGE_MAP translates backend registration email error codes cleanly
+    assert.ok(api.normalizeErrorMessage({ code: "EMAIL_REQUIRED" }).includes("Email address is required"));
+    assert.ok(api.normalizeErrorMessage({ code: "INVALID_EMAIL" }).includes("name@gmail.com"));
+    assert.ok(api.normalizeErrorMessage({ code: "DUPLICATE_EMAIL" }).includes("already exists"));
+    assert.ok(api.normalizeErrorMessage({ code: "WEAK_PASSWORD" }).includes("8-128"));
+  });
+
+  test("STEP 7 REGISTRATION PASSWORD & CONFIRM PASSWORD: enforces complexity, matching, show/hide toggle, non-persistence, and redacted review", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+
+    // 1. Account Details step defines masked Password + Confirm Password + show/hide toggle + strength feedback
+    assert.ok(html.includes('{id:"password",label:"Password",type:"password",required:true,minlength:"8"'));
+    assert.ok(html.includes('{id:"confirmPassword",label:"Confirm Password",type:"password",required:true,minlength:"8"'));
+    assert.ok(html.includes('data-toggle-password="${field.id}"'));
+    assert.ok(html.includes('id="wizardPasswordStrength"'));
+    assert.ok(html.includes('id="wizardConfirmPasswordHint"'));
+    assert.ok(html.includes("Password and Confirm Password do not match."));
+
+    // 2. Final review redacts password cleanly & omits confirmPassword from arbitrary extras
+    assert.ok(html.includes('["Password", data.password ? "Configured (hidden for security)" : "Not configured"]'));
+    assert.ok(html.includes('"password", "confirmPassword"'));
+    assert.ok(html.includes("delete wizard.values.confirmPassword;"));
+
+    // 3. Evaluate password complexity & sanitizeDraftValues in VM sandbox
+    const evalStart = html.indexOf("const REGISTRATION_EMAIL_REGEX =");
+    const evalEnd = html.indexOf("function safeAuthErrorMessage");
+    assert.ok(evalStart !== -1 && evalEnd > evalStart);
+    const sanStart = html.indexOf("function sanitizeDraftValues(vals)");
+    const sanEnd = html.indexOf("function renderReviewSection(");
+    assert.ok(sanStart !== -1 && sanEnd > sanStart);
+
+    const ctx = {};
+    vm.createContext(ctx);
+    vm.runInContext(html.slice(evalStart, evalEnd) + "\n" + html.slice(sanStart, sanEnd), ctx);
+
+    assert.equal(ctx.evaluateRegistrationPassword("").valid, false);
+    assert.equal(ctx.evaluateRegistrationPassword("short1").valid, false);
+    assert.equal(ctx.evaluateRegistrationPassword("onlyletters").valid, false);
+    assert.equal(ctx.evaluateRegistrationPassword("12345678").valid, false);
+    assert.equal(ctx.evaluateRegistrationPassword("CareSphere2026").valid, true);
+    assert.equal(ctx.evaluateRegistrationPassword("CareSphere#2026").level, "strong");
+
+    const sanitized = ctx.sanitizeDraftValues({
+      fullName: "Aarav Mehta",
+      email: "aarav@gmail.com",
+      password: "SecretPassword#1",
+      confirmPassword: "SecretPassword#1"
+    });
+    assert.equal(sanitized.fullName, "Aarav Mehta");
+    assert.equal(sanitized.email, "aarav@gmail.com");
+    assert.equal("password" in sanitized, false, "Plaintext password must NEVER persist in draft storage");
+    assert.equal("confirmPassword" in sanitized, false, "Plaintext confirmPassword must NEVER persist in draft storage");
+
+    // 4. Inline scripts compile cleanly
+    const scriptMatches = Array.from(html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi));
+    assert.ok(scriptMatches.length > 0);
+    for (const m of scriptMatches) {
+      assert.doesNotThrow(() => new vm.Script(m[1]));
+    }
+  });
+
+  test("UNIVERSAL 9-ROLE PASSWORD REGISTRATION & POST-REGISTRATION SIGN-IN GATE: all 9 roles define password+confirmPassword, redacted review, and Email OTP Sign-In transition", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+
+    const rolesStart = html.indexOf("const UNIVERSAL_ACCOUNT_PASSWORD_FIELDS =");
+    const rolesEnd = html.indexOf("const supportedCities =", rolesStart);
+    assert.ok(rolesStart !== -1 && rolesEnd > rolesStart);
+
+    // 1. Verify ALL 9 roles expose password & confirmPassword fields without altering role keys
+    const expectedRoles = ["patient", "doctor", "nurse", "hospital", "blood", "ambulance", "supplier", "government", "admin"];
+    const ctx = {};
+    vm.createContext(ctx);
+    vm.runInContext(html.slice(rolesStart, rolesEnd) + "\nthis.__roleSteps = roleSteps;", ctx);
+
+    for (const roleKey of expectedRoles) {
+      const steps = ctx.__roleSteps[roleKey];
+      assert.ok(steps && typeof steps === "object", `Missing roleSteps for ${roleKey}`);
+      const allFields = Array.isArray(steps)
+        ? steps.flatMap(s => s.fields || [])
+        : [...(steps.fields || []), ...(steps.additional || []), ...(steps.medical || [])];
+      const pwdField = allFields.find(f => f.id === "password");
+      const confirmField = allFields.find(f => f.id === "confirmPassword");
+      assert.ok(pwdField && pwdField.type === "password" && pwdField.required === true && pwdField.minlength === "8", `Role ${roleKey} must require Password`);
+      assert.ok(confirmField && confirmField.type === "password" && confirmField.required === true && confirmField.minlength === "8", `Role ${roleKey} must require Confirm Password`);
+    }
+
+    // 2. Verify review redaction & registration transition requires Email OTP Sign-In
+    assert.ok(html.includes('["Login identifier", data.mobile && data.email ? `${data.mobile} · ${data.email}` : (data.mobile || data.email)]'));
+    assert.ok(html.includes('["Password confirmation", passwordMatchVerified ? "Verified" : "Pending confirmation"]'));
+    assert.ok(html.includes('wizard.createdMode = "requires-signin"'));
+    assert.ok(html.includes('clearSession?.("registered-pending-signin")'));
+    assert.ok(html.includes('data-onboarding-action="open-signin"'));
+    assert.ok(html.includes("await window.CareSphereAPI.registerRoleAccount"));
+  });
 });

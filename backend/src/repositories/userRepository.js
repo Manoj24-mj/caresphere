@@ -3,6 +3,38 @@ const { getPrisma } = require("../config/database");
 const { AppError, withDb } = require("../utils/errors");
 const { normalizeMobileNumber } = require("../services/otpService");
 
+const EMAIL_FORMAT_REGEX =
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+/**
+ * Trims, lowercases, and validates registration email addresses consistently across providers (including Gmail).
+ */
+function normalizeAndValidateEmail(raw, { required = true } = {}) {
+  const normalized = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!normalized) {
+    if (!required) {
+      return { valid: true, normalized: null };
+    }
+    return {
+      valid: false,
+      statusCode: 400,
+      code: "EMAIL_REQUIRED",
+      reason: "Email address is required."
+    };
+  }
+
+  if (normalized.length > 150 || normalized.includes("..") || !EMAIL_FORMAT_REGEX.test(normalized)) {
+    return {
+      valid: false,
+      statusCode: 400,
+      code: "INVALID_EMAIL",
+      reason: "Please enter a valid email address (e.g. name@gmail.com)."
+    };
+  }
+
+  return { valid: true, normalized };
+}
+
 function formatUser(user) {
   if (!user) return null;
   return {
@@ -88,10 +120,11 @@ async function findById(id) {
   });
 }
 
-async function createPatientAccount({
+async function createAccountWithRole({
   email,
   mobile,
   passwordHash,
+  role = "PATIENT",
   cityId = "bengaluru",
   fullName,
   address,
@@ -112,56 +145,73 @@ async function createPatientAccount({
     const storedMobile = String(mobile).trim();
     const parsedDob = dateOfBirth ? new Date(`${String(dateOfBirth).trim()}T00:00:00Z`) : null;
     const safeDob = parsedDob && !Number.isNaN(parsedDob.getTime()) ? parsedDob : null;
+    const normalizedEmail = email ? String(email).trim().toLowerCase() : null;
 
-    return prisma.$transaction(async tx => {
-      let resolvedCityId = null;
-      if (cityId) {
-        const city = await tx.city.findFirst({
-          where: { id: { equals: String(cityId), mode: "insensitive" } }
-        });
-        resolvedCityId = city ? city.id : null;
-      }
+    try {
+      return await prisma.$transaction(async tx => {
+        let resolvedCityId = null;
+        if (cityId) {
+          const city = await tx.city.findFirst({
+            where: { id: { equals: String(cityId), mode: "insensitive" } }
+          });
+          resolvedCityId = city ? city.id : null;
+        }
 
-      const created = await tx.user.create({
-        data: {
-          email: email ? String(email).trim().toLowerCase() : null,
-          mobile: storedMobile,
-          passwordHash,
-          role: "PATIENT", // Public registration strictly fixed to PATIENT
-          cityId: resolvedCityId,
-          isVerified: true,
-          ...(consentAccepted === true
-            ? {
-                privacyPolicyVersion: String(privacyPolicyVersion || "2026-12-05-v1"),
-                privacyPolicyAcceptedAt: new Date()
+        const created = await tx.user.create({
+          data: {
+            email: normalizedEmail,
+            mobile: storedMobile,
+            passwordHash,
+            role,
+            cityId: resolvedCityId,
+            isVerified: true,
+            ...(consentAccepted === true
+              ? {
+                  privacyPolicyVersion: String(privacyPolicyVersion || "2026-12-05-v1"),
+                  privacyPolicyAcceptedAt: new Date()
+                }
+              : {}),
+            profile: {
+              create: {
+                fullName: String(fullName).trim(),
+                dateOfBirth: safeDob,
+                gender: gender || "Not specified",
+                address: String(address).trim(),
+                pinCode: String(pinCode || "560001").trim(),
+                preferredLanguage: ["en", "kn", "hi"].includes(preferredLanguage) ? preferredLanguage : "en"
               }
-            : {}),
-          profile: {
-            create: {
-              fullName: String(fullName).trim(),
-              dateOfBirth: safeDob,
-              gender: gender || "Not specified",
-              address: String(address).trim(),
-              pinCode: String(pinCode || "560001").trim(),
-              preferredLanguage: ["en", "kn", "hi"].includes(preferredLanguage) ? preferredLanguage : "en"
-            }
+            },
+            ...(role === "PATIENT"
+              ? {
+                  medicalProfile: {
+                    create: {
+                      bloodGroup: bloodGroup && bloodGroup !== "Unknown" ? String(bloodGroup) : "O+",
+                      allergies: allergies || "None reported",
+                      chronicConditions: chronicConditions || "None reported",
+                      emergencyContactName: emergencyContactName || "Not assigned",
+                      emergencyContactPhone: emergencyContactPhone ? String(emergencyContactPhone).trim() : storedMobile
+                    }
+                  }
+                }
+              : {})
           },
-          medicalProfile: {
-            create: {
-              bloodGroup: bloodGroup && bloodGroup !== "Unknown" ? String(bloodGroup) : "O+",
-              allergies: allergies || "None reported",
-              chronicConditions: chronicConditions || "None reported",
-              emergencyContactName: emergencyContactName || "Not assigned",
-              emergencyContactPhone: emergencyContactPhone ? String(emergencyContactPhone).trim() : storedMobile
-            }
-          }
-        },
-        include: { profile: true }
-      });
+          include: { profile: true }
+        });
 
-      return formatUser(created);
-    });
+        return formatUser(created);
+      });
+    } catch (err) {
+      if (err && err.code === "P2002") {
+        throw new AppError("An account with this mobile number or email already exists.", 409);
+      }
+      throw err;
+    }
   });
+}
+
+async function createPatientAccount(params) {
+  // Public self-registration strictly fixes role to PATIENT
+  return createAccountWithRole({ ...params, role: "PATIENT" });
 }
 
 async function updateUserProfile(
@@ -376,6 +426,7 @@ async function recordPrivacyAcknowledgement(userId, version) {
 }
 
 module.exports = {
+  normalizeAndValidateEmail,
   formatUser,
   findByMobileOrEmail,
   findByMobileCandidates,
@@ -385,6 +436,7 @@ module.exports = {
   incrementTokenVersion,
   recordPrivacyAcknowledgement,
   createPatientAccount,
+  createAccountWithRole,
   updateUserProfile,
   changeUserPassword,
   resetPasswordById

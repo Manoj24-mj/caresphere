@@ -4,7 +4,7 @@
 
 CareSphere is a unified civic healthcare resource availability, appointment coordination, emergency response assistance, and private-by-default patient health record platform. Designed initially around **Bengaluru** (`bengaluru`) as its active healthcare node, CareSphere uses a normalized city-keyed architecture to support regional expansion across additional municipalities (`mysuru`, `mumbai`, `delhi`, `chennai`, `hyderabad`, and future cities).
 
-> **Important Transparency Notice:** CareSphere persists application data locally in PostgreSQL and serves a local development REST API. External partner integrations (live hospital HMS bed telemetry, 108/112 CAD dispatch & live ambulance GPS, ABDM/Aadhaar identity verification, e-RaktKosh blood bank federation, and external SMS/email/push delivery) are **not active** in this release and are explicitly flagged inactive on `/api/health`.
+> **Important Transparency Notice:** CareSphere persists application data locally in PostgreSQL, stores temporary authentication OTP challenges in Redis/Memurai (`fail_closed`), and delivers Email OTP login codes via configured Brevo SMTP. External healthcare partner integrations (live hospital HMS bed telemetry, 108/112 CAD dispatch & live ambulance GPS, ABDM/Aadhaar eKYC verification, e-RaktKosh blood bank federation, live IHIP/IDSP surveillance portal, and external SMS gateways) remain **inactive / not integrated** in this release and are explicitly flagged on `/api/health`, `/api/ready`, and `/api/integrations/status`.
 
 ---
 
@@ -12,24 +12,23 @@ CareSphere is a unified civic healthcare resource availability, appointment coor
 
 1. [Project Title and Overview](#1-project-title-and-overview)
 2. [Project Objectives](#2-project-objectives)
-3. [Features](#3-features)
+3. [Features & Implementation Status](#3-features--implementation-status)
 4. [Technology Stack](#4-technology-stack)
 5. [System Architecture](#5-system-architecture)
 6. [Project Structure](#6-project-structure)
 7. [Prerequisites](#7-prerequisites)
-8. [Installation and Local Setup](#8-installation-and-local-setup)
+8. [Installation and Local Setup (PostgreSQL, Prisma, Redis/Memurai, Brevo SMTP)](#8-installation-and-local-setup-postgresql-prisma-redismemurai-brevo-smtp)
 9. [Environment Variables](#9-environment-variables)
 10. [Database and Prisma](#10-database-and-prisma)
 11. [API Documentation](#11-api-documentation)
-12. [Authentication and Roles](#12-authentication-and-roles)
-13. [Privacy and Security](#13-privacy-and-security)
-14. [Testing](#14-testing)
-15. [Data Sources and Integration Status](#15-data-sources-and-integration-status)
-16. [Current Limitations and Future Work](#16-current-limitations-and-future-work)
-17. [Deployment and Production Readiness](#17-deployment-and-production-readiness)
-18. [Accessibility and User Experience](#18-accessibility-and-user-experience)
-19. [Contributing and Development Workflow](#19-contributing-and-development-workflow)
-20. [License and Acknowledgements](#20-license-and-acknowledgements)
+12. [Email OTP Authentication, Security & Roles](#12-email-otp-authentication-security--roles)
+13. [CareSphere PredictAI & Disease Predictor](#13-caresphere-predictai--disease-predictor)
+14. [Privacy and Security](#14-privacy-and-security)
+15. [Testing](#15-testing)
+16. [Data Sources and Integration Status](#16-data-sources-and-integration-status)
+17. [Current Limitations and Future Work](#17-current-limitations-and-future-work)
+18. [Deployment and Production Readiness](#18-deployment-and-production-readiness)
+19. [Accessibility, Contributing & License](#19-accessibility-contributing--license)
 
 ---
 
@@ -48,38 +47,38 @@ CareSphere is a unified civic healthcare resource availability, appointment coor
 | **Phase 13 (Profile & App Settings)** | Dedicated Patient Profile & Settings workspace, Light/Dark/System theme engine, typography/contrast/reduced-motion/density accessibility tokens, `en`/`kn`/`hi` localization |
 | **Phase 15 (Security, Privacy & Least Privilege)** | AES-256-GCM at-rest document encryption, fail-fast production secret checks, `tokenVersion` JWT revocation, endpoint rate limiters, scoped ambulance tracking, patient-only Vault RBAC, 6-digit clinician pass & break-glass audit trail, privacy policy acknowledgement, `403 POLICE_ACCESS_DISABLED` |
 | **Phase 16 (AI Chatbot & Topbar Cleanup)** | Persistent floating `Ask CareSphere` launcher & panel, `POST /api/chat` grounded PostgreSQL summaries, offline fallback, Help Center drawer coordination, removal of topbar API status pill & redundant header language `<select>` |
-| **Final Integration & QA Hardening** | Authenticated patient-only `POST /api/appointments` & `GET /api/appointments/my` with duplicate/past-date guards, exact blood/medicine inventory row ID updates, zero-`sessionStorage` medical record caching (`memoryMedicalRecordsCache`), honest dispatch/telemetry notices, `X-Powered-By` disabled, query-redacted logs, mobile Nav Settings shortcut, dark onboarding polish, operational runbook & complete README |
+| **Final Integration & Email OTP Auth** | 12-step citizen registration (Email Address + Password/Confirm Password), Email OTP 2-step login via Redis/Memurai Lua challenges & Brevo SMTP (`POST /api/auth/login` -> `verify-otp` / `resend-otp`), role-authoritative routing across all 9 roles, isolated `caresphere_test_db` & Phase 2–3.2 synthetic import safety pipeline |
+| **PredictAI Foundation & Disease Predictor** | Multi-role PredictAI workspaces, chronological holdout time-series engine, WHO child growth Z-scores, MoHFW UIP immunization, WHO IMCI danger-sign triage, and 9-factor Individual Disease Predictor risk assessment |
 
 ---
 
 ## 2. Project Objectives
 
 - **Centralized Resource Visibility:** Bring hospital directories, categorized bed availability, clinician schedules, blood stocks, essential medicines, and emergency ambulance units into one searchable interface.
-- **Citizen, Patient & Staff Utility:** Allow citizens to discover nearby services rapidly while enabling authorized facility staff to update inventory counts and patients to manage their own appointments and encrypted health records.
-- **Privacy, Least Privilege & Data Transparency:** Restrict sensitive health vault data strictly to owning patients (or explicit time-limited clinician grants), avoid storing private medical records in browser web storage, and surface honest indicators distinguishing live PostgreSQL API responses from sample baseline data and inactive external feeds.
-- **Accessible Civic UX:** Support low-digital-literacy navigation via high-clarity controls, interactive onboarding/help guidance (`CareGuide`), multi-language localization, Light/Dark/System themes, font scaling, high-contrast mode, and reduced-motion preferences.
+- **Citizen, Patient & Staff Utility:** Allow citizens to discover nearby services rapidly while enabling authorized facility staff to update inventory counts and patients to manage appointments, encrypted health records, and role-isolated tools.
+- **Strong Two-Step Authentication & Least Privilege:** Enforce password verification followed by Redis-backed, Brevo-delivered single-use Email OTP verification before issuing JWTs, isolate patient Health Vault data by default, and preserve honest indicators for connected vs inactive external feeds.
+- **Honest Preventive & Clinical Decision Support:** Deliver explainable seasonal, geographical, and individual health risk intelligence through CareSphere PredictAI without fabricating unverified disease probabilities or clinical diagnoses.
+- **Accessible Civic UX:** Support low-digital-literacy navigation via `CareGuide`, multi-language localization (`en`, `kn`, `hi`), Light/Dark/System themes, font scaling, high-contrast mode, and reduced-motion preferences.
 
 ---
 
-## 3. Features
+## 3. Features & Implementation Status
 
-### Implemented Application Features
-- **Hospital Availability:** Searchable city directory of public/community hospitals, locations, contact links, and facilities.
-- **Bed and ICU Availability:** Categorized occupancy and available counts (`GENERAL`, `ICU`, `EMERGENCY`, `PEDIATRIC`, `MATERNITY`, `ISOLATION`) backed by PostgreSQL API queries and staff-authenticated updates (note: telemetry reflects PostgreSQL registry data, not live external hospital HMS feeds).
-- **Doctor Availability:** Clinician directory with specialty filtering (`Cardiology`, `General Medicine`, `Pediatrics`, etc.), hospital linkage, working hours, and consultation status.
-- **Appointment Booking & History:** Authenticated `PATIENT` workflow (`POST /api/appointments`, `GET /api/appointments/my`) supporting future/today date validation, alternate hospital checks, active duplicate-slot prevention (`409`), and a "My Booked Appointments" summary view.
-- **Blood Availability:** Blood bank stock listings across all 8 ABO/Rh groups (`A+` through `O-`) with donor compatibility hints and staff-authenticated unit updates (`0–500` units) keyed by exact inventory record ID.
-- **Medicine Availability:** Pharmacy stock search by medicine name, availability status, distance, and provider type (government/hospital pharmacies and authorized suppliers), with staff-authenticated inventory updates.
-- **Ambulance Services & Dispatch Workflow:** Response fleet directory (`ALS`/`BLS`/transport), dispatch request creation (`POST /api/ambulance-requests`), privacy-scoped tracking (`X-Tracking-Token`, owner, or `AMBULANCE_STAFF`), direct `tel:108` / `tel:112` call links, and an honest local Emergency SOS readiness preview.
-- **Private Medical Records / Health Vault:** Patient-owned diagnoses, prescriptions, lab report metrics, encrypted `PDF`/`PNG`/`JPEG` document upload/download/deletion (`AES-256-GCM` on disk), 6-digit time-limited clinician access passes, consent grant revocation, access audit history, and logged break-glass emergency clinical summary access for `DOCTOR`/`AMBULANCE_STAFF`.
-- **User Profile & Application Settings:** Profile editing, password updates (which revoke active JWTs via `tokenVersion`), privacy policy acknowledgement tracking, and persisted UI/accessibility & delivery preferences.
-- **CareSphere AI Chatbot:** Persistent floating launcher (`Ask CareSphere`), desktop/mobile chat panel, healthcare quick actions (`hospitals`, `beds`, `doctors`, `medicines`, `blood`, `ambulances`), grounded backend summary endpoint (`POST /api/chat`), honest offline fallback messages, and coordinated Help Center (`CareGuide`) drawer state.
-- **Authentication & RBAC:** Bcrypt password hashing, short-lived signed JWTs (`1h` default), server-side session revocation on logout/password change, endpoint rate limiting, and least-privilege role middleware.
-- **Privacy & Security Controls:** Strict CORS allowlist verification, Helmet security headers & CSP, `X-Powered-By` disabled, query-redacted access logs, disabled police data access endpoint (`403 POLICE_ACCESS_DISABLED`), and strictly in-memory client caching for fetched medical vault records.
-- **Accessibility, Themes & Localization:** Light / Dark / System Default theme (`prefers-color-scheme`), Small / Default / Large font sizes, High Contrast mode, Reduced Motion toggle, Comfortable / Compact layout density, responsive mobile navigation bar, and English / Kannada / Hindi UI translations (`en`, `kn`, `hi`).
+### Completed Features
+- **Hospital, Bed, Doctor, Blood Bank & Medicine Discovery:** Real PostgreSQL queries across city nodes (`bengaluru` active), staff-authenticated inventory updates, and `PATIENT`-only outpatient appointment booking (`POST /api/appointments`, `GET /api/appointments/my`) with duplicate-slot (`409`) and past-date (`400`) validation.
+- **Ambulance Fleet & Scoped Dispatch Tracking:** Fleet listings, dispatch request creation, token/owner/`AMBULANCE_STAFF`-scoped PII protection (`X-Tracking-Token`), direct `tel:108` / `tel:112` links, and local Emergency SOS preview modal.
+- **Private Health Vault & Prescriptions:** Patient-owned diagnoses, prescriptions, lab metrics, `AES-256-GCM` encrypted document upload/download/deletion, 15-minute 6-digit clinician Access Passes, consent revocation, audit logs, and logged 30-minute Break-Glass emergency grants with synthetic-patient protections and Admin metadata review.
+- **Authentication, Registration & 9-Role Routing:** 12-step registration wizard requiring Email Address + Password & Confirm Password (minimum 8 chars with letter + number/symbol, show/hide toggle, non-persistence in browser storage, redacted final review) across all 9 role workflows, Mobile OTP verification, public `/api/auth/register` server-enforced `PATIENT` registration lock, `ADMINISTRATOR`-restricted `POST /api/auth/admin/register-role-account` provisioning with zero pre-OTP session issuance, mandatory post-creation Email OTP Sign-In (`requires-signin`), Forgot Password OTP recovery, Mobile OTP login tab, and two-step **Password + Email OTP** login across all 9 Prisma roles.
+- **CareSphere AI Chatbot, Themes & Accessibility:** Floating `Ask CareSphere` assistant (`POST /api/chat`), offline fallback, `CareGuide` walkthrough with Skip support, Light/Dark/System theme engine, accessibility scaling, and English/Kannada/Hindi localization.
 
-### Externally Dependent / Not Live in This Release
-- Real-time hospital HMS bed sensors, automated 108/112 CAD dispatch & live AVL ambulance GPS, real Aadhaar/ABDM KYC verification, live e-RaktKosh synchronization, external SMS/push/email delivery, statutory police access workflows, and cloud KMS object storage remain **inactive / not integrated** (detailed in [Section 15](#15-data-sources-and-integration-status) and [Section 16](#16-current-limitations-and-future-work)).
+### Features Currently Under Development
+- **CareSphere PredictAI — Individual Disease Predictor:** Modern multi-factor assessment dashboard (`AI Disease Intelligence Overview` KPI cards, 7-step Guided Assessment preserving all 9 assessment dimensions and asymptomatic preventive checks, Interactive Disease & Climate Analytics across Trend/Forecast, Disease Comparison, honest Annual Surveillance Matrix, District Comparison, and NASA POWER + Open-Meteo Climate Charts, expandable `<details>` Preventive Health Cards, and `prefers-reduced-motion` accessibility) — strictly rule-and-epidemiology-based while individual patient clinical training datasets are not yet available.
+- **PredictAI Population Time-Series Forecasting Baseline:** Chronological holdout evaluation vs Seasonal-Naive / Persistence-Naive baselines using ingested district Dengue/Chikungunya surveillance, NASA POWER daily weather, and Open-Meteo 14-day forecasts.
+
+### Planned / Externally Blocked Features
+- Supervised individual-level disease probability calibration (requires de-identified, IRB/ethics-approved clinical outcome datasets).
+- Further hardening & live operational calibration across the remaining 5 Prediction Centre resource modules (Bed Availability, Blood Demand, Medicine Demand, Hospital Demand, Staff Requirement) once multi-year facility time-series are ingested.
+- Live HMS/FHIR hospital bed telemetry, 108/112 CAD dispatch & GPS webhooks, UIDAI Aadhaar / ABDM production KYC, e-RaktKosh blood sync, live IHIP/IDSP automated feeds, DLT SMS gateway, and managed KMS / cloud object storage.
 
 ---
 
@@ -87,32 +86,33 @@ CareSphere is a unified civic healthcare resource availability, appointment coor
 
 | Layer | Technologies Verified in Repository |
 |---|---|
-| **Frontend** | HTML5, CSS3 (CSS custom properties/design tokens), Vanilla ES6+ JavaScript SPA ([`index.html`](./index.html), [`onboarding.html`](./onboarding.html), [`logo-animation.html`](./logo-animation.html), [`features/`](./features/index.html)) |
+| **Frontend** | HTML5, CSS3 (design tokens + Light/Dark/High-Contrast themes), Vanilla ES6+ JavaScript ([`index.html`](./index.html), [`onboarding.html`](./onboarding.html), [`assets/`](./assets/)) |
 | **Backend Runtime & Framework** | Node.js (tested on `v24.21.0`), Express (`^4.21.2`) |
 | **Database & ORM** | PostgreSQL, Prisma (`@prisma/client` `^6.4.1`, `prisma` CLI `^6.4.1`) |
-| **Authentication & Security** | `jsonwebtoken` (`^9.0.2`), `bcryptjs` (`^3.0.2`), `helmet` (`^8.0.0`), `cors` (`^2.8.5`), `morgan` (`^1.10.0`), Node `node:crypto` (`aes-256-gcm` document envelope encryption), custom fixed-window rate limiter middleware |
-| **Configuration & Tooling** | `dotenv` (`^16.4.7`), npm (`11.19.0`), Postman Collection ([`backend/CareSphere_API.postman_collection.json`](./backend/CareSphere_API.postman_collection.json)) |
-| **Testing** | Node.js built-in test runner (`node --test`) for frontend and backend integration suites |
+| **OTP Store & Email Delivery** | Redis (`redis` `^6.4.0` / Memurai Developer 4.1.2 on Windows) with atomic Lua scripts, `nodemailer` (`^10.6.7`) via Brevo SMTP relay |
+| **Authentication & Security** | `jsonwebtoken` (`^9.0.2`), `bcryptjs` (`^3.0.2`), `helmet` (`^8.0.0`, dynamic inline `<script>` SHA-256 CSP), `cors` (`^2.8.5`), `morgan` (`^1.10.0`), `node:crypto` (`AES-256-GCM` + `HMAC-SHA256` OTPs) |
+| **Testing** | Node.js built-in test runner (`node --test`) against mocked frontend DOM/fetch & isolated PostgreSQL (`caresphere_test_db`) |
 
 ---
 
 ## 5. System Architecture
 
-CareSphere follows a clean client-server architecture where the browser SPA communicates with a stateless Express REST API over JSON (and `multipart/form-data` for encrypted Health Vault documents), backed by PostgreSQL through Prisma ORM:
-
 ```mermaid
 flowchart LR
     U["Citizen / Patient / Staff Browser"] --> FE["Frontend SPA (index.html + assets/)"]
     FE -->|"HTTPS / JSON + Bearer JWT"| API["Express REST API (backend/src/app.js)"]
-    API --> MW["Middleware (Helmet, CORS, Rate Limiters, Auth, RBAC, Audit)"]
-    MW --> CTRL["Domain Controllers & Repositories"]
+    API --> MW["Middleware (Helmet CSP, CORS, Rate Limiters, Auth, RBAC, Audit)"]
+    MW --> CTRL["Controllers & Services"]
     CTRL --> PRISMA["Prisma ORM"]
-    PRISMA --> PG[("PostgreSQL Database")]
-    CTRL --> ENC["AES-256-GCM Storage (backend/storage/)"]
+    PRISMA --> PG[("PostgreSQL (caresphere_dev_db / caresphere_test_db)")]
+    CTRL --> REDIS[("Redis / Memurai (Atomic Lua OTP & JTI Store)")]
+    CTRL --> SMTP["Nodemailer -> Brevo SMTP Relay"]
+    CTRL --> PAI["PredictAI (Risk Engine, Forecasting, WHO/IMCI Clinical Rules)"]
+    CTRL --> ENC["AES-256-GCM Vault Storage (backend/storage/)"]
 ```
 
-### Healthcare Node Expansion Model
-Every primary civic domain entity (`Hospital`, `Doctor`, `BloodBank`, `MedicineInventory`, `AmbulanceProvider`, `User`) references `City.id` (e.g., `"bengaluru"`). Cities marked `"active"` expose live registry queries and bookings, while cities marked `"upcoming"` render transparent onboarding notices in the UI until local node data is provisioned via database migrations/seeding.
+### Healthcare Node & Privacy Design
+Every civic resource entity references `City.id` (`bengaluru` active). Sensitive patient Health Vault records remain uncached in browser storage (`memoryMedicalRecordsCache` in JS memory only) and gated behind patient ownership or explicit temporary Access Pass / Break-Glass grants.
 
 ---
 
@@ -120,408 +120,265 @@ Every primary civic domain entity (`Hospital`, `Doctor`, `BloodBank`, `MedicineI
 
 ```text
 CareSphere/
-├── index.html                                  # Main CareSphere SPA application
-├── logo-animation.html                         # Animated circular healthcare network visualizer
-├── onboarding.html                             # Standalone multi-step onboarding wizard
+├── index.html                                  # Main CareSphere SPA, modals & dashboards
+├── logo-animation.html                         # Animated brand emblem page
+├── onboarding.html                             # Multi-step registration wizard page
 ├── package.json                                # Root test & backend runner scripts
 ├── README.md                                   # Project documentation (this file)
 ├── assets/
-│   ├── caresphere-3d.js                        # Inline SVG icon/illustration helper
-│   ├── caresphere-api.js                       # Browser REST API client & sessionStorage token manager
-│   ├── caresphere-api.test.js                  # Frontend API client unit tests
-│   ├── caresphere-chatbot.css                  # Floating chatbot & launcher styles
-│   ├── caresphere-chatbot.js                   # Floating AI assistant & Help Center coordination
-│   ├── caresphere-chatbot.test.js              # Chatbot & UI privacy regression tests
-│   ├── caresphere-guide.css                    # CareGuide onboarding & Help Center styles
-│   ├── caresphere-guide.js                     # Interactive walkthrough & Help Center logic
-│   ├── caresphere-preferences.js               # Theme, typography, accessibility & density engine
-│   ├── caresphere-preferences.test.js          # Preferences engine unit tests
-│   ├── caresphere-theme.css                    # Light, Dark & High-Contrast CSS variables/overrides
-│   ├── localization.js                         # English, Kannada & Hindi translation tables
-│   ├── predictai-core.js                       # Client CSV health observation parser helpers
-│   ├── predictai-core.test.js                  # CSV parser validation tests
-│   └── *.svg / logo-animation.* / predictai.*  # Brand icons, animations, and trend styles
-├── docs/
-│   └── PRODUCTION_READINESS_AND_INTEGRATIONS.md # Operations, key rotation, backup & integration checklist
-├── features/                                   # Standalone civic service informational showcase pages
+│   ├── caresphere-api.js                       # Browser REST API client & sessionStorage auth
+│   ├── caresphere-api.test.js                  # Frontend API, auth, OTP & UI regression tests
+│   ├── caresphere-chatbot.* / caresphere-chatbot.test.js
+│   ├── caresphere-guide.* / caresphere-guide.test.js
+│   ├── caresphere-preferences.* / caresphere-preferences.test.js
+│   ├── predictai.js / predictai.css            # Role-specific PredictAI & Disease Predictor UI
+│   ├── predictai-core.js / predictai-core.test.js # CSV validation, SVG charts & UI assertions
+│   └── *.svg / localization.js / caresphere-theme.css
+├── docs/                                       # Operational readiness, synthetic import & test isolation runbooks
+├── features/                                   # Standalone civic feature showcase pages
 └── backend/
-    ├── package.json                            # Backend dependencies & Prisma/test npm scripts
-    ├── CareSphere_API.postman_collection.json  # Ready-to-import Postman API test collection
-    ├── README.md                               # Backend-specific setup & API reference
+    ├── package.json                            # Backend scripts & dependencies
+    ├── CareSphere_API.postman_collection.json
     ├── prisma/
-    │   ├── schema.prisma                       # Normalized PostgreSQL relational schema & enums
-    │   ├── seed.js                             # Idempotent non-destructive Bengaluru seed script
-    │   └── migrations/                         # Versioned Prisma SQL migrations
+    │   ├── schema.prisma                       # Core + Security + PredictAI relational models
+    │   ├── seed.js                             # Non-destructive Bengaluru baseline seed
+    │   └── migrations/                         # 4 versioned Prisma SQL migrations
+    ├── scripts/synthetic-import/               # Locked Phase 2–3 synthetic import scripts (PREPARATION_PHASE_LOCK=true)
     ├── src/
-    │   ├── app.js                              # Express setup, Helmet CSP, CORS, HTTPS, rawBody & log redaction
-    │   ├── server.js                           # Fail-fast env/integration validation, DB connect & graceful shutdown
-    │   ├── config/                             # database.js, jwt.js, encryption.js, redisClient.js
-    │   ├── controllers/                        # Request validation & domain handlers (including integrations)
-    │   ├── integrations/                       # HMS, CAD 108, ABDM, Aadhaar, Notifications & status registry
+    │   ├── app.js / server.js                  # Express app, CSP hashes, fail-fast startup
+    │   ├── config/                             # database.js, encryption.js, jwt.js, redisClient.js, roles.js
+    │   ├── controllers/                        # Auth, Hospitals, Vault, Break-Glass, PredictAI, Integrations
+    │   ├── integrations/                       # HMS, CAD 108, ABDM, Aadhaar, Notification adapters
     │   ├── middleware/                         # auth.js, audit.js, errorHandler.js, multipartUpload.js, rateLimiter.js
-    │   ├── repositories/                       # Prisma queries & domain store helpers
-    │   ├── routes/                             # Express route definitions mounted under /api
-    │   ├── services/                           # documentStorage.js (AES-256-GCM) & store.js fallback data
-    │   └── utils/                              # Standard HTTP response & AppError helpers
+    │   ├── predictai/
+    │   │   ├── clinical/                       # imciAndTriageRules.js, uipSchedule.js, whoGrowthStandards.js
+    │   │   ├── forecasting/                    # timeSeriesEngine.js, mlWorkerClient.js
+    │   │   ├── ingestion/                      # csvParser.js, datasetIngestionService.js, weatherIngestion.js
+    │   │   ├── modules/                        # individualDiseaseRiskEngine.js, diseasePredictor.js & 5 resource modules
+    │   │   └── personalisation/                # personalisationService.js, doctorPredictorService.js
+    │   ├── repositories/                       # Prisma data access layer
+    │   ├── routes/                             # Express routers mounted under /api
+    │   └── services/                           # emailOtpService.js, emailService.js, otpService.js, documentStorage.js
     └── tests/
-        ├── api.test.js                         # Automated Express + PostgreSQL HTTP integration tests
-        └── integrations.test.js                # External adapters, Redis RESP2, webhook & RBAC test suite
+        ├── api.test.js                         # Core API, CSP, RBAC, Vault & Break-Glass integration suite
+        ├── email-otp.test.js                   # Email OTP Lua security, mobile login, cooldown & 9-role tests
+        ├── otp-auth.test.js                    # Mobile OTP registration & password reset suite
+        ├── role-dashboard-routing.test.js      # All 9 role backend & frontend routing parity tests
+        ├── predictai-disease-assessment.test.js # Disease Predictor unit & consented API tests
+        ├── predictai-forecasting.test.js / predictai-personalisation-paediatric.test.js / predictai-role-integration.test.js
+        ├── emergency-access-safeguard.test.js / integrations.test.js / performance.test.js / synthetic-import.test.js
+        └── helpers/                            # Isolated testDbConfig.js & emailOtpTestHarness.js
 ```
 
 ---
 
 ## 7. Prerequisites
 
-- **Node.js:** `v18.0.0` or higher (verified in this workspace on `v24.21.0`)
+- **Node.js:** `v18.0.0` or higher (verified on `v24.21.0`)
 - **npm:** Included with Node.js (verified on `11.19.0`)
 - **PostgreSQL:** `v14.0` or higher running locally or remotely
-- **Modern Web Browser:** Chrome, Edge, Firefox, or Safari for the frontend UI
+- **Redis / Memurai:** Redis `6+` (Linux/macOS/Docker) or **Memurai Developer `4.1+`** on Windows (`redis://127.0.0.1:6379/0`) for OTP challenge storage (`fail_closed` policy)
+- **SMTP Relay (for Live Email OTP):** Brevo SMTP relay account (`smtp-relay.brevo.com:587`) or non-production JSON dev transport
 
 ---
 
-## 8. Installation and Local Setup
+## 8. Installation and Local Setup (PostgreSQL, Prisma, Redis/Memurai, Brevo SMTP)
 
-The root `package.json` contains scripts only (zero third-party root packages); application dependencies live in `backend/package.json`.
+1. **Install Backend Dependencies:**
+   ```bash
+   git clone https://github.com/Manoj24-mj/caresphere.git
+   cd caresphere/backend
+   npm install
+   ```
 
-### 1. Clone the Repository
-```bash
-git clone https://github.com/Manoj24-mj/caresphere.git
-cd caresphere
-```
+2. **PostgreSQL Setup:**
+   Ensure PostgreSQL is running and create separate development and test databases (`caresphere_dev_db` and isolated `caresphere_test_db`) without exposing credentials in source control.
 
-### 2. Install Backend Dependencies
-```bash
-cd backend
-npm install
-```
+3. **Prisma Setup (inside `backend/`):**
+   ```bash
+   npm run prisma:validate
+   npm run prisma:generate
+   npx prisma migrate deploy
+   npm run seed
+   ```
 
-### 3. Configure Environment Variables
-Create `backend/.env` (never commit `.env` to Git):
-```env
-DATABASE_URL="postgresql://<db_user>:<db_password>@localhost:5432/<db_name>?schema=public"
-JWT_SECRET="<generate-a-random-32+-character-secret>"
-DOCUMENT_ENCRYPTION_KEY="<generate-64-hex-characters-for-aes-256-gcm>"
-PORT=5000
-NODE_ENV=development
-```
-(See [Section 9](#9-environment-variables) for secure key generation commands.)
+4. **Redis / Memurai Setup:**
+   - **Windows (Memurai Developer):** Install and start the `Memurai` Windows service listening on `127.0.0.1:6379`. Verify connectivity:
+     ```powershell
+     memurai-cli ping   # Expected: PONG
+     ```
+   - **Linux / macOS / Docker:** Start Redis (`redis-server`) and verify `redis-cli ping` returns `PONG`.
 
-### 4. Set Up PostgreSQL & Run Prisma Migrations
-Create an empty PostgreSQL database matching `DATABASE_URL`, then run:
-```bash
-# Inside backend/
-npm run prisma:validate
-npm run prisma:generate
-npx prisma migrate deploy
-npm run seed
-```
-*(In local development when authoring new migrations, use `npm run prisma:migrate` instead of `prisma migrate deploy`.)*
+5. **Brevo SMTP Configuration (for Live Email OTP):**
+   - Sign in to Brevo → **SMTP & API → SMTP** and generate an SMTP key/password.
+   - Verify your sender address/domain in Brevo and whitelist your development machine's public IP under **Authorized IPs** if IP restriction is enabled.
+   - Populate the `SMTP_*` placeholders in `backend/.env` (never commit `backend/.env`).
+   - *(For local automation without sending external emails, omit `SMTP_HOST` and set `EMAIL_DEV_TRANSPORT="json"` in non-production.)*
 
-### 5. Start the Backend API Server
-From the project root or `backend/`:
-```bash
-# From project root:
-npm run start:backend
+6. **Start Backend & Frontend:**
+   ```bash
+   # Start Express API on port 5000 (from backend/)
+   npm start
 
-# Or from backend/:
-npm start
-```
-Verify the backend health endpoint:
-```bash
-curl http://localhost:5000/api/health
-```
-
-### 6. Start / Open the Frontend
-Serve the repository root with any local static HTTP server on an origin allowed by CORS (e.g. `http://127.0.0.1:5500` or `http://localhost:3000`):
-```bash
-# Example using Python (from repository root):
-python -m http.server 5500
-```
-Then open `http://127.0.0.1:5500/index.html` (or open [`index.html`](./index.html) directly for offline/baseline inspection, noting browser `fetch()` requests to `http://localhost:5000/api` should be served over HTTP so `Origin` and CSP work cleanly).
+   # Verify readiness (PostgreSQL + Redis CONNECTED + SMTP configured)
+   curl http://127.0.0.1:5000/api/ready
+   ```
+   Serve the repository root via a local HTTP server (e.g., `python -m http.server 5500` or VS Code Live Server on `127.0.0.1:5500`) and open `http://127.0.0.1:5500/index.html` (or set `SERVE_FRONTEND=true` in `backend/.env` for single-origin serving on `http://localhost:5000/index.html`).
 
 ---
 
 ## 9. Environment Variables
 
-Variables verified in `backend/src/server.js`, `backend/src/app.js`, `backend/src/config/jwt.js`, `backend/src/config/encryption.js`, `backend/src/services/documentStorage.js`, `backend/src/middleware/rateLimiter.js`, and `backend/prisma/schema.prisma`:
+Configure these placeholders inside `backend/.env` (and `TEST_DATABASE_URL` in ignored `backend/.env.test` for integration tests):
 
-| Variable | Purpose | Required | Example Placeholder |
+| Variable | Purpose | Required | Placeholder Example |
 |---|---|---|---|
-| `DATABASE_URL` | PostgreSQL connection URL used by Prisma ORM | **Required** | `postgresql://postgres:<password>@localhost:5432/caresphere_dev_db?schema=public` |
-| `JWT_SECRET` | Signing key for JWTs (`>= 32` chars; insecure placeholders rejected) | **Required** | `<64-char-random-hex-string>` |
-| `JWT_EXPIRES_IN` | Token lifetime duration passed to `jsonwebtoken` | Optional (default `1h`) | `1h` |
-| `DOCUMENT_ENCRYPTION_KEY` | 32-byte master key (`64` hex chars or `44`-char base64) for AES-256-GCM Vault files | **Required in `production`** | `<64-hex-characters>` |
-| `DOCUMENT_ENCRYPTION_KEY_ID` | Key identifier recorded in metadata alongside encrypted documents | Optional (default `env-kek-v1`) | `env-kek-v1` |
-| `DOCUMENT_STORAGE_DIR` | Filesystem directory for encrypted uploaded medical documents | Optional (default `backend/storage/private-documents`) | `/var/caresphere/private-documents` |
-| `MAX_DOCUMENT_BYTES` | Maximum accepted medical file upload size in bytes | Optional (default `5242880`) | `5242880` |
-| `PORT` | HTTP listening port for Express server | Optional (default `5000`) | `5000` |
-| `NODE_ENV` | Runtime mode (`development`, `test`, `production`) | Optional | `development` |
-| `CLIENT_URL` | Comma-separated allowed CORS origins (`http://localhost:5500`, `3000`, `5000` auto-added in non-production) | Required in `production` | `https://caresphere.example.gov.in` |
-| `TRUST_PROXY` | Set `"1"` when behind nginx/ALB/reverse proxy (auto-enabled in `production`) | Optional | `1` |
-| `ENFORCE_HTTPS` | Set `"true"` in `production` to reject plain-HTTP `/api/*` (`403`) & redirect HTTP | Optional | `true` |
-| `SERVE_FRONTEND` | Set `"true"` if Express should also serve root SPA static files securely | Optional (default `false`) | `false` |
-| `REDIS_URL` | Optional shared Redis connection URL (`rediss://` TLS enforced in production) | Optional (`fail_closed` in prod) | `rediss://:password@redis.internal:6379/0` |
-| `REDIS_FAIL_POLICY` | Behavior on Redis outage (`fail_closed` -> `503` vs `degraded_memory`) | Optional (default `fail_closed`) | `fail_closed` |
-| `HMS_PROVIDER_TYPE` / `HMS_API_BASE_URL` | External Hospital/HMS adapter config (`REST_HMS` / `FHIR_R4`) | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `REST_HMS` |
-| `AMBULANCE_CAD_ENABLED` / `AMBULANCE_CAD_API_URL` | External 108 CAD dispatch endpoint & HMAC webhook secret | Optional (default `false`) | `false` |
-| `ABDM_ENV` / `ABDM_GATEWAY_URL` | Official ABDM HIP/HIU gateway sandbox/production config | Optional (`blocked` until onboarded) | `blocked` |
-| `AADHAAR_VERIFICATION_ENABLED` | Strictly opt-in UIDAI KUA/AUA flag (disabled by default) | Optional (default `false`) | `false` |
-| `SMS_GATEWAY_URL` / `DLT_ENTITY_ID` | DLT-compliant SMS, email, and push delivery configuration | Optional (`BLOCKED_EXTERNAL_ACCESS` until set) | `<configured-at-launch>` |
+| `DATABASE_URL` | PostgreSQL connection string for runtime API | **Required** | `postgresql://<db_user>:<db_password>@localhost:5432/caresphere_dev_db?schema=public` |
+| `JWT_SECRET` | High-entropy JWT signing key (`>= 32` chars) | **Required** | `<generate-64-char-hex-secret>` |
+| `JWT_EXPIRES_IN` | JWT expiration window | Optional (`1h`) | `1h` |
+| `DOCUMENT_ENCRYPTION_KEY` | 32-byte master key (`64` hex / `44` base64) for Health Vault files | **Required in prod** | `<generate-64-hex-characters>` |
+| `REDIS_URL` | Shared Redis / Memurai endpoint (`rediss://` TLS required in prod) | **Required for Email OTP** | `redis://127.0.0.1:6379/0` |
+| `REDIS_FAIL_POLICY` | Behavior on Redis outage (`fail_closed` recommended) | Optional (`fail_closed`) | `fail_closed` |
+| `EMAIL_OTP_SECRET` | Dedicated `>= 32` char HMAC-SHA256 secret for Email OTP hashes | Recommended | `<generate-64-char-hex-secret>` |
+| `SMTP_HOST` | Brevo SMTP relay hostname | Required for live email | `smtp-relay.brevo.com` |
+| `SMTP_PORT` | SMTP port (`587` STARTTLS or `465` SSL) | Optional (`587`) | `587` |
+| `SMTP_SECURE` | `true` for port `465`, `false` for STARTTLS `587` | Optional (`false`) | `false` |
+| `SMTP_USER` | Brevo SMTP login identifier | Required for live email | `<brevo-smtp-login>` |
+| `SMTP_PASSWORD` | Brevo SMTP key/password | Required for live email | `<brevo-smtp-key>` |
+| `SMTP_FROM` | Verified sender identity shown in OTP emails | Required for live email | `CareSphere Security <no-reply@example.com>` |
+| `EMAIL_DEV_TRANSPORT` | Non-production `json` transport fallback when SMTP is intentionally unconfigured | Optional | `` |
+| `PORT` / `NODE_ENV` | Listening port (`5000`) & runtime mode | Optional | `5000` / `development` |
+| `SERVE_FRONTEND` | Serve root SPA from Express with computed inline script CSP hashes | Optional (`false`) | `false` |
+| `CLIENT_URL` | Comma-separated CORS origins allowlist | Required in prod | `http://localhost:5500,http://127.0.0.1:5500` |
+| `TRUST_PROXY` / `ENFORCE_HTTPS` | Reverse proxy trust and production HTTPS enforcement | Optional | `1` / `true` |
 
-### Generating Cryptographically Random Secrets
 ```bash
-# Generate a 64-character hex string suitable for JWT_SECRET or DOCUMENT_ENCRYPTION_KEY
+# Generate cryptographically random 64-hex-char secrets (never commit outputs)
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
-Never commit `.env`, `.env.*`, key files, or `backend/storage/` to Git (all are excluded via [`.gitignore`](./.gitignore)).
 
 ---
 
 ## 10. Database and Prisma
 
-CareSphere uses PostgreSQL with schema definitions in [`backend/prisma/schema.prisma`](./backend/prisma/schema.prisma) and 3 versioned migrations under `backend/prisma/migrations/`.
-
-Key relational domains:
-- **Cities & Users:** `City`, `User` (with `tokenVersion`, `privacyPolicyVersion`), `UserProfile` (with `appPreferences` JSON).
-- **Hospitals & Staffing:** `Hospital`, `HospitalFacility`, `HospitalStaff`, `BedCategory`, `BedAvailability`, `BedAvailabilityHistory`.
-- **Clinicians & Scheduling:** `Specialization`, `Doctor`, `DoctorSchedule`, `AppointmentRequest`.
-- **Blood & Medicines:** `BloodBank`, `BloodInventory`, `BloodInventoryHistory`, `Medicine`, `MedicineInventory`, `MedicineInventoryHistory`.
-- **Emergency Response:** `AmbulanceProvider`, `Ambulance`, `AmbulanceRequest`.
-- **Health Vault & Compliance:** `PatientMedicalProfile`, `MedicalRecord`, `Prescription`, `MedicalDocument`, `MedicalRecordAccess`, `EmergencyAccessGrant`, `AuditLog`.
-
-Verified non-destructive database commands (run inside `backend/`):
-```bash
-# Inspect migration status without altering data
-npx prisma migrate status
-
-# Apply pending migrations safely
-npx prisma migrate deploy
-
-# Validate schema syntax and regenerate Prisma Client
-npm run prisma:validate
-npm run prisma:generate
-```
-> **Database Safety:** Never run `prisma migrate reset`, `DROP TABLE`, `TRUNCATE`, or `--force-reset` against populated databases.
+CareSphere uses PostgreSQL with [`backend/prisma/schema.prisma`](./backend/prisma/schema.prisma) and **4** versioned migrations under `backend/prisma/migrations/` (`init`, `add_user_app_preferences`, `add_phase15_security_privacy`, `add_predictai_ecosystem`).
+- **Safety Policy:** Never run `prisma migrate reset`, `DROP TABLE`, or `TRUNCATE` against populated databases. Integration tests enforce `TEST_DATABASE_URL` pointing to `caresphere_test_db` and refuse to run against `caresphere_dev_db`. The `70,000`-record synthetic dataset import pipeline in `backend/scripts/synthetic-import/` remains locked (`PREPARATION_PHASE_LOCK=true`) unless separately authorized.
 
 ---
 
 ## 11. API Documentation
 
-All API routes are mounted under `/api` (verified in [`backend/src/routes/index.js`](./backend/src/routes/index.js) and individual route files).
+All API routes are mounted under `/api`:
 
-### Health & System
-| Method | Endpoint | Auth / Role | Description |
+### Health, Auth & Account (`/api/auth`, `/api/users`)
+| Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/` | Public | Service metadata and API welcome payload |
-| `GET` | `/api/health` | Public | Server & PostgreSQL connectivity plus honest `integrations` flags |
-| `GET` | `/api/ready` | Public | Strict readiness probe returning `200` when DB is up or `503` when DB is down |
+| `GET` | `/api/health`, `/api/ready` | Public | Server/DB status plus live Redis & Email OTP SMTP readiness probe (`503` if unhealthy) |
+| `POST` | `/api/auth/login` | Public (rate-limited) | Step 1: Validates mobile/email + password -> issues single-use Redis Email OTP challenge + sends 6-digit OTP email (issues **no JWT**) |
+| `POST` | `/api/auth/verify-otp` | Public (rate-limited) | Step 2: Atomically consumes Redis Email OTP (`LUA_VERIFY_AND_CONSUME`), validates account email parity, and returns JWT + authoritative role |
+| `POST` | `/api/auth/resend-otp` | Public (rate-limited) | Rotates Email OTP challenge respecting 60s cooldown & max 3 resends / 15m (`LUA_CHECK_RESEND_AND_ROTATE`) |
+| `POST` | `/api/auth/otp/request`, `/api/auth/otp/verify` | Public (rate-limited) | Existing Mobile OTP sign-in (`EXISTING_LOGIN`) and new-user registration token issuance (`NEW_REGISTRATION`) |
+| `POST` | `/api/auth/otp/complete-registration`, `/api/auth/register` | Public (rate-limited) | Creates citizen account (`role` always enforced server-side to `PATIENT`) with required email, `password`, & `confirmPassword` match |
+| `POST` | `/api/auth/admin/register-role-account` | `ADMINISTRATOR` only | Provisions any of the 9 roles with individual password/confirmation, email validation & zero pre-OTP JWT |
+| `POST` | `/api/auth/password/reset` | Public (rate-limited) | Resets password via mobile OTP and increments `tokenVersion` |
+| `GET` | `/api/auth/me`, `POST /api/auth/logout` | Authenticated | Authoritative role/profile verification and immediate JWT revocation via `tokenVersion` |
+| `GET/PATCH` | `/api/users/me`, `PATCH /api/users/me/password`, `POST /api/users/me/privacy-ack` | Authenticated | Profile settings, preferences, password update, privacy acknowledgement |
 
-### Authentication (`/api/auth`)
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `POST` | `/api/auth/register` | Public (rate-limited) | Register user (`role` is always forced server-side to `PATIENT`) |
-| `POST` | `/api/auth/login` | Public (rate-limited) | Authenticate via mobile/email + password and return JWT (`1h`) |
-| `GET` | `/api/auth/me` | Authenticated | Return current authenticated user profile |
-| `POST` | `/api/auth/logout` | Authenticated | Increment server-side `tokenVersion` to revoke active JWTs |
-
-### User Profile & Account Settings (`/api/users`)
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/users/me` | Authenticated | Fetch authenticated user account, profile, and `appPreferences` |
-| `PATCH` | `/api/users/me` | Authenticated | Update personal profile details, language, and UI preferences |
-| `PATCH` | `/api/users/me/password` | Authenticated (rate-limited) | Change password and revoke prior active sessions |
-| `POST` | `/api/users/me/privacy-ack` | Authenticated | Record patient receipt acknowledgement of current privacy notice |
-| `GET` / `PUT` | `/api/users/profile` | Authenticated | Compatibility aliases for profile retrieval/update |
-
-### Cities, Hospitals, Beds & Doctors
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/cities` | Public | List registered healthcare cities (`bengaluru` active, others upcoming) |
-| `GET` | `/api/cities/:cityId` | Public | Fetch single city metadata |
-| `GET` | `/api/hospitals` | Public | Filter hospitals by `city` and search query |
-| `GET` | `/api/hospitals/:id` | Public | Fetch detailed hospital profile and beds |
-| `GET` | `/api/beds` / `/api/beds/availability` | Public | Categorized bed counts & occupancy by city/hospital |
-| `PATCH` | `/api/beds/update` | Authenticated Staff (`HOSPITAL_STAFF`, `ADMINISTRATOR`, etc.) | Update General, ICU, Emergency, Pediatric, Maternity, or Isolation bed counts |
-| `GET` | `/api/doctors` | Public | Filter doctors by `city`, `specialty`, and query |
-| `GET` | `/api/doctors/:id` | Public | Fetch doctor details |
-
-### Appointments (`/api/appointments`)
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `POST` | `/api/appointments` | `PATIENT` only | Submit appointment booking (rejects past dates `400`, missing hospital `404`, and duplicate active slots `409`) |
-| `GET` | `/api/appointments/my` | `PATIENT` only | List authenticated patient's appointment requests (supports `?page=&limit=`, emits pagination headers) |
-
-### Blood Banks & Medicines
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/blood-inventory` (`/api/blood-banks`, `.../inventory`) | Public | List blood group stock counts and facility details by city/group |
-| `PATCH` | `/api/blood-inventory/update` (`.../inventory/update`, `/api/blood-banks/...`) | Authenticated Staff (`BLOOD_BANK_STAFF`, `HOSPITAL_STAFF`, `ADMINISTRATOR`, etc.) | Update blood stock units (`0–500`) using exact inventory `id` (or unambiguous `bloodBankId`) |
-| `GET` | `/api/medicines` (`/api/medicines/inventory`, `/api/medicine-inventory`) | Public | Filter medicine stock by city, search query, availability, and provider type |
-| `PATCH` | `/api/medicines/update` (`.../inventory/update`, `/api/medicine-inventory/...`) | Authenticated Staff (`SUPPLIER`, `HOSPITAL_STAFF`, `ADMINISTRATOR`, etc.) | Update pharmacy stock availability and quantity |
-
-### Ambulances (`/api/ambulances`, `/api/ambulance-requests`)
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/ambulances` | Public | List city ambulance fleet by status and type |
-| `POST` | `/api/ambulance-requests` (`/api/ambulances/requests`, `/api/ambulances`) | Optional Auth | Submit dispatch request and receive dispatch ID + scoped tracking token |
-| `GET` | `/api/ambulance-requests/:id/tracking` (`.../tracking` aliases) | Optional Auth / Scoped Token | Return minimal status publicly; reveal full pickup/patient details only to matching `X-Tracking-Token`, owning patient, or `AMBULANCE_STAFF` |
-
-### Private Medical Records / Health Vault & Prescriptions
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/medical-records/me` | `PATIENT` only | Fetch owning patient's medical profile, diagnoses, prescriptions, lab reports & documents (supports `?page=&limit=`, explicit `pagination` metadata) |
-| `GET` | `/api/medical-records/documents` | `PATIENT` only | List patient's uploaded document metadata (supports `?page=&limit=`, emits pagination headers) |
-| `POST` | `/api/medical-records/documents` | `PATIENT` only | Upload `PDF`/`PNG`/`JPEG` (<= 5 MB default) stored encrypted at rest with `AES-256-GCM` |
-| `GET` | `/api/medical-records/documents/:id/download` | `PATIENT` or authorized `DOCTOR` | Stream decrypted file strictly to owning patient or verified temporary/break-glass `DOCTOR` |
-| `DELETE` | `/api/medical-records/documents/:id` | `PATIENT` only | Permanently delete patient's document |
-| `GET` | `/api/medical-records/access-grants` | `PATIENT` only | View active/recent clinician passes & break-glass emergency grants |
-| `POST` | `/api/medical-records/access-grants/:grantId/revoke` | `PATIENT` only | Revoke an individual clinician access grant immediately |
-| `GET` | `/api/medical-records/access-history` | `PATIENT` only | Inspect Vault audit log entries for patient's records |
-| `POST` | `/api/medical-records/access-pass/generate` | `PATIENT` only (rate-limited) | Generate 15-minute 6-digit clinician sharing pass |
-| `POST` | `/api/medical-records/access-pass/verify` | `DOCTOR` only (rate-limited) | Selective unique pass verification for scoped temporary clinical view (`?page=&limit=`) |
-| `POST` | `/api/medical-records/access-pass/revoke` | `PATIENT` only | Revoke active clinician access passes |
-| `POST` | `/api/medical-records/emergency-access` | `DOCTOR` or `AMBULANCE_STAFF` (rate-limited) | Create 30-minute Break-Glass emergency grant returning limited clinical profile (synthetic accounts blocked by default and unconditionally in production) |
-| `GET` | `/api/medical-records/emergency-access/review` | `ADMINISTRATOR` only | Review Break-Glass metadata queue (zero patient PHI exposed) |
-| `PATCH` | `/api/medical-records/emergency-access/:id/review` | `ADMINISTRATOR` only | Acknowledge or flag a Break-Glass access event |
-| `GET` | `/api/prescriptions` / `/api/prescriptions/my` | Authenticated | Fetch authenticated patient's prescriptions (supports `?page=&limit=`) |
-
-### Privacy, Governance, Integrations & AI Assistant
-| Method | Endpoint | Auth / Role | Description |
-|---|---|---|---|
-| `GET` | `/api/privacy/policy` | Public | Retrieve CareSphere privacy policy & data rights notice (`2026-12-05-v1`) |
-| `ALL` | `/api/privacy/police-access` (`/api/privacy/police-access/*`) | Disabled (`403`) | Intentionally disabled law-enforcement endpoint (`POLICE_ACCESS_DISABLED`) |
-| `POST` | `/api/chat` | Public (rate-limited) | Query CareSphere assistant grounded in PostgreSQL service tables |
-| `GET` | `/api/integrations/status` | `ADMINISTRATOR`, `GOVERNMENT` | Retrieve sanitized integration readiness snapshot (`?verify=true` runs health checks) |
-| `POST` | `/api/integrations/verify` | `ADMINISTRATOR`, `GOVERNMENT` | Run live verification probes on configured external adapters & Redis |
-| `POST` | `/api/integrations/hms/sync` | `ADMINISTRATOR`, `GOVERNMENT` | Sync verified HMS/FHIR bed records into PostgreSQL (`503` while unconfigured) |
-| `POST` | `/api/integrations/webhooks/ambulance-cad` | Signed Webhook (HMAC + timestamp) | Receive verified state 108 CAD dispatch lifecycle callbacks |
-| `POST` | `/api/integrations/webhooks/abdm` | Signed Webhook (HMAC + timestamp) | Receive verified ABDM gateway consent/notification callbacks |
+### Healthcare Services, Vault & PredictAI
+| Domain | Endpoints | Description |
+|---|---|---|
+| **Hospitals, Beds, Doctors** | `GET /api/cities`, `GET /api/hospitals`, `GET /api/beds`, `PATCH /api/beds/update`, `GET /api/doctors`, `POST /api/appointments`, `GET /api/appointments/my` | City healthcare directories, staff bed updates, `PATIENT` bookings |
+| **Blood, Medicines, Ambulances** | `GET/PATCH /api/blood-inventory*`, `GET/PATCH /api/medicines*`, `GET /api/ambulances`, `POST /api/ambulance-requests`, `GET /api/ambulance-requests/:id/tracking` | Stock updates & token-scoped ambulance dispatch tracking |
+| **Health Vault & Break-Glass** | `GET /api/medical-records/me`, `/documents*`, `/access-pass/*`, `/access-grants*`, `/access-history`, `/emergency-access*`, `/api/prescriptions*` | AES-256-GCM encrypted records, 6-digit passes, 30m break-glass grants |
+| **Chatbot, Privacy & Integrations** | `POST /api/chat`, `GET /api/privacy/policy`, `ALL /api/privacy/police-access` (`403`), `/api/integrations/*` | Grounded assistant & external adapter readiness probes |
+| **PredictAI & Disease Predictor** | `GET /api/predictai/health`, `/datasets`, `/environmental/outlook`, `GET /api/predictai/me/summary`, `PUT /api/predictai/me/consent`, `PUT /api/predictai/me/clinical-context`, `GET/POST /api/predictai/me/dependents`, `POST /api/predictai/me/growth`, `POST /api/predictai/me/symptom-check`, `POST /api/predictai/me/disease-assessment`, `GET /api/predictai/doctor/*`, `GET /api/predictai/hospital/predictor`, `GET /api/predictai/admin/modules/*` | Consent-gated Disease Predictor assessment, paediatric/clinical guidance, doctor decision support, hospital & 6 admin prediction centre endpoints |
 
 ---
 
-## 12. Authentication and Roles
+## 12. Email OTP Authentication, Security & Roles
 
-- **Public Registration Restriction:** `POST /api/auth/register` validates required fields, hashes passwords with `bcryptjs` (cost factor `10`), ignores any privileged role field sent by clients, and always creates `role: "PATIENT"`.
-- **Database Roles (`enum UserRole`):** `PATIENT`, `DOCTOR`, `NURSE`, `HOSPITAL_STAFF`, `BLOOD_BANK_STAFF`, `AMBULANCE_STAFF`, `SUPPLIER`, `GOVERNMENT`, `ADMINISTRATOR`. (Inventory route RBAC also includes standard admin role checks via `authorizeRoles`.)
-- **Least-Privilege Health Vault Isolation:** `ADMINISTRATOR`, `HOSPITAL_STAFF`, and `GOVERNMENT` accounts cannot view or download patient Health Vault records or uploaded documents (`403`). Even verified `DOCTOR` and `AMBULANCE_STAFF` roles receive access strictly via an active patient-issued 6-digit pass or a logged 30-minute Break-Glass emergency grant limited to urgent clinical fields.
-- **Session Lifecycle:** JWTs expire after `1h` by default and include a per-user `tokenVersion` (`tv`). Calling `POST /api/auth/logout` or `PATCH /api/users/me/password` increments `tokenVersion` in PostgreSQL, invalidating prior tokens immediately.
+### Password + Email OTP Workflow
+1. User enters registered **Mobile Number or Email** and **Password** in the **Password Sign In** tab.
+2. Backend validates password (`bcryptjs`), resolves the user's registered email address internally (ignoring any client-supplied email destination), stores an `HMAC-SHA256`-hashed 6-digit OTP in Redis (`5`-minute TTL), and delivers the code via Brevo SMTP. **No JWT is returned.**
+3. Frontend transitions to **Verify your email address**, displaying the masked email, live `05:00` expiry timer, `Resend OTP` cooldown timer, incorrect-attempt feedback, and `Back to Sign In / Change Account`.
+4. Submitting the 6-digit OTP calls `POST /api/auth/verify-otp`. Redis executes `LUA_VERIFY_AND_CONSUME` atomically (`GET` → verify hash → `DEL`), preventing concurrent race conditions and replay attacks.
+5. Only after atomic OTP consumption does the backend sign and return the `1h` JWT carrying authoritative database `role` and `tokenVersion`.
 
----
-
-## 13. Privacy and Security
-
-- **At-Rest Document Encryption:** Newly uploaded medical documents validate MIME type and file magic bytes (`%PDF-`, PNG, JPEG) and are encrypted on disk with `AES-256-GCM` outside public web roots. Production startup refuses to boot if `DOCUMENT_ENCRYPTION_KEY` or `JWT_SECRET` is missing, weak, or uses a placeholder.
-- **Browser Storage Restraint:** JWT session tokens reside in `sessionStorage` and are cleared upon sign-out, expiry, or password change. Medical Vault records and clinician access passes are kept strictly in JavaScript memory (`memoryMedicalRecordsCache`) — never persisted to `localStorage` or `sessionStorage`. Only non-sensitive UI/accessibility preferences (`caresphere-app-preferences`) and language (`caresphere-language`) use `localStorage`.
-- **HTTP & Network Hardening:** `app.disable("x-powered-by")`, Helmet Content Security Policy & `X-Frame-Options: DENY`, strict CORS origin enforcement (`403` before reflecting headers), HSTS & optional `ENFORCE_HTTPS=true` redirect/rejection in production, rate limiters on auth, password reset, access-pass attempts, break-glass requests, and chat queries, plus query-string redaction in Morgan HTTP logs (`:safe-url`).
-- **Ambulance & Law-Enforcement Safeguards:** Public ambulance tracking hides caller address/patient identifiers (`accessScope: "PUBLIC_MINIMUM"`). Police/law-enforcement medical data access routes return `403 POLICE_ACCESS_DISABLED` until verified statutory governance and approval workflows are established.
-- **No Unverified Compliance Claims:** CareSphere does not claim DISHA, HIPAA, ISO 27001, or UIDAI/ABDM production certification in its current development build.
+### OTP Security Features & Nine Roles
+- **OTP Hardening:** `crypto.randomInt(100000, 1000000)` generation; `HMAC-SHA256` storage (plaintext OTP never persisted in Redis or returned/logged in production); `5`-minute expiry; max `5` verification attempts before challenge deletion (`429 EMAIL_OTP_ATTEMPTS_EXCEEDED`); `60s` resend cooldown (`429 EMAIL_OTP_COOLDOWN`); max `3` resends per `15`-minute window (`429 EMAIL_OTP_RESEND_LIMIT`) with old challenge invalidation; fail-closed `503 REDIS_UNAVAILABLE` / `EMAIL_DELIVERY_FAILED` without falling back to unverified logins.
+- **9 Database Roles & Password Policy (`enum UserRole`):** `PATIENT`, `DOCTOR`, `NURSE`, `HOSPITAL_STAFF`, `BLOOD_BANK_STAFF`, `AMBULANCE_STAFF`, `SUPPLIER`, `GOVERNMENT`, `ADMINISTRATOR`. Missing/invalid/tampered role claims fail closed with an explicit authorization error rather than defaulting to `PATIENT`. All 9 onboarding role flows require `Password` (`8–128` characters with at least one letter and one number/symbol) and `Confirm Password`, server-side `bcryptjs` hashing, rejected client `passwordHash` fields, and Email OTP Sign-In verification (`requires-signin`) after account creation (`49` legacy mobile-only seed/dev records without email remain documented until migrated).
 
 ---
 
-## 14. Testing
+## 13. CareSphere PredictAI & Disease Predictor
 
-All test suites use Node's built-in test runner (`node --test`):
+- **Disease Predictor (Patient Role — Active Enhancement):** Combines patient age/population cohort (`Infants & Babies 0–24m`, `Children 2–17y`, `Adults 18–59y`, `Elderly 60+y`), optional clinical gender context, 12 selectable symptoms, duration & severity (`mild`/`moderate`/`severe`), medical history (with Health Vault consent respected), environmental exposure risk factors, Indian seasonal rules, and ingested city surveillance/weather data (`POST /api/predictai/me/disease-assessment`). Presented via 4 dynamic KPI overview cards, a **7-step Guided Disease Assessment**, expandable preventive health accordions, and interactive multi-view analytics charts (`Disease Trend & Forecast` anchored strictly into future dates with 80% CI bands, `Disease Comparison`, `Seasonal / Annual Heatmap` preserving annual-cadence transparency without fabricating monthly points, `Regional Comparison`, and `Weather & Climate Analysis` plotting NASA POWER monthly rainfall & mean temperature curves alongside Open-Meteo 14-day outlook).
+- **Clinical Safety & Oncology Distinction:** WHO IMCI escalation runs before risk ranking (e.g., infant `< 3 months` with temperature `>= 38.0 °C` or `< 35.5 °C` triggers `EMERGENCY_IMMEDIATE`), and documented past cancer history is never conflated with active chemotherapy/immunosuppression unless explicitly documented.
+- **Statistical Honesty:** CareSphere omits personal disease percentage probabilities (`estimatedProbability: null`, `probabilitySupported: false`) because no validated individual patient-outcome training dataset exists in the repository; only population-level time-series models compute holdout error metrics (`MAE`, `RMSE`, `WAPE`, `sMAPE`, zero-guarded `MAPE`) against `Seasonal-Naive` baselines when sufficient chronological history exists.
+- **Role-Wise PredictAI Views:** Patients see **Disease Predictor**; Doctors see consent/Access-Pass/Break-Glass-isolated clinical **Predictor**; Hospital Members see facility capacity & disease-linked **Predictor**; System Administrators see the 6-module **Predictor** workspace (`Disease`, `Bed`, `Blood`, `Medicine`, `Hospital`, `Staff`, plus `Data Quality & Model Monitoring` and `Dataset Ingestion`).
+
+---
+
+## 14. Privacy and Security
+
+- `AES-256-GCM` encrypted document storage on disk outside web directories; PDF/PNG/JPEG magic-byte validation (`<= 5 MB`).
+- Fail-fast server boot validation for `JWT_SECRET` and production `DOCUMENT_ENCRYPTION_KEY`.
+- Strict `sessionStorage`-only JWT persistence (Vault records cached strictly in JS memory, never in `localStorage`/`sessionStorage`).
+- Helmet security headers with dynamically computed SHA-256 inline `<script>` CSP hashes when `SERVE_FRONTEND=true`, strict CORS origin enforcement (`403` prior to header reflection), rate limiters across auth/OTP/Pass/Break-Glass/PredictAI/chat, query-redacted HTTP logs, and `403 POLICE_ACCESS_DISABLED`.
+
+---
+
+## 15. Testing
 
 ```bash
-# Run both frontend unit/DOM tests and backend PostgreSQL integration tests (from repo root)
+# Run full frontend + backend automated suite (from repository root)
 npm run test:all
 
-# Run only frontend unit tests (from repo root)
+# Frontend unit/DOM suites only
 npm test
 
-# Run only backend integration tests (requires running PostgreSQL configured in backend/.env)
+# Backend integration suites only (requires PostgreSQL + TEST_DATABASE_URL -> caresphere_test_db)
 npm run test:backend
-# Or from backend/:
-npm test
 ```
 
-### Verified Test Results (Current Branch)
-- **Frontend Test Suites (`node --test assets/*.test.js`):** `76` tests across `3` suites — **76 passed, 0 failed, 0 skipped**.
-  - Covers `CareSphereAPI` endpoints, integration methods, offline/error normalization (`normalizeErrorMessage`, eliminating `[object Object]`), landing page separation of Sign In (Password + Forgot Password + Mobile OTP) vs Create Account (Name+Mobile -> OTP -> Choose Method [Aadhaar/Manual] -> 9-role selection -> Consent -> Review), Break-Glass Clinician/Responder request & Admin Review UI RBAC/validation/XSS-escaping, floating chatbot launcher/panel/offline honesty, `CareSphereGuide` interactive demo `Skip` step preservation, Health Vault zero-`sessionStorage` regression, Preferences engine (`light`/`dark`/`system`, typography, high contrast, motion), and CSV parser validation.
-- **Backend Isolated Test Suites (`cd backend && npm test`):** `63` tests across [`api.test.js`](./backend/tests/api.test.js), [`integrations.test.js`](./backend/tests/integrations.test.js), [`otp-auth.test.js`](./backend/tests/otp-auth.test.js), [`performance.test.js`](./backend/tests/performance.test.js), [`emergency-access-safeguard.test.js`](./backend/tests/emergency-access-safeguard.test.js), and [`synthetic-import.test.js`](./backend/tests/synthetic-import.test.js) — **63 passed, 0 failed, 0 skipped** (DB-writing suites enforce isolated `TEST_DATABASE_URL` → `caresphere_test_db` and fail fast against `caresphere_dev_db`).
-  - Covers `/api/health`, `/api/ready`, city/hospital/bed/doctor/blood/medicine/ambulance endpoints, public registration `PATIENT` role lock, JWT revocation & expiry, server-side Mobile OTP request/verify/complete-registration, shared Redis OTP & single-use `registrationToken` JTI storage (TTL, atomic consumption, multi-instance sync, fail-closed policy), Forgot Password OTP reset with `tokenVersion` revocation, Aadhaar KUA `400`/`503 BLOCKED_EXTERNAL_ACCESS` enforcement, patient-only appointments & prescriptions (`401`/`403`/`400`/`409`/`201`), exact blood-stock ID updates (`403`/`400`/`200`), AES-256-GCM encryption & tamper rejection, selective unique `verifyAndRedeemAccessPass`, bounded pagination & tie-breaking (`?page=&limit=`), synthetic Break-Glass safeguard (`404` anti-oracle default & prod block), `POLICE_ACCESS_DISABLED` (`403`), strict CSP (`SERVE_FRONTEND=true` & `SERVE_FRONTEND=false`), `/api/chat`, external adapter contracts, and synthetic dataset validation/recovery.
-- **Total Combined Automated Suite (`npm run test:all`):** **139 passed, 0 failed, 0 skipped**.
-
-### Testing Limitations & Pre-Import Status
-- PostgreSQL integration tests require isolated `caresphere_test_db` (`backend/.env.test`, `TEST_DATABASE_URL`) so `caresphere_dev_db` is never mutated by tests.
-- The `70,000`-record synthetic import into `caresphere_dev_db` remains strictly locked (`PREPARATION_PHASE_LOCK=true`) and has **not** been executed; awaiting explicit human authorization ([docs/PHASE3_DEVELOPMENT_DB_IMPORT_RUNBOOK.md](./docs/PHASE3_DEVELOPMENT_DB_IMPORT_RUNBOOK.md)).
-- Landing Page Sign In, Forgot Password, Mobile OTP, Create Account, Manual Registration, Review Profile, and Auth Error handling have been manually verified locally by the developer.
-- Live interactive Chrome DevTools automation was unavailable on this host (`DevToolsActivePort` missing); full core healthcare service pages (Hospitals, Beds, Doctors/Appointments, Blood Bank, Medicines, Ambulance preview, Health Vault upload/download/revoke, Integration dashboard, Chatbot, Light/Dark themes, and `390x844` mobile layout) still require live interactive browser verification alongside a restarted local backend server.
+- Database-writing backend tests enforce `TEST_DATABASE_URL` → `caresphere_test_db` via [`backend/tests/helpers/testDbConfig.js`](./backend/tests/helpers/testDbConfig.js) and refuse connections to `caresphere_dev_db`.
+- Automated Email OTP tests run against Redis/in-memory stores and Nodemailer mock harnesses without sending real emails or mutating live Redis keys.
 
 ---
 
-## 15. Data Sources and Integration Status
+## 16. Data Sources and Integration Status
 
-| Feature / Domain | Current Data Source | Live External Feed? | Behavior When Backend Is Offline |
+| Feature / Domain | Current Source | Live External Feed? | Offline / Unavailable Behavior |
 |---|---|---|---|
-| **Auth, Profile & Preferences** | Local PostgreSQL (`User`, `UserProfile`) | Local DB only | Auth actions disabled; UI preferences remain local in `localStorage` |
-| **Hospitals & Bed Counts** | Local PostgreSQL (`Hospital`, `BedAvailability`) | **No** (`realTimeHospitalTelemetry: false`) | Falls back to read-only sample baseline clearly tagged `Local Baseline (Sample)` |
-| **Doctors & Appointments** | Local PostgreSQL (`Doctor`, `AppointmentRequest`) | Local DB only | Doctor directory shows sample baseline; bookings refuse offline with honest error |
-| **Blood Bank Inventory** | Local PostgreSQL (`BloodBank`, `BloodInventory`) | **No** (no e-RaktKosh link) | Shows sample baseline clearly tagged; staff edits require online auth |
-| **Medicine Inventory** | Local PostgreSQL (`Medicine`, `MedicineInventory`) | Local DB only | Shows sample baseline clearly tagged; staff edits require online auth |
-| **Ambulance Fleet & Dispatch** | Local PostgreSQL (`Ambulance`, `AmbulanceRequest`) | **No** (`liveEmergency108Dispatch: false`) | Dispatch refuses offline and instructs caller to dial `108` or `112` directly |
-| **Emergency SOS Preview Modal** | Client-side local preview | **No** | Displays `tel:108`/`112` links and explicitly logs preview locally without triggering 108/112 |
-| **Health Vault & Documents** | Local PostgreSQL + AES-256-GCM local files (`backend/storage/`) | Local storage only | Shows baseline preview only when signed out; requires authenticated API when signed in |
-| **Notification Delivery** | Preferences persisted in PostgreSQL `appPreferences` | **No** (`externalSmsPushGateway: false`) | UI displays "Preferences Only — Delivery channel not connected" |
-| **Aadhaar / ABDM Identity** | Explicitly excluded & disabled | **No** (`realAadhaarAbdmVerification: false`) | No real Aadhaar numbers or OTPs are collected or verified |
+| **Email OTP Auth** | Redis / Memurai + Brevo SMTP | **Redis Local + Brevo Relay** | Fails closed with `503` (never skips 2FA or issues JWT) |
+| **Services (Hospitals, Beds, Doctors, Blood, Medicines, Ambulances)** | Local PostgreSQL registries | **No** (no external HMS/e-RaktKosh/108 CAD link) | Transparent baseline preview / offline notice; 108/112 dialing advised |
+| **Health Vault** | PostgreSQL + `AES-256-GCM` disk files | Local storage only | Requires online authentication (`401`/`403` otherwise) |
+| **PredictAI Disease Surveillance & Weather** | IDSP/NCVBDC Karnataka Dengue/Chikungunya annual CSV + NASA POWER + Open-Meteo snapshot | Optional Admin Open-Meteo refresh; **IHIP live portal blocked** | Clearly labeled by source date, cadence, and limitations |
 
 ---
 
-## 16. Current Limitations and Future Work
+## 17. Current Limitations and Future Work
 
-CareSphere is suitable for evaluation, academic demonstration, and local integration testing, but requires the following external systems and institutional approvals before live civic deployment:
-- **Emergency SOS Preview Notice:** The top-level Emergency SOS alert modal is strictly a **local readiness preview** and **does not** dispatch a real `108` or `112` emergency ambulance. Real emergencies require dialing `108` or `112` directly.
-- **Pending External Integrations:**
-  1. Live hospital HMS/NIC telemetry feeds for automated bed & ICU capacity sync.
-  2. State `108` CAD dispatch webhooks and real-time AVL vehicle GPS tracking.
-  3. ABDM / UIDAI sandbox-to-production certification and Data Protection Officer (DPO) sign-off.
-  4. e-RaktKosh API integration for state-wide blood bank synchronization.
-  5. DLT-registered SMS, transactional email, and push notification gateways.
-  6. Formal statutory & legal SOP approval before enabling any law-enforcement disclosure workflow.
-  7. Managed KMS secret storage + encrypted S3/object storage for large production medical attachments and Redis-backed distributed rate limiting.
+- **Disease Predictor Probability Calibration:** Personal disease % probabilities are intentionally omitted until ethics-approved, de-identified individual clinical datasets become available for model training and external validation.
+- **Surveillance Cadence:** Default Karnataka surveillance seed provides annual district Dengue/Chikungunya counts (`2021–2025`), so sub-annual monsoon peak forecasting requires weekly/monthly IDSP extracts.
+- **External Provider Approvals Pending:** Live HMS bed sync, 108 CAD GPS/webhooks, UIDAI Aadhaar / ABDM production KYC, e-RaktKosh blood federation, DLT SMS gateway, managed KMS secret/object storage, and statutory police SOPs remain inactive.
+- **Synthetic Import & Dependencies:** The 70k-record synthetic import stays locked (`PREPARATION_PHASE_LOCK=true`), and `backend/` `npm audit` retains `4 high` transitive advisories inside the `prisma` CLI toolchain until a coordinated major Prisma upgrade is scheduled.
 
 ---
 
-## 17. Deployment and Production Readiness
+## 18. Deployment and Production Readiness
 
-**Current Integration Verdict:** **Integration Implementation Complete — External Provider Activation Pending**
-
-General deployment requirements, provider onboarding checklists, Redis HA/outage policy (`REDIS_FAIL_POLICY=fail_closed`), webhook security controls, and rollback runbooks are maintained in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md), including:
-- Enforcing `NODE_ENV=production`, TLS PostgreSQL connections (`DATABASE_URL`), TLS Redis connections (`rediss://`), strict `CLIENT_URL` allowlist, `TRUST_PROXY=1`, and `ENFORCE_HTTPS=true` behind a reverse proxy (nginx/ALB/Cloudflare).
-- Production integration endpoints (`/api/integrations/status`, `/api/integrations/hms/sync`, `/api/integrations/webhooks/ambulance-cad`, `/api/integrations/webhooks/abdm`) backed by adapter status state machines reporting `BLOCKED_EXTERNAL_ACCESS` honestly until institutional credentials are provisioned.
-- Managing high-entropy `JWT_SECRET` and `DOCUMENT_ENCRYPTION_KEY` via secret managers, plus auditing any pre-Phase-15 unencrypted documents before production launch.
-- Running non-destructive `pg_dump --format=custom` backups and staging `pg_restore` verification drills alongside `npx prisma migrate deploy`.
-- Monitoring runtime dependencies (note: `npm audit` in `backend/` reports `4 high` transitive advisories in the `prisma` CLI dependency path `prisma -> @prisma/config -> {deepmerge-ts (GHSA-ggr8-5vv4-36mx), effect (GHSA-7589-6fvf-x4pw)}`, while direct Express/auth/runtime packages reported zero advisories; these remain unresolved until a coordinated Prisma major upgrade can be validated without breaking migrations).
-- Shared Redis-backed single-use OTP challenges and `registrationToken` JTIs are implemented in [`backend/src/services/otpService.js`](./backend/src/services/otpService.js) (failing closed in `NODE_ENV=production` when Redis is unavailable); provisioning a managed shared TLS Redis instance (`rediss://`) remains required before horizontal multi-replica production scaling.
+Operational checklists and rollback runbooks live in [`docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md`](./docs/PRODUCTION_READINESS_AND_INTEGRATIONS.md). Production deployments require `NODE_ENV=production`, TLS PostgreSQL, TLS Redis (`rediss://`) with `REDIS_FAIL_POLICY=fail_closed`, verified Brevo/SMTP DKIM+SPF credentials, strict `CLIENT_URL` origins, `TRUST_PROXY=1`, `ENFORCE_HTTPS=true`, secret-manager-backed `JWT_SECRET`/`EMAIL_OTP_SECRET`/`DOCUMENT_ENCRYPTION_KEY`, and verified `pg_dump` backups.
 
 ---
 
-## 18. Accessibility and User Experience
+## 19. Accessibility, Contributing & License
 
-CareSphere incorporates accessibility and low-barrier usability controls powered by [`assets/caresphere-preferences.js`](./assets/caresphere-preferences.js), [`assets/caresphere-theme.css`](./assets/caresphere-theme.css), and [`assets/localization.js`](./assets/localization.js):
-- **Themes:** Immediate switching between **Light Mode**, **Dark Mode**, and **System Default** (`prefers-color-scheme`) across dashboard cards, forms, modals, onboarding, Health Vault, chatbot, and mobile navigation.
-- **Visual Accessibility:** Small / Default / Large typography scaling, High Contrast mode (light & dark variants with high-visibility focus rings), Reduce Animations toggle (respecting `prefers-reduced-motion`), and Comfortable / Compact spacing density.
-- **Multilingual Support:** Dynamic UI translation in **English** (`en`), **Kannada** (`kn`), and **Hindi** (`hi`) configured from Profile & Settings.
-- **Low-Digital-Literacy Design:** Clear visual cards, high-visibility `108`/`112` hotline dial buttons, step-by-step `CareGuide` interactive walkthroughs, and conversational natural-language lookup via the floating `Ask CareSphere` chatbot.
-
----
-
-## 19. Contributing and Development Workflow
-
-1. Create a focused feature branch from the active integration baseline (`git checkout -b feat/<topic>`).
-2. Keep frontend/backend changes well-scoped and avoid editing unrelated generated or legacy report files.
-3. Never hardcode API keys, JWT secrets, encryption keys, or commit `.env` / `backend/storage/`.
-4. Verify database schema changes using additive Prisma migrations (`npm run prisma:migrate` in `backend/`) — never destructively reset shared development databases.
-5. Before requesting review or merging:
-   ```bash
-   npm run test:all
-   cd backend && npm run prisma:validate && npx prisma migrate status
-   git diff --check
-   ```
-
----
-
-## 20. License and Acknowledgements
-
-- **License:** Both [`package.json`](./package.json) and [`backend/package.json`](./backend/package.json) specify `"license": "ISC"`. No separate standalone `LICENSE` file has been added to the repository root yet.
-- **Acknowledgements:** Built by the CareSphere Team as an integrated government healthcare accessibility and citizen health-vault prototype anchored on the Bengaluru Healthcare Node.
+- **Accessibility & Multilingual UI:** Supports **Light**, **Dark**, and **System Default** themes, font scaling, High Contrast mode, Reduced Motion, layout density, `en`/`kn`/`hi` localization, and responsive desktop/mobile navigation.
+- **Verification Checklist Before Merging:**
+  ```bash
+  npm run test:all
+  cd backend && npm run prisma:validate && npx prisma migrate status
+  git diff --check
+  ```
+- **License:** ISC ([`package.json`](./package.json), [`backend/package.json`](./backend/package.json)). Built by the CareSphere Team.

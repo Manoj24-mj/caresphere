@@ -82,6 +82,10 @@ class RedisRateLimitStore {
     this.failPolicy = failPolicy || env.REDIS_FAIL_POLICY || (String(env.NODE_ENV || "").toLowerCase() === "production" ? "fail_closed" : "degraded_memory");
     this.fallbackStore = fallbackStore || new MemoryRateLimitStore();
     this.keyPrefix = this.config.keyPrefix || env.REDIS_KEY_PREFIX || "caresphere:rl:";
+    this.isTestNamespace =
+      String(env.NODE_ENV || "").toLowerCase() === "test" &&
+      String(this.keyPrefix || "").startsWith("caresphere:test:");
+    this.trackedKeys = new Set();
   }
 
   async increment(key, windowMs, now = Date.now()) {
@@ -95,7 +99,11 @@ class RedisRateLimitStore {
     }
 
     try {
-      return await this.client.incrementWindow(`${this.keyPrefix}${key}`, windowMs, now);
+      const fullKey = `${this.keyPrefix}${key}`;
+      if (this.isTestNamespace && this.trackedKeys.size < 5000) {
+        this.trackedKeys.add(fullKey);
+      }
+      return await this.client.incrementWindow(fullKey, windowMs, now);
     } catch (err) {
       if (this.failPolicy === "fail_closed") {
         throw new RedisRateLimitUnavailableError(`Shared Redis rate limiter unreachable: ${err.message}`);
@@ -106,6 +114,17 @@ class RedisRateLimitStore {
 
   async reset() {
     await this.fallbackStore.reset();
+    if (this.client && this.isTestNamespace && this.trackedKeys.size > 0) {
+      const keysToDelete = Array.from(this.trackedKeys);
+      this.trackedKeys.clear();
+      if (typeof this.client.delMany === "function") {
+        await this.client.delMany(keysToDelete).catch(() => {});
+      } else {
+        for (const k of keysToDelete) {
+          await this.client.del(k).catch(() => {});
+        }
+      }
+    }
   }
 }
 
@@ -180,10 +199,10 @@ function createRateLimiter({
     }
   }
 
-  middleware.reset = () => {
-    primaryStore.reset();
-    sourceStore.reset();
-  };
+  middleware.reset = () => Promise.all([
+    Promise.resolve(primaryStore.reset()),
+    Promise.resolve(sourceStore.reset())
+  ]);
 
   middleware.storeType = store
     ? (store instanceof RedisRateLimitStore ? "redis" : "memory")

@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const dotenv = require("dotenv");
@@ -94,6 +95,9 @@ function initializeTestDatabaseEnvironment(options = {}) {
   const resolved = assertIsolatedTestDatabase(env, { requireTestDbSuffix });
   env.NODE_ENV = env.NODE_ENV || "test";
   env.DATABASE_URL = resolved.url;
+  if (!env.REDIS_KEY_PREFIX) {
+    env.REDIS_KEY_PREFIX = `caresphere:test:${crypto.randomUUID().slice(0, 8)}:`;
+  }
 
   return {
     database: resolved.target.database,

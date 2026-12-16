@@ -3,6 +3,7 @@ const { validateJwtConfig } = require("./config/jwt");
 const { validateEncryptionConfig } = require("./config/encryption");
 const app = require("./app");
 const { connectDatabase, disconnectDatabase, validateDatabaseConfig } = require("./config/database");
+const { closeSharedRedisClient } = require("./config/redisClient");
 const { defaultRegistry } = require("./integrations/registry");
 
 const PORT = process.env.PORT || 5000;
@@ -49,7 +50,10 @@ async function startServer() {
 
     server.close(async () => {
       try {
-        await disconnectDatabase();
+        await Promise.allSettled([
+          disconnectDatabase(),
+          closeSharedRedisClient()
+        ]);
       } finally {
         clearTimeout(forceTimer);
         console.log("✅ [CareSphere Server] Shutdown complete.");

@@ -201,6 +201,13 @@ class RedisRespClient {
     return Number(deleted || 0);
   }
 
+  async delMany(keys) {
+    const list = Array.isArray(keys) ? keys.filter(Boolean) : [];
+    if (list.length === 0) return 0;
+    const [deleted] = await this.sendCommands([["DEL", ...list]]);
+    return Number(deleted || 0);
+  }
+
   /**
    * Atomically reads and deletes a key in one MULTI/EXEC transaction for strict single-use semantics.
    */
@@ -248,9 +255,154 @@ class RedisRespClient {
   }
 }
 
+const { createClient: createOfficialRedisClient } = require("redis");
+
+let singletonEntry = null;
+
+/**
+ * Creates or returns a single managed official `redis` client instance for the configured REDIS_URL.
+ * Never logs connection URLs or passwords and handles disconnects/reconnects cleanly.
+ */
+function getManagedRedisState(env = process.env, { createClientImpl = createOfficialRedisClient } = {}) {
+  const cfg = parseRedisConfig(env);
+  if (!cfg.configured) {
+    return {
+      configured: false,
+      invalid: Boolean(cfg.invalid),
+      reason: cfg.reason || "REDIS_URL is not configured.",
+      client: null,
+      ready: false
+    };
+  }
+
+  const signature = `${cfg.tls ? "rediss" : "redis"}://${cfg.host}:${cfg.port}/${cfg.db}`;
+  if (singletonEntry && singletonEntry.signature === signature && singletonEntry.client) {
+    return singletonEntry;
+  }
+
+  const entry = {
+    configured: true,
+    invalid: false,
+    signature,
+    client: null,
+    ready: false,
+    everConnected: false,
+    connectingPromise: null,
+    lastError: null
+  };
+
+  const client = createClientImpl({
+    url: env.REDIS_URL.trim(),
+    socket: {
+      connectTimeout: cfg.connectTimeoutMs,
+      ...(cfg.tls ? { tls: true, rejectUnauthorized: true } : {}),
+      reconnectStrategy: (retries) => {
+        if (!entry.everConnected && retries >= 1) return false;
+        if (retries > 10) return false;
+        return Math.min(retries * 200, 3000);
+      }
+    }
+  });
+  entry.client = client;
+
+  client.on("ready", () => {
+    entry.ready = true;
+    entry.everConnected = true;
+    entry.lastError = null;
+  });
+  client.on("end", () => {
+    entry.ready = false;
+  });
+  client.on("reconnecting", () => {
+    entry.ready = false;
+  });
+  client.on("error", (err) => {
+    entry.ready = false;
+    entry.lastError = err?.message || "Redis connection error";
+  });
+
+  singletonEntry = entry;
+  return entry;
+}
+
+async function ensureSharedRedisConnected(env = process.env, opts = {}) {
+  const state = getManagedRedisState(env, opts);
+  if (!state.configured || !state.client) {
+    const err = new Error(state.reason || "Redis is not configured.");
+    err.code = "REDIS_UNAVAILABLE";
+    throw err;
+  }
+  if (state.client.isReady || state.ready) {
+    return state.client;
+  }
+  if (!state.connectingPromise) {
+    state.connectingPromise = state.client
+      .connect()
+      .then(() => {
+        state.ready = true;
+        return state.client;
+      })
+      .finally(() => {
+        state.connectingPromise = null;
+      });
+  }
+  await state.connectingPromise;
+  return state.client;
+}
+
+async function checkOfficialRedisHealth(env = process.env, opts = {}) {
+  const state = getManagedRedisState(env, opts);
+  if (!state.configured) {
+    return {
+      configured: false,
+      connected: false,
+      status: state.invalid ? "MISCONFIGURED" : "NOT_CONFIGURED",
+      reason: state.reason
+    };
+  }
+  const start = Date.now();
+  try {
+    const client = await ensureSharedRedisConnected(env, opts);
+    const pong = await client.ping();
+    return {
+      configured: true,
+      connected: pong === "PONG",
+      status: pong === "PONG" ? "CONNECTED" : "UNAVAILABLE",
+      latencyMs: Date.now() - start
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      connected: false,
+      status: "UNAVAILABLE",
+      reason: err?.message || "Redis ping failed",
+      latencyMs: Date.now() - start
+    };
+  }
+}
+
+async function closeSharedRedisClient() {
+  if (!singletonEntry || !singletonEntry.client) return;
+  const active = singletonEntry;
+  singletonEntry = null;
+  try {
+    if (active.client.isOpen) {
+      await active.client.quit();
+    }
+  } catch {
+    try {
+      active.client.disconnect?.();
+    } catch {}
+  }
+}
+
 module.exports = {
   parseRedisConfig,
   RedisRespClient,
   encodeRespCommand,
-  parseRespReply
+  parseRespReply,
+  getManagedRedisState,
+  ensureSharedRedisConnected,
+  checkOfficialRedisHealth,
+  closeSharedRedisClient
 };

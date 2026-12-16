@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const { error } = require("../utils/response");
 const { getJwtSecret } = require("../config/jwt");
+const { normalizeValidUserRole } = require("../config/roles");
 const userRepository = require("../repositories/userRepository");
 
 function isTokenVersionValid(decoded, sessionUser) {
@@ -12,8 +13,29 @@ function isTokenVersionValid(decoded, sessionUser) {
   return currentVersion === 0;
 }
 
+function resolveSessionRoleState(decoded, sessionUser) {
+  if (!sessionUser) return { ok: false, status: 401, message: "Authentication session has been revoked or expired. Please sign in again." };
+  const dbRole = normalizeValidUserRole(sessionUser.role);
+  if (!dbRole) {
+    return {
+      ok: false,
+      status: 403,
+      message: "Account role is missing or invalid. Please contact a CareSphere administrator."
+    };
+  }
+  const tokenRole = normalizeValidUserRole(decoded?.role);
+  if (!tokenRole || tokenRole !== dbRole) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Authentication session role does not match your account. Please sign in again."
+    };
+  }
+  return { ok: true, role: dbRole };
+}
+
 /**
- * Authentication Middleware: Validates Bearer JWT Token and server-side tokenVersion revocation
+ * Authentication Middleware: Validates Bearer JWT Token, server-side tokenVersion revocation, and authoritative DB role parity
  */
 async function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -38,10 +60,15 @@ async function authenticate(req, res, next) {
       return error(res, "Authentication session has been revoked or expired. Please sign in again.", 401);
     }
 
+    const roleCheck = resolveSessionRoleState(decoded, sessionUser);
+    if (!roleCheck.ok) {
+      return error(res, roleCheck.message, roleCheck.status);
+    }
+
     req.user = {
       ...decoded,
       id: sessionUser.id,
-      role: sessionUser.role,
+      role: roleCheck.role,
       tv: sessionUser.tokenVersion
     };
     return next();
@@ -51,7 +78,7 @@ async function authenticate(req, res, next) {
 }
 
 /**
- * Optional Authentication: Attaches req.user if valid & non-revoked token is present, continues otherwise
+ * Optional Authentication: Attaches req.user if valid, non-revoked, role-consistent token is present, continues otherwise
  */
 async function optionalAuth(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -61,15 +88,18 @@ async function optionalAuth(req, res, next) {
       const decoded = jwt.verify(token, getJwtSecret());
       const sessionUser = await userRepository.findAuthSessionById(decoded.id);
       if (isTokenVersionValid(decoded, sessionUser)) {
-        req.user = {
-          ...decoded,
-          id: sessionUser.id,
-          role: sessionUser.role,
-          tv: sessionUser.tokenVersion
-        };
+        const roleCheck = resolveSessionRoleState(decoded, sessionUser);
+        if (roleCheck.ok) {
+          req.user = {
+            ...decoded,
+            id: sessionUser.id,
+            role: roleCheck.role,
+            tv: sessionUser.tokenVersion
+          };
+        }
       }
     } catch {
-      // Ignore invalid/revoked token in optional mode
+      // Ignore invalid/revoked/role-mismatched token in optional mode
     }
   }
   return next();
