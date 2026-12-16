@@ -930,6 +930,263 @@ html[data-theme="dark"] .predictai-step-pill {
   color: #CBD5E1;
 }
 
+@keyframes predictaiGaugeDraw {
+  from {
+    stroke-dashoffset: 240;
+  }
+}
+
+@keyframes predictaiHeartbeatSweep {
+  from {
+    stroke-dashoffset: 320;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.predictai-topbar-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-radius: var(--radius-md, 14px);
+  background: var(--cs-surface, #FFFFFF);
+  border: 1px solid var(--cs-border-subtle, #E2E8F0);
+}
+
+.predictai-hero-graph {
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 10px 28px rgba(16, 27, 53, 0.06);
+}
+
+.predictai-main-heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--cs-midnight, #101B35);
+  letter-spacing: -0.02em;
+}
+
+.predictai-chart-card.is-primary-chart {
+  padding: 14px;
+  border-radius: var(--radius-sm, 12px);
+  background: linear-gradient(180deg, #F8FAFD 0%, #FFFFFF 100%);
+  border: 1px solid #E2E8F0;
+}
+
+.predictai-chart-svg {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  display: block;
+}
+
+.predictai-kpi-card.is-low,
+.predictai-tag.is-low {
+  background: #ECFDF5;
+  color: #047857;
+}
+
+.predictai-kpi-card.is-moderate,
+.predictai-tag.is-moderate {
+  background: #FFFBEB;
+  color: #B45309;
+}
+
+.predictai-kpi-card.is-high,
+.predictai-tag.is-high {
+  background: #FFF7ED;
+  color: #C2410C;
+}
+
+.predictai-kpi-card.is-high {
+  border-left: 4px solid #EA580C;
+}
+
+.predictai-emergency-wrap {
+  display: grid;
+  gap: 10px;
+}
+
+.predictai-emergency-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.predictai-emergency-steps {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 10px);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #FECACA;
+  font-size: 13px;
+  display: grid;
+  gap: 6px;
+}
+
+.predictai-emergency-steps ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.predictai-consent-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid var(--cs-border-subtle, #CBD5E1);
+  background: var(--cs-canvas, #F8FAFD);
+  width: 100%;
+  justify-content: space-between;
+}
+
+.predictai-consent-card.is-granted {
+  border-color: #10B981;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.predictai-risk-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.predictai-gauge-box {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+
+.predictai-gauge-svg {
+  width: 96px;
+  height: 96px;
+  transform: rotate(-90deg);
+}
+
+.predictai-gauge-bg {
+  fill: none;
+  stroke: #E2E8F0;
+  stroke-width: 9;
+}
+
+.predictai-gauge-fill {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  animation: predictaiGaugeDraw 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.predictai-gauge-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.predictai-gauge-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.predictai-risk-hero-copy {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 4px;
+}
+
+.predictai-risk-hero-copy h3 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  color: var(--cs-midnight, #101B35);
+}
+
+.predictai-risk-plain {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--cs-midnight, #101B35);
+}
+
+.predictai-heartbeat-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.predictai-heartbeat-svg {
+  width: 112px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.predictai-heartbeat-line {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 0;
+  animation: predictaiHeartbeatSweep 1.2s ease-out both;
+}
+
+.predictai-assessment-results.is-low { border-left: 4px solid #0D9488; }
+.predictai-assessment-results.is-moderate { border-left: 4px solid #D97706; }
+.predictai-assessment-results.is-high { border-left: 4px solid #EA580C; }
+.predictai-assessment-results.is-urgent { border-left: 4px solid #DC2626; }
+
+.predictai-subaccordion {
+  margin-top: 4px;
+  border: 1px solid var(--cs-border-subtle, #E2E8F0);
+  border-radius: var(--radius-sm, 10px);
+  padding: 8px 12px;
+  background: var(--cs-canvas, #F8FAFD);
+}
+
+.predictai-subaccordion summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cs-navy, #1F5199);
+}
+
+.predictai-experience .button {
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.predictai-experience .button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.predictai-experience .button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+html[data-theme="dark"] .predictai-topbar-strip,
+html[data-theme="dark"] .predictai-chart-card.is-primary-chart,
+html[data-theme="dark"] .predictai-consent-card,
+html[data-theme="dark"] .predictai-subaccordion {
+  background: #0F172A;
+  border-color: #2A3A58;
+  color: #E2E8F0;
+}
+
+html[data-theme="dark"] .predictai-main-heading,
+html[data-theme="dark"] .predictai-risk-hero-copy h3,
+html[data-theme="dark"] .predictai-risk-plain {
+  color: #F8FAFC;
+}
+
+html[data-theme="dark"] .predictai-emergency-steps {
+  background: rgba(127, 29, 29, 0.25);
+  border-color: #991B1B;
+  color: #FEE2E2;
+}
+
 html[data-theme="dark"] .predictai-pop-card.is-selected,
 html[data-theme="dark"] .predictai-pill-chip.is-checked {
   background: rgba(59, 130, 246, 0.2);
@@ -946,11 +1203,203 @@ html[data-theme="dark"] .predictai-heat-cell.is-high { background: rgba(239, 68,
 html[data-theme="dark"] .predictai-heat-cell.is-moderate { background: rgba(245, 158, 11, 0.22); color: #FCD34D; }
 html[data-theme="dark"] .predictai-heat-cell.is-low { background: rgba(16, 185, 129, 0.2); color: #6EE7B7; }
 
+@keyframes predictai-nowcast-ring {
+  0% { transform: scale(1); opacity: 0.72; }
+  70% { transform: scale(1.6); opacity: 0; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+.predictai-dot.is-nowcast {
+  background: #F59E0B;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+
+.predictai-line-anim.is-nowcast-line {
+  stroke-dasharray: 4 3;
+}
+
+.predictai-nowcast-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: predictai-nowcast-ring 2s ease-out infinite;
+}
+
+.predictai-horizon-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.predictai-horizon-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cs-border, #CBD5E1);
+  background: #FFFFFF;
+  color: var(--cs-midnight, #0F172A);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.predictai-horizon-pill:hover:not(:disabled) {
+  border-color: #0D9488;
+  transform: translateY(-1px);
+}
+
+.predictai-horizon-pill.is-active {
+  background: linear-gradient(135deg, #0D9488 0%, #1F5199 100%);
+  border-color: transparent;
+  color: #FFFFFF;
+}
+
+.predictai-horizon-pill:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: #F1F5F9;
+}
+
+.predictai-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.predictai-dual-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.predictai-dual-stat strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--cs-navy, #1F5199);
+}
+
+.predictai-dual-stat span {
+  display: block;
+  font-size: 13px;
+  color: var(--cs-muted, #475569);
+  margin-top: 2px;
+}
+
+.predictai-pulse-card {
+  gap: 10px;
+}
+
+.predictai-pulse-wave-wrap {
+  width: 112px;
+  flex-shrink: 0;
+  background: rgba(15, 23, 42, 0.04);
+  border-radius: 10px;
+  padding: 4px 8px;
+}
+
+.predictai-pulse-scale {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.predictai-pulse-step {
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--cs-border, #E2E8F0);
+  background: #F8FAFC;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #64748B;
+}
+
+.predictai-pulse-step.is-active.is-low {
+  background: rgba(13, 148, 136, 0.14);
+  border-color: #0D9488;
+  color: #0F766E;
+}
+
+.predictai-pulse-step.is-active.is-moderate {
+  background: rgba(217, 119, 6, 0.15);
+  border-color: #D97706;
+  color: #B45309;
+}
+
+.predictai-pulse-step.is-active.is-high {
+  background: rgba(234, 88, 12, 0.15);
+  border-color: #EA580C;
+  color: #C2410C;
+}
+
+.predictai-pulse-step.is-active.is-very-high {
+  background: rgba(220, 38, 38, 0.16);
+  border-color: #DC2626;
+  color: #B91C1C;
+}
+
+.predictai-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.predictai-model-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.predictai-model-table th,
+.predictai-model-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--cs-border, #E2E8F0);
+  white-space: nowrap;
+}
+
+.predictai-model-table th {
+  font-weight: 700;
+  color: var(--cs-muted, #475569);
+}
+
+.predictai-model-table tr.is-winner {
+  background: rgba(13, 148, 136, 0.08);
+}
+
+html[data-theme="dark"] .predictai-horizon-pill {
+  background: #1E293B;
+  border-color: #334155;
+  color: #E2E8F0;
+}
+
+html[data-theme="dark"] .predictai-horizon-pill:disabled {
+  background: #0F172A;
+}
+
+html[data-theme="dark"] .predictai-dual-stat strong {
+  color: #93C5FD;
+}
+
+html[data-theme="dark"] .predictai-pulse-step {
+  background: #1E293B;
+  border-color: #334155;
+  color: #94A3B8;
+}
+
+html[data-theme="dark"] .predictai-pulse-wave-wrap {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .predictai-animate-in,
   .predictai-line-anim,
   .predictai-bar-anim,
-  .predictai-skeleton-box {
+  .predictai-skeleton-box,
+  .predictai-gauge-fill,
+  .predictai-heartbeat-line,
+  .predictai-nowcast-pulse {
     animation: none !important;
   }
   .predictai-kpi-card,
@@ -958,14 +1407,16 @@ html[data-theme="dark"] .predictai-heat-cell.is-low { background: rgba(16, 185, 
   .predictai-pill-chip,
   .predictai-stepper-fill,
   .predictai-risk-fill,
-  .predictai-chevron {
+  .predictai-chevron,
+  .predictai-experience .button {
     transition: none !important;
   }
 }
 
 @media (max-width: 640px) {
-  .predictai-header-card {
-    padding: 14px 16px;
+  .predictai-header-card,
+  .predictai-topbar-strip {
+    padding: 12px 14px;
   }
   .predictai-panel {
     padding: 14px;
@@ -973,8 +1424,12 @@ html[data-theme="dark"] .predictai-heat-cell.is-low { background: rgba(16, 185, 
   .predictai-section-grid,
   .predictai-form-grid,
   .predictai-overview-grid,
-  .predictai-pop-grid {
+  .predictai-pop-grid,
+  .predictai-dual-grid {
     grid-template-columns: 1fr;
+  }
+  .predictai-pulse-scale {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .predictai-rec-head,
   .predictai-wizard-nav {

@@ -2022,13 +2022,15 @@ describe("CareSphere Frontend API Client", () => {
     const themeCss = fs.readFileSync(path.resolve(__dirname, "./caresphere-theme.css"), "utf8");
     assert.ok(themeCss.includes(".auth-forgot-link") && themeCss.includes("color: #FFFFFF !important"));
 
-    // Skip buttons present across Sign In modal steps and Create Account steps, with Exit Demo on final steps
+    // Skip buttons present on Sign In modal demo controls and ONLY Step 2 (Mobile OTP Verification) in Create Account
     for (const target of ['data-skip-target="otp"', 'data-skip-target="otp-verify"', 'data-skip-target="forgot"', 'data-skip-target="forgot-reset"']) {
       assert.ok(html.includes(target), `Sign In flow must expose Skip action targeting ${target}`);
     }
-    assert.ok(html.includes('data-onboarding-action="demo-skip-step"'));
+    const skipMatches = html.match(/data-onboarding-action="demo-skip-step"/g) || [];
+    assert.equal(skipMatches.length, 1, "Create Account wizard must expose Skip button ONLY on Step 2 (Mobile OTP Verification)");
+    assert.ok(html.includes('aria-label="Skip Create Account step 2: Mobile OTP Verification"'));
     assert.ok(html.includes('data-onboarding-action="demo-exit"'));
-    assert.ok(html.includes("Unverified demo preview (OTP skipped"));
+    assert.ok(html.includes("Mobile OTP skipped (Unverified mobile · Pending backend registration)"));
 
     // Legacy header "Skip this step" control is removed from manual wizard steps
     assert.ok(!html.includes("Skip this step"));
@@ -2102,7 +2104,8 @@ describe("CareSphere Frontend API Client", () => {
       assert.ok(roleShell.includes(`data-select-public-role="${id}"`), `Choose Your Role must render selectable card for ${id}`);
     }
     assert.ok(roleShell.includes('id="chooseRoleContinueBtn" data-onboarding-action="continue-after-role" disabled aria-disabled="true"'));
-    assert.ok(roleShell.includes('id="chooseRoleSkipBtn" data-onboarding-action="demo-skip-step"'));
+    assert.ok(!roleShell.includes('demo-skip-step'), "Step 4 Choose Your Role must NOT contain any Skip button");
+    assert.ok(!roleShell.includes('chooseRoleSkipBtn'));
 
     // 2. Selecting Manual method + Patient enables Continue, highlights card, and updates progress total to 12
     roleCtx.wizard.selectedMethod = "manual";
@@ -2753,7 +2756,8 @@ describe("CareSphere Frontend API Client", () => {
     assert.ok(step1Markup.includes('placeholder="Enter your email address (e.g. name@gmail.com)"'));
     assert.ok(step1Markup.includes('type="email"'));
     assert.ok(step1Markup.includes("Back to welcome"));
-    assert.ok(step1Markup.includes('data-onboarding-action="demo-skip-step"'));
+    assert.ok(!step1Markup.includes('data-onboarding-action="demo-skip-step"'), "Step 1 Basic Details must NOT have a Skip button");
+    assert.ok(!step1Markup.includes(">Skip<"));
     assert.ok(step1Markup.includes("Send Verification Code"));
     assert.ok(step1Markup.includes("renderWizardProgressBar(1, totalSteps"));
     assert.ok(html.includes('["Email address", data.email]'), "Final review Contact Information must include email");
@@ -2867,5 +2871,193 @@ describe("CareSphere Frontend API Client", () => {
     assert.ok(html.includes('clearSession?.("registered-pending-signin")'));
     assert.ok(html.includes('data-onboarding-action="open-signin"'));
     assert.ok(html.includes("await window.CareSphereAPI.registerRoleAccount"));
+  });
+
+  test("CREATE ACCOUNT WIZARD SKIP CONTROL: Skip appears ONLY on Step 2 Mobile OTP Verification across all 12 steps and 9 roles", () => {
+    const html = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf8");
+
+    const rolesStart = html.indexOf("const commonSteps =");
+    const wizardEnd = html.indexOf("function renderOnboarding()", rolesStart);
+    assert.ok(rolesStart !== -1 && wizardEnd > rolesStart);
+    const escStart = html.indexOf("function escapeHtml(value)");
+    const escEnd = html.indexOf("function openRolePicker()");
+    assert.ok(escStart !== -1 && escEnd > escStart);
+
+    const renderedScreens = [];
+    const wizardState = {
+      screen: "otp",
+      role: "patient",
+      selectedRole: "patient",
+      inCreateAccountFlow: true,
+      step: 0,
+      values: { fullName: "Aarav Mehta", mobile: "+919845009999", email: "aarav@gmail.com" },
+      submitting: false,
+      createdMode: null,
+      verifiedRegistration: null,
+      otpChallenge: null,
+      selectedMethod: "manual",
+      identityVerification: { method: "manual", verifiedFields: [], referenceId: null },
+      demoSkippedSteps: []
+    };
+
+    const noop = () => {};
+    const dummyEl = {
+      innerHTML: "",
+      textContent: "",
+      value: "",
+      hidden: true,
+      scrollTop: 0,
+      style: {},
+      classList: { add: noop, remove: noop, toggle: noop },
+      setAttribute: noop,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      focus: noop
+    };
+    const sandbox = {
+      window: null,
+      document: {
+        getElementById: () => dummyEl,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: noop,
+        body: { classList: { add: noop, remove: noop, toggle: noop } }
+      },
+      sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+      localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+      districtOptions: { Karnataka: ["Bengaluru Urban", "Other"], Other: ["Other"] },
+      cityOptions: { "Bengaluru Urban": ["Bengaluru", "Other / Enter city manually"], Other: ["Other / Enter city manually"] },
+      roleDetails: {},
+      setActiveCity: noop,
+      applyTranslatedLabels: noop,
+      CARESPHERE_SELECTABLE_ROLES: ["patient", "doctor", "nurse", "hospital", "ambulance", "blood", "supplier", "government", "admin"],
+      PUBLIC_REGISTRATION_ROLES: ["patient"],
+      roleCards: [
+        ["patient", "◉", "Patient / Citizen", "Patient care access"],
+        ["doctor", "✚", "Doctor", "Clinical care access"],
+        ["nurse", "♡", "Nurse / Medical Staff", "Nursing ward access"],
+        ["hospital", "▦", "Hospital Staff", "Hospital coordination"],
+        ["ambulance", "↗", "Ambulance Staff", "Emergency dispatch"],
+        ["blood", "◉", "Blood Bank Staff", "Blood inventory access"],
+        ["supplier", "▤", "Pharmacy / Medical Supplier", "Medicine supply"],
+        ["government", "⌂", "Government Healthcare Staff", "Public health monitor"],
+        ["admin", "⚙", "System Administrator", "System administration"]
+      ],
+      roleDescriptions: {
+        patient: "Patient / Citizen",
+        doctor: "Doctor",
+        nurse: "Nurse / Medical Staff",
+        hospital: "Hospital Staff",
+        ambulance: "Ambulance Staff",
+        blood: "Blood Bank Staff",
+        supplier: "Pharmacy / Medical Supplier",
+        government: "Government Healthcare Staff",
+        admin: "System Administrator"
+      },
+      wizard: wizardState,
+      renderOnboardingShell: (markup) => { renderedScreens.push(markup); },
+      updateConditionalFields: noop,
+      updateWizardPasswordFeedback: noop,
+      completeOnboarding: noop
+    };
+    sandbox.window = sandbox;
+    sandbox.CareSphereAPI = { isAuthenticated: () => false };
+
+    const codeSlice = html.slice(escStart, escEnd) + "\n"
+      + html.slice(rolesStart, html.indexOf("const wizard =", rolesStart)) + "\n"
+      + html.slice(html.indexOf("const wizardStepNames ="), html.indexOf("let welcomeTimer;")) + "\n"
+      + html.slice(html.indexOf("function inputAttributes("), wizardEnd);
+
+    vm.createContext(sandbox);
+    vm.runInContext(codeSlice, sandbox);
+
+    // 1. Step 1 (Basic Details: otp without otpChallenge) -> NO Skip button
+    wizardState.screen = "otp";
+    wizardState.otpChallenge = null;
+    renderedScreens.length = 0;
+    sandbox.renderOtpVerification();
+    assert.ok(renderedScreens[0].includes("STEP 1 OF"));
+    assert.ok(!renderedScreens[0].includes("demo-skip-step"));
+    assert.ok(!/>Skip</.test(renderedScreens[0]));
+
+    // 2. Step 2 (Mobile OTP Verification: otp with otpChallenge) -> MUST show Skip button + Verify & Continue + OTP input + Dev preview
+    wizardState.otpChallenge = {
+      challengeId: "chg-1",
+      mobile: "+919845009999",
+      maskedMobile: "******9999",
+      expiresInSeconds: 300,
+      devOtpPreview: "123456"
+    };
+    renderedScreens.length = 0;
+    sandbox.renderOtpVerification();
+    const step2Html = renderedScreens[0];
+    assert.ok(step2Html.includes("STEP 2 OF"));
+    assert.ok(step2Html.includes('data-onboarding-action="demo-skip-step"'));
+    assert.ok(step2Html.includes(">Skip</button>"));
+    assert.ok(step2Html.includes('id="otpCodeInput"'));
+    assert.ok(step2Html.includes("123456"));
+    assert.ok(step2Html.includes('id="wizardOtpVerifyBtn"'));
+    assert.ok(step2Html.includes("Change name / mobile"));
+
+    // 3. Simulating Step 2 Skip preserves unverified mobile state
+    wizardState.demoSkippedSteps = ["otp-verify"];
+    wizardState.verifiedRegistration = null;
+    wizardState.identityVerification = { method: "manual", verifiedFields: [], referenceId: null };
+    wizardState.otpChallenge = null;
+
+    // 4. Step 3 (Choose Profile Method) -> NO Skip
+    renderedScreens.length = 0;
+    sandbox.renderChooseProfileMethod();
+    assert.ok(!renderedScreens[0].includes("demo-skip-step"));
+    assert.ok(!/>Skip</.test(renderedScreens[0]));
+
+    // 5. Step 4 (Choose Your Role) -> NO Skip
+    renderedScreens.length = 0;
+    sandbox.renderChooseRegistrationRole();
+    assert.ok(!renderedScreens[0].includes("demo-skip-step"));
+    assert.ok(!/>Skip</.test(renderedScreens[0]));
+
+    // 6. Step 5 Aadhaar (both unavailable & provider-active screens) -> NO Skip
+    renderedScreens.length = 0;
+    wizardState.selectedMethod = "aadhaar";
+    wizardState.verifiedRegistration = { registrationToken: "tok", maskedMobile: "******9999", aadhaarAvailable: false };
+    sandbox.renderAadhaarVerification();
+    assert.ok(!renderedScreens[0].includes("demo-skip-step"));
+    assert.ok(!/>Skip</.test(renderedScreens[0]));
+
+    renderedScreens.length = 0;
+    wizardState.verifiedRegistration = { registrationToken: "tok", maskedMobile: "******9999", aadhaarAvailable: true };
+    sandbox.renderAadhaarVerification();
+    assert.ok(!renderedScreens[0].includes("demo-skip-step"));
+    assert.ok(!/>Skip</.test(renderedScreens[0]));
+
+    // 7. Manual steps 0..6 (Steps 5..11) across ALL 9 roles -> NO Skip button anywhere
+    wizardState.selectedMethod = "manual";
+    wizardState.verifiedRegistration = null;
+    const allNineRoles = ["patient", "doctor", "nurse", "hospital", "ambulance", "blood", "supplier", "government", "admin"];
+    for (const roleKey of allNineRoles) {
+      wizardState.selectedRole = roleKey;
+      wizardState.role = roleKey;
+      for (let s = 0; s <= 6; s += 1) {
+        wizardState.step = s;
+        renderedScreens.length = 0;
+        sandbox.renderWizardStep();
+        assert.ok(!renderedScreens[0].includes("demo-skip-step"), `Role ${roleKey} step ${s} must NOT render demo-skip-step`);
+        assert.ok(!/>Skip</.test(renderedScreens[0]), `Role ${roleKey} step ${s} must NOT render a Skip button`);
+      }
+    }
+
+    // 8. Final review markup accurately marks skipped mobile OTP as UNVERIFIED (never "OTP Verified Mobile")
+    wizardState.role = "patient";
+    wizardState.selectedRole = "patient";
+    wizardState.values = { fullName: "Aarav Mehta", mobile: "+919845009999", email: "aarav@gmail.com", password: "CareSphere#2026", confirmPassword: "CareSphere#2026" };
+    const skippedReview = sandbox.reviewMarkup();
+    assert.ok(skippedReview.includes("Manual Registration (Mobile OTP Skipped — Unverified)"));
+    assert.ok(!skippedReview.includes("Mobile OTP verified"));
+
+    wizardState.verifiedRegistration = { mobile: "+919845009999", registrationToken: "real-tok" };
+    wizardState.demoSkippedSteps = [];
+    const verifiedReview = sandbox.reviewMarkup();
+    assert.ok(verifiedReview.includes("Manual Registration (OTP Verified Mobile)"));
   });
 });

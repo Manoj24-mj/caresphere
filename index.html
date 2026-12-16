@@ -3039,7 +3039,7 @@
       verifiedRegistration: null,
       otpChallenge: null,
       selectedMethod: null,
-      identityVerification: { method: "manual", verifiedFields: ["mobile"], referenceId: null },
+      identityVerification: { method: "manual", verifiedFields: [], referenceId: null },
       demoSkippedSteps: []
     };
     const wizardStepNames = ["Basic information","Your location","Role details","Medical & professional","Emergency & additional","Consent & privacy","Review profile","Profile created"];
@@ -3093,7 +3093,7 @@
       wizard.verifiedRegistration = null;
       wizard.otpChallenge = null;
       wizard.selectedMethod = null;
-      wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+      wizard.identityVerification = { method: "manual", verifiedFields: [], referenceId: null };
       wizard.demoSkippedSteps = [];
       wizard.screen = "otp";
       const overlays = document.getElementById("overlays");
@@ -3586,9 +3586,12 @@
         .filter(([id, value]) => value && !knownKeys.has(id) && (typeof value !== "object" || Array.isArray(value)))
         .map(([id, value]) => [id.replace(/([A-Z])/g, " $1").replace(/^./, l => l.toUpperCase()), value]);
       const consentsAccepted = data.agreeTerms === true && data.agreeServices === true;
+      const hasVerifiedMobile = Boolean(isOtpMobile);
       const methodLabel = wizard.selectedMethod === "aadhaar"
         ? "Aadhaar-assisted Registration (Authorized eKYC)"
-        : "Manual Registration (OTP Verified Mobile)";
+        : (hasVerifiedMobile
+            ? "Manual Registration (OTP Verified Mobile)"
+            : "Manual Registration (Mobile OTP Skipped — Unverified)");
       const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
         ? CARESPHERE_SELECTABLE_ROLES
         : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
@@ -3596,9 +3599,7 @@
       const displayedRole = wizard.inCreateAccountFlow
         ? (hasSelectedRole
             ? (roleDescriptions[wizard.selectedRole] || "Patient / Citizen")
-            : ((wizard.demoSkippedSteps || []).includes("choose-role")
-                ? "Unverified demo preview (Role step skipped)"
-                : "Not selected"))
+            : "Not selected")
         : (roleDescriptions[wizard.role] || "Patient / Citizen");
       const passwordMatchVerified = Boolean(data.password && (data.confirmPassword === undefined || data.confirmPassword === data.password));
       const accountRows = [
@@ -3610,10 +3611,10 @@
               ["Password", data.password ? "Configured (hidden for security)" : "Not configured"],
               ["Password confirmation", passwordMatchVerified ? "Verified" : "Pending confirmation"],
               ["Consents & terms", consentsAccepted ? "Accepted (Explicit Consent)" : "Pending acceptance (click Edit)"],
-              ["Verification status", isOtpMobile
+              ["Verification status", hasVerifiedMobile
                 ? "Mobile OTP verified · Pending final submission"
                 : ((wizard.demoSkippedSteps || []).includes("otp-verify")
-                  ? "Unverified demo preview (OTP skipped — real backend verification required)"
+                  ? "Mobile OTP skipped (Unverified mobile · Pending backend registration)"
                   : "Pending backend registration")]
             ]
           : [
@@ -3732,9 +3733,9 @@
       const footer = isCreated ? "" : `<div class="onboarding-actions wizard-actions">
         <button class="onboarding-back" type="button" data-onboarding-action="${backAction}" ${wizard.submitting ? "disabled" : ""}>←&nbsp; ${backLabel}</button>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          ${step < 6
-            ? `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip step ${currentDisplayStep} of ${totalSteps}: ${escapeHtml(stepTitle(step))}" ${wizard.submitting ? "disabled" : ""}>Skip</button>`
-            : `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-exit" aria-label="Exit demonstration without creating account" ${wizard.submitting ? "disabled" : ""}>Exit Demo</button>`}
+          ${step === 6
+            ? `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-exit" aria-label="Exit demonstration without creating account" ${wizard.submitting ? "disabled" : ""}>Exit Demo</button>`
+            : ""}
           <button class="onboarding-primary" id="wizardSubmitBtn" type="submit" ${wizard.submitting ? "disabled" : ""}>${submitLabel} <span aria-hidden="true">→</span></button>
         </div>
       </div>`;
@@ -3783,7 +3784,6 @@
             <div class="onboarding-actions wizard-actions">
               <button class="onboarding-back" type="button" data-onboarding-action="welcome">←&nbsp; Back to welcome</button>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Create Account step 1: Basic Details">Skip</button>
                 <button class="onboarding-primary" id="wizardOtpRequestBtn" type="submit">Send Verification Code &nbsp;→</button>
               </div>
             </div>
@@ -3854,7 +3854,6 @@
             <div class="onboarding-actions wizard-actions">
               <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-role">←&nbsp; Back to Choose Your Role</button>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Aadhaar check and continue">Skip</button>
                 <button class="onboarding-primary" type="button" data-onboarding-action="switch-to-manual-method">Continue with Manual Registration &nbsp;→</button>
               </div>
             </div>
@@ -3881,7 +3880,6 @@
               <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-role">←&nbsp; Back to Choose Your Role</button>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="onboarding-secondary" type="button" data-onboarding-action="switch-to-manual-method">Switch to Manual Registration</button>
-                <button class="onboarding-secondary" type="button" data-onboarding-action="demo-skip-step" aria-label="Skip Aadhaar verification step">Skip</button>
                 <button class="onboarding-primary" id="wizardAadhaarVerifyBtn" type="submit">Complete Authorized eKYC &nbsp;→</button>
               </div>
             </div>
@@ -3939,8 +3937,7 @@
         <div class="onboarding-actions wizard-actions">
           <button class="onboarding-back" type="button" data-onboarding-action="reset-otp-mobile">←&nbsp; Back</button>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="field-hint">Verified registration state is preserved safely in this session.</span>
-            <button class="onboarding-secondary" type="button" id="chooseMethodSkipBtn" data-onboarding-action="demo-skip-step" aria-label="Skip Choose Profile Method step">Skip</button>
+            <span class="field-hint">Registration state is preserved safely in this session.</span>
           </div>
         </div>
       </div>`, false, false);
@@ -4043,7 +4040,6 @@
           <button class="onboarding-back" type="button" data-onboarding-action="back-to-choose-method">←&nbsp; Back to Profile Method</button>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="field-hint">${selectedRoleLabel ? `Selected: ${escapeHtml(selectedRoleLabel)}` : "Please select a role to continue"}</span>
-            <button class="onboarding-secondary" type="button" id="chooseRoleSkipBtn" data-onboarding-action="demo-skip-step" aria-label="Skip Choose Your Role step">Skip</button>
             <button class="onboarding-primary" type="button" id="chooseRoleContinueBtn" data-onboarding-action="continue-after-role" ${selectedRole ? "" : 'disabled aria-disabled="true"'}>${continueLabel}</button>
           </div>
         </div>
@@ -4577,51 +4573,20 @@
           document.getElementById("wizardTitle")?.focus({preventScroll:true});
           break;
         case "demo-skip-step": {
-          if (!Array.isArray(wizard.demoSkippedSteps)) wizard.demoSkippedSteps = [];
-          const recordSkip = (tag) => {
-            if (!wizard.demoSkippedSteps.includes(tag)) wizard.demoSkippedSteps.push(tag);
-          };
-          if (wizard.screen === "otp" && !wizard.otpChallenge) {
-            const nameVal = document.getElementById("otpFullNameInput")?.value?.trim();
-            const mobVal = document.getElementById("otpMobileInput")?.value?.trim();
-            const emailVal = document.getElementById("otpEmailInput")?.value?.trim();
-            if (nameVal) wizard.values.fullName = nameVal;
-            if (mobVal) wizard.values.mobile = mobVal;
-            if (emailVal) wizard.values.email = emailVal.toLowerCase();
-            recordSkip("otp-request");
-            wizard.otpChallenge = {
-              challengeId: null,
-              demoSkipped: true,
-              mobile: wizard.values.mobile || "Not entered",
-              maskedMobile: "Not verified (demo skipped)"
-            };
-          } else if (wizard.screen === "otp" && wizard.otpChallenge) {
-            recordSkip("otp-verify");
+          // Skip is intentionally permitted ONLY on Step 2 (Mobile OTP Verification) during local SMS gateway development
+          if (wizard.screen === "otp" && wizard.otpChallenge) {
+            if (!Array.isArray(wizard.demoSkippedSteps)) wizard.demoSkippedSteps = [];
+            if (!wizard.demoSkippedSteps.includes("otp-verify")) {
+              wizard.demoSkippedSteps.push("otp-verify");
+            }
+            wizard.verifiedRegistration = null;
+            wizard.identityVerification = { method: "manual", verifiedFields: [], referenceId: null };
             wizard.otpChallenge = null;
             wizard.screen = "choose-method";
-          } else if (wizard.screen === "choose-method") {
-            recordSkip("choose-method");
-            wizard.screen = "choose-role";
-          } else if (wizard.screen === "choose-role") {
-            recordSkip("choose-role");
-            if (wizard.selectedMethod === "aadhaar") {
-              wizard.screen = "aadhaar-kyc";
-            } else {
-              wizard.step = 0;
-              wizard.screen = "wizard";
-            }
-          } else if (wizard.screen === "aadhaar-kyc") {
-            recordSkip("aadhaar-kyc");
-            wizard.step = 0;
-            wizard.screen = "wizard";
-          } else if (wizard.screen === "wizard" && wizard.step < 6) {
-            captureWizardValues();
-            recordSkip(`step-${wizard.step}`);
-            wizard.step += 1;
+            renderOnboarding();
+            onboarding.scrollTop = 0;
+            document.getElementById("wizardTitle")?.focus({preventScroll:true});
           }
-          renderOnboarding();
-          onboarding.scrollTop = 0;
-          document.getElementById("wizardTitle")?.focus({preventScroll:true});
           break;
         }
         case "demo-exit":
@@ -4642,7 +4607,11 @@
           break;
         case "select-manual-method":
           wizard.selectedMethod = "manual";
-          wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+          wizard.identityVerification = {
+            method: "manual",
+            verifiedFields: wizard.verifiedRegistration?.registrationToken ? ["mobile"] : [],
+            referenceId: null
+          };
           if (Array.isArray(wizard.demoSkippedSteps)) {
             wizard.demoSkippedSteps = wizard.demoSkippedSteps.filter(s => s !== "choose-method");
           }
@@ -4668,7 +4637,11 @@
             wizard.screen = "aadhaar-kyc";
           } else {
             wizard.selectedMethod = "manual";
-            wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+            wizard.identityVerification = {
+              method: "manual",
+              verifiedFields: wizard.verifiedRegistration?.registrationToken ? ["mobile"] : [],
+              referenceId: null
+            };
             wizard.step = 0;
             wizard.screen = "wizard";
             if (wizard.verifiedRegistration?.mobile) {
@@ -4685,7 +4658,11 @@
             ? CARESPHERE_SELECTABLE_ROLES
             : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
           wizard.selectedMethod = "manual";
-          wizard.identityVerification = { method: "manual", verifiedFields: ["mobile"], referenceId: null };
+          wizard.identityVerification = {
+            method: "manual",
+            verifiedFields: wizard.verifiedRegistration?.registrationToken ? ["mobile"] : [],
+            referenceId: null
+          };
           if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole) && !wizard.demoSkippedSteps?.includes("choose-role")) {
             wizard.screen = "choose-role";
           } else {
@@ -5476,53 +5453,8 @@
       return `<button class="text-link" type="button" data-service-route="hub">←&nbsp; ${label}</button>`;
     }
 
-    function serviceFreshness(moduleName = "hospitals") {
-      const state = apiResourceState[moduleName] || apiResourceState.hospitals;
-      const isDoctor = moduleName === "doctors";
-      const isBlood = moduleName === "blood";
-      const isMedicine = moduleName === "medicines";
-      const isAmbulance = moduleName === "ambulances";
-      const isRecords = moduleName === "records";
-      const refreshAction = isDoctor ? "refresh-doctors" : isBlood ? "refresh-blood" : isMedicine ? "refresh-medicines" : isAmbulance ? "refresh-ambulances" : isRecords ? "refresh-records" : "refresh-hospitals";
-      const retryAction = isDoctor ? "retry-doctors" : isBlood ? "retry-blood" : isMedicine ? "retry-medicines" : isAmbulance ? "retry-ambulances" : isRecords ? "retry-records" : "retry-hospitals";
-      const entityLabel = isDoctor ? "Clinicians" : isBlood ? "Blood Inventory" : isMedicine ? "Medicine Inventory" : isAmbulance ? "Ambulance Fleet" : isRecords ? "Health Vault" : "Registry";
-      const integrations = window.CareSphereAPI?.lastHealthCheck?.integrations || {};
-      const extLabel = isAmbulance && !integrations.liveEmergency108Dispatch
-        ? "Local preview — no real dispatch"
-        : isRecords && !integrations.realAadhaarAbdmVerification
-        ? "Verification unavailable"
-        : !integrations.realTimeHospitalTelemetry
-        ? "Integration not configured"
-        : "Verified Live Feed";
-
-      if (state.source === "api") {
-        const fetchedAtMs = state.lastFetchTimestampMs || 0;
-        const isStale = fetchedAtMs > 0 && (Date.now() - fetchedAtMs > 15 * 60 * 1000);
-        const staleTag = isStale ? ' · <span style="color:#B45309;font-weight:600;">Data may be stale</span>' : "";
-        return `
-          <div class="service-freshness live-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;font-size:12px;color:#065F46;margin:10px 0 16px;">
-            <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
-              <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#10B981;box-shadow:0 0 6px rgba(16, 185, 129, 0.6);display:inline-block;flex-shrink:0;"></span>
-              <div>
-                <div><strong>Database-Backed ${entityLabel}:</strong> Synced with CareSphere PostgreSQL Node (${escapeHtml(state.lastFetchTime || "Update time unavailable")})${staleTag} · <span>${escapeHtml(extLabel)}</span>.</div>
-                <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Local PostgreSQL registry only — external live hospital HMS telemetry, e-RaktKosh, ABDM/Aadhaar, and live 108/112 CAD dispatch remain inactive.</div>
-              </div>
-            </div>
-            <button class="button ghost small" type="button" data-action="${refreshAction}" title="Re-fetch registry data" style="padding:4px 10px;font-size:11.5px;min-height:30px;border:1px solid #6EE7B7;background:#fff;">↻ Refresh</button>
-          </div>`;
-      }
-
-      return `
-        <div class="service-freshness fallback-freshness" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;margin:10px 0 16px;">
-          <div style="display:flex;align-items:flex-start;gap:8px;flex:1 1 260px;">
-            <span style="width:8px;height:8px;margin-top:4px;border-radius:50%;background:#F59E0B;display:inline-block;flex-shrink:0;"></span>
-            <div>
-              <div><strong>Sample Baseline (Not Live Verified):</strong> Backend API unreachable — Data may be stale (${escapeHtml(extLabel)}).</div>
-              <div class="about-data-note" style="font-size:11px;opacity:0.9;margin-top:2px;"><strong>About this data:</strong> Illustrative offline data only. Start or reconnect the CareSphere backend for PostgreSQL records.</div>
-            </div>
-          </div>
-          <button class="button secondary small" type="button" data-action="${retryAction}" style="padding:4px 10px;font-size:11.5px;min-height:30px;">Retry API</button>
-        </div>`;
+    function serviceFreshness() {
+      return "";
     }
 
     function serviceStatus(status) {
@@ -5639,7 +5571,6 @@
           </div>
           <div style="display:flex;justify-content:space-between;padding:10px 14px;border-radius:10px;background:#F8FAFD;border:1px solid #E2E8F0;font-size:12.5px;margin-bottom:14px;">
             <span><strong>Total Beds:</strong> ${availBeds} available of ${totalBeds}</span>
-            <span><strong>Data Source:</strong> ${h._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="service-actions">
             <button class="button small" type="button" data-service-route="hospital" data-hospital="${h.id}">View Hospital Details</button>
@@ -5782,7 +5713,7 @@
             }).join("")}
           </div>
           <div class="resource-foot" style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;">
-            <span class="service-freshness">Source: ${hospital._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"} · Updated ${hospital.updated}</span>
+            <span class="service-freshness">Updated ${escapeHtml(hospital.updated)}</span>
             <button class="staff-sim-badge" type="button" data-action="sim-beds" data-hospital="${hospital.id}">Staff: Update Beds</button>
           </div>
           <div class="service-actions">
@@ -5887,7 +5818,6 @@
           </div>
           <div style="display:flex;justify-content:space-between;padding:10px 14px;border-radius:10px;background:#F8FAFD;border:1px solid #E2E8F0;font-size:12.5px;margin-top:12px;margin-bottom:14px;">
             <span><strong>Consultation:</strong> ${escapeHtml(d.status)}</span>
-            <span><strong>Data Source:</strong> ${d._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="service-actions">
             <button class="button small" type="button" data-action="book-doctor" data-doctor-id="${escapeHtml(d.id)}" data-hospital-id="${escapeHtml(d.hospitalId || "")}" data-doctor-name="${escapeHtml(d.name)}" data-doctor-specialty="${escapeHtml(d.specialty)}" data-doctor-facility="${escapeHtml(d.facility)}">Request Appointment</button>
@@ -6000,7 +5930,6 @@
           </div>
           <div style="display:flex;justify-content:space-between;padding:10px 14px;border-radius:10px;background:#F8FAFD;border:1px solid #E2E8F0;font-size:12.5px;margin-bottom:12px;">
             <span><strong>Available Units:</strong> ${b.units === null ? "Not reported" : `${b.units} units`}</span>
-            <span><strong>Data Source:</strong> ${b._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="resource-foot" style="display:flex;align-items:center;justify-content:space-between;">
             <strong>${b.units === null ? "Units not reported" : b._source === "api" ? `${b.units} units verified` : `${b.units} units (sample)`}</strong>
@@ -6091,7 +6020,6 @@
           </div>
           <div style="display:flex;justify-content:space-between;padding:10px 14px;border-radius:10px;background:#F8FAFD;border:1px solid #E2E8F0;font-size:12.5px;margin-top:12px;margin-bottom:12px;">
             <span><strong>Stock Status:</strong> ${escapeHtml(m.quantity)}</span>
-            <span><strong>Data Source:</strong> ${m._source === "api" ? "<strong style='color:#059669;'>Live Registry API</strong>" : "<strong style='color:#D97706;'>Local Baseline (Sample)</strong>"}</span>
           </div>
           <div class="resource-foot" style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;">
             <strong>${m.quantity}</strong>
@@ -6182,9 +6110,6 @@
       const ambulances = serviceAmbulances.filter(a => a.city === city.id);
       const cards = ambulances.length > 0 ? ambulances.map(a => {
         const amb3d = (window.CareSphere3D && window.CareSphere3D.svg) ? window.CareSphere3D.svg("ambulance", { width: 44, height: 44 }) : "";
-        const sourceLabel = a._source === "api"
-          ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#ECFDF5;color:#047857;font-size:11px;font-weight:600;"><span style="width:5px;height:5px;border-radius:50%;background:#10B981;"></span>Live Registry API</span>`
-          : `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#FFFBEB;color:#B45309;font-size:11px;font-weight:600;"><span style="width:5px;height:5px;border-radius:50%;background:#F59E0B;"></span>Local Baseline (Sample)</span>`;
 
         return `
         <article class="resource-card">
@@ -6202,7 +6127,6 @@
             <span>🛣️ ${a.distance} km away</span>
             <span>⏱️ Estimated Arrival: <strong>~${a.eta} mins</strong></span>
             <span>📞 <a href="tel:${String(a.phone).replace(/\s+/g,'')}" style="color:inherit;font-weight:750;">${escapeHtml(a.phone)}</a></span>
-            <span>📡 ${sourceLabel}</span>
           </div>
           <div class="service-actions" style="margin-top:14px;">
             <button class="button emergency small" type="button" data-service-route="ambulance-request" data-ambulance="${escapeHtml(a.id)}" ${a.status === "Unavailable" ? "disabled" : ""}>Request Emergency Response</button>

@@ -156,23 +156,43 @@ test("renders modern Patient Disease Predictor overview cards, 7-step guided wiz
 
   const html = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
   for (const marker of [
+    "Disease Prediction Trends",
+    "See how diseases have changed over time and what may happen next.",
     'aria-label="AI Disease Intelligence Overview"',
-    "Personal Assessment Status",
-    "Regional Disease Activity",
-    "Current Seasonal Awareness",
-    "Preventive Health Status",
+    "Your Health Check",
+    "Diseases in Your Area",
+    "Seasonal Health Update",
+    "Your Prevention Plan",
     'aria-label="Guided 7-Step Disease Assessment"',
     "Step 1 of 7",
+    "Who are you checking for?",
     "data-predictai-action=\"pick-pop-group\"",
-    "data-predictai-analytics-tab=\"trend\"",
+    "Explore More Health Trends",
     "data-predictai-analytics-tab=\"compare\"",
     "data-predictai-analytics-tab=\"heatmap\"",
     "data-predictai-analytics-tab=\"regional\"",
-    "data-predictai-analytics-tab=\"weather\"",
-    'id="predictaiChartTooltip"'
+    "About this prediction",
+    "PredictAI provides health guidance. It does not replace a doctor or confirm a medical diagnosis."
   ]) {
     assert.ok(html.includes(marker), `Missing upgraded Disease Predictor UI marker: ${marker}`);
   }
+
+  // Section 9 Exact Citizen Dashboard Order: Graph -> Community/Regional Trends -> 4 Summary Cards -> Guided Assessment -> About Prediction
+  const idxGraph = html.indexOf("Disease Prediction Trends");
+  const idxCommunity = html.indexOf('aria-label="Community Health Trends"');
+  const idxCards = html.indexOf('aria-label="AI Disease Intelligence Overview"');
+  const idxWizard = html.indexOf('aria-label="Guided 7-Step Disease Assessment"');
+  const idxAbout = html.indexOf("About this prediction");
+  assert.ok(idxGraph > -1 && idxGraph < idxCommunity && idxCommunity < idxCards && idxCards < idxWizard && idxWizard < idxAbout, "Mandatory Section 9 layman-friendly dashboard order violated");
+
+  // Negative lower80 forecast bound is clamped to >= 0 in SVG tooltip/band
+  const clampedTrendSvg = predictAI.buildSvgTrendChart({
+    historical: [{ date: "2024-01-01", cases: 10 }, { date: "2025-01-01", cases: 15 }],
+    forecasts: [{ date: "2027-01-01", predictedCases: 12, lower80: -25, upper80: 30 }],
+    title: "Clamp Test"
+  });
+  assert.ok(clampedTrendSvg.includes("Possible Range: 0–30"));
+  assert.doesNotMatch(clampedTrendSvg, /Possible Range:\s*-/);
 
   // Test comparison chart, weather climate chart, and honest annual heatmap helpers
   const cmpSvg = predictAI.buildSvgComparisonChart({
@@ -215,4 +235,118 @@ test("renders modern Patient Disease Predictor overview cards, 7-step guided wiz
   assert.match(annualHeatmap, /Annual Granularity Disclosure/);
   assert.match(annualHeatmap, /<th>2024<\/th><th>2025<\/th>/);
   assert.match(annualHeatmap, /refuses to fabricate monthly\/weekly values from annual totals/i);
+});
+
+test("renders Engine A Nowcast + Engine B Future Horizon controls, Pulse Risk Scale, and Candidate Model Arena", async () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const sandbox = {
+    CareSpherePredictAICore: predictAI,
+    document: {
+      documentElement: { lang: "en" },
+      addEventListener: () => {},
+      getElementById: () => null
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const code = fs.readFileSync(path.join(__dirname, "predictai.js"), "utf8");
+  vm.runInNewContext(code, sandbox);
+
+  // Dual-engine SVG rendering: verifies Engine A Now marker + pulse halo + Horizon UI cards
+  const dualSvg = predictAI.buildSvgTrendChart({
+    historical: [{ date: "2026-10-01", cases: 60 }, { date: "2026-11-01", cases: 85 }],
+    currentEstimate: {
+      reliable: true,
+      estimatedCurrentCases: 92,
+      estimatedAtDate: "2026-12-16",
+      lower80: 74,
+      upper80: 112
+    },
+    forecasts: [{ date: "2027-01-01", predictedCases: 104, lower80: 78, upper80: 132 }],
+    title: "Dual Engine Nowcast + Forecast"
+  });
+  assert.match(dualSvg, /is-nowcast-line/);
+  assert.match(dualSvg, /class="predictai-chart-pt is-nowcast"/);
+  assert.match(dualSvg, /Current Estimate: 92 Cases/);
+
+  sandbox.CareSphereAPI = {
+    getToken: () => "fake.jwt.tok",
+    getUser: () => ({ id: "pat-dual", role: "PATIENT", cityId: "bengaluru", profile: { fullName: "Dual Engine Tester" } }),
+    getAuthState: () => ({ authenticated: true, viewRole: "patient", role: "PATIENT" }),
+    getPredictMySummary: async () => ({
+      success: true,
+      data: {
+        recommendations: [],
+        regionalDiseaseTrends: [{
+          diseaseName: "Dengue",
+          diseaseCode: "dengue",
+          district: "Bengaluru Urban",
+          state: "Karnataka",
+          cadence: "annual",
+          observationsCount: 5,
+          latestPeriod: "2025-01-01",
+          latestObservedCases: 410,
+          modelName: "Ridge-SARX",
+          historicalSeries: [{ date: "2024-01-01", cases: 380 }, { date: "2025-01-01", cases: 410 }],
+          forecastPoints: [{ date: "2027-01-01", predictedCases: 430, lower80: 360, upper80: 500 }],
+          currentNowcast: {
+            reliable: false,
+            estimatedAtDate: "2026-12-16",
+            latestObservedDate: "2025-01-01",
+            riskLevel: "MODERATE",
+            message: "Current disease activity cannot be reliably estimated because recent data is insufficient.",
+            influencingFactors: ["Annual district records ending 2025-01-01."]
+          },
+          futurePrediction: {
+            defaultHorizonKey: "2y",
+            expectedTrend: "increasing",
+            supportedHorizons: [
+              { key: "7d", label: "Next 7 days", supported: false, unsupportedReason: "Annual records only", forecastPoints: [] },
+              { key: "2y", label: "Next 2 years (Annual)", supported: true, forecastPoints: [{ date: "2027-01-01", predictedCases: 430, lower80: 360, upper80: 500 }] }
+            ]
+          },
+          modelComparison: {
+            selectedKey: "ridge_sarx",
+            selectedModelName: "Ridge-SARX",
+            baselineModelName: "Persistence-Naive",
+            evaluatedModels: [
+              { key: "ridge_sarx", modelName: "Ridge-SARX", mae: 14.2, rmse: 18.5, wape: 5.2, mase: 0.72, calibrationCoverage: 0.85 }
+            ]
+          }
+        }]
+      }
+    }),
+    getPredictConsents: async () => ({ success: true, data: { consents: [] } }),
+    listPredictDependents: async () => ({ success: true, data: { dependents: [] } }),
+    getPredictEnvironmentalOutlook: async () => ({ success: true, data: { city: { id: "bengaluru", name: "Bengaluru" } } })
+  };
+  sandbox.CareSpherePredictAI.render("patient");
+  await new Promise(r => setTimeout(r, 20));
+  const dualHtml = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
+  for (const expectedMarker of [
+    "Current Disease Situation",
+    "Current disease activity cannot be reliably estimated because recent data is insufficient.",
+    "Future Disease Prediction",
+    "Simple Risk Summary",
+    "Why the Prediction Is Changing",
+    "Technical Model Arena",
+    "Ridge-SARX",
+    "Prediction Window:"
+  ]) {
+    assert.ok(dualHtml.includes(expectedMarker), `Missing dual-engine UI section/text: ${expectedMarker}`);
+  }
+  const s1Graph = dualHtml.indexOf('aria-label="Disease Prediction Trends"');
+  const s2Current = dualHtml.indexOf(">Current Disease Situation</h2>");
+  const s3Future = dualHtml.indexOf(">Future Disease Prediction</h2>");
+  const s4Pulse = dualHtml.indexOf('aria-label="Regional Disease Pulse Indicator"');
+  const s5Drivers = dualHtml.indexOf('aria-label="Why the Prediction Is Changing"');
+  const s6Regional = dualHtml.indexOf('aria-label="Community Health Trends"');
+  const s7Guidance = dualHtml.indexOf('aria-label="Guided 7-Step Disease Assessment"');
+  const s8About = dualHtml.indexOf('aria-label="About This Prediction"');
+  assert.ok(
+    s1Graph > -1 && s1Graph < s2Current && s2Current < s3Future && s3Future < s4Pulse && s4Pulse < s5Drivers && s5Drivers < s6Regional && s6Regional < s7Guidance && s7Guidance < s8About,
+    "Full 8-step PredictAI Section 9 order violated"
+  );
 });

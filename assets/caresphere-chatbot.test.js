@@ -350,8 +350,8 @@ describe("CareSphere Floating AI Chatbot & Help Center Coordination", () => {
     assert.ok(html.includes('"Profile & Settings"'));
     assert.ok(html.includes('id="bookAppointmentForm"'));
     assert.ok(html.includes('No live 108/112 dispatch was triggered'));
-    assert.ok(html.includes('Update time unavailable'));
-    assert.ok(html.includes('About this data:'));
+    assert.equal(html.includes('Database-Backed ${entityLabel}:'), false);
+    assert.equal(html.includes('Live Registry API'), false);
     assert.ok(themeCss.includes('html[data-theme="dark"] .consent-item'));
     assert.ok(themeCss.includes('html[data-theme="dark"] .mobile-nav'));
     assert.ok(themeCss.includes('html[data-theme="dark"] .live-freshness'));

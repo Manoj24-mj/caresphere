@@ -259,3 +259,55 @@ test("API DISEASE ASSESSMENT: enforces PATIENT RBAC, validates payloads, checks 
   const withConsentJson = await withConsentRes.json();
   assert.ok(withConsentJson.data.assessment.contributingFactorsSummary.some(line => line.includes("Diabetes")));
 });
+
+test("CLINICAL REGRESSION: 25 months maps to child (never infant 0-24m) and danger signs match exact user input", () => {
+  // 1. Child aged 25 months (even if caller leaves populationGroup="infant") must reclassify to child
+  const age25m = assessIndividualDiseaseRisk({
+    input: {
+      populationGroup: "infant",
+      ageMonths: 25,
+      symptoms: ["FEVER"],
+      severity: "mild"
+    }
+  });
+  assert.equal(age25m.ok, true);
+  assert.equal(age25m.assessment.populationGroup.code, "CHILD");
+  assert.doesNotMatch(age25m.assessment.populationGroup.label, /0–24 months/);
+  assert.ok(age25m.assessment.populationGroup.ageText.includes("25 month"));
+  assert.ok(age25m.assessment.ageBracketAdjustedNote);
+  assert.equal(age25m.assessment.urgentEscalations.hasImmediateEmergency, false, "No danger sign was submitted; must not fabricate emergency");
+
+  // 2. Child <= 24 months stays infant
+  const age24m = assessIndividualDiseaseRisk({
+    input: { populationGroup: "infant", ageMonths: 24, symptoms: [] }
+  });
+  assert.equal(age24m.ok, true);
+  assert.equal(age24m.assessment.populationGroup.code, "INFANT_BABY");
+
+  // 3. Exact IMCI danger sign triggers ONLY when submitted and attributes exact triggering answer
+  const dangerRes = assessIndividualDiseaseRisk({
+    input: {
+      populationGroup: "child",
+      ageMonths: 25,
+      symptoms: ["FEVER"],
+      dangerSigns: ["UNABLE_TO_DRINK_OR_BREASTFEED"]
+    }
+  });
+  assert.equal(dangerRes.ok, true);
+  assert.equal(dangerRes.assessment.overallRiskCategory, "URGENT_EMERGENCY");
+  assert.equal(dangerRes.assessment.urgentEscalations.hasImmediateEmergency, true);
+  assert.deepEqual(dangerRes.assessment.urgentEscalations.triggeredDangerSigns, ["UNABLE_TO_DRINK_OR_BREASTFEED"]);
+  assert.ok(dangerRes.assessment.urgentEscalations.alerts.some(a =>
+    a.triggeredByAnswer === "Unable to drink, suck, or breastfeed"
+  ));
+
+  // 4. Adult reporting explicit ageYears=30 with child fallbackProfile (ageMonths=25) does not inherit child ageMonths
+  const adultOverride = validateAndNormalizeAssessmentInput(
+    { populationGroup: "adult", ageYears: 30, symptoms: [] },
+    { ageMonths: 25, ageYears: 2.08, ageDays: 761 }
+  );
+  assert.equal(adultOverride.ok, true);
+  assert.equal(adultOverride.normalized.populationGroup, "adult");
+  assert.equal(adultOverride.normalized.ageYears, 30);
+  assert.equal(adultOverride.normalized.ageMonths, null);
+});

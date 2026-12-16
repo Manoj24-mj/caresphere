@@ -122,6 +122,114 @@ function parseDiseaseSurveillanceCsv(csvText, defaults = {}) {
 }
 
 /**
+ * Parses JSON disease surveillance records (`[{ date, district|area, state?, disease?, category?, cases, deaths?, incidencePer100k? }]`).
+ */
+function parseDiseaseSurveillanceJson(jsonInput, defaults = {}) {
+  let rows = jsonInput;
+  if (typeof jsonInput === "string") {
+    try {
+      rows = JSON.parse(jsonInput);
+    } catch (err) {
+      return {
+        records: [],
+        errors: [`Invalid JSON dataset payload: ${err.message}`],
+        warnings: [],
+        rowCount: 0,
+        missingValues: 0,
+        duplicates: 0
+      };
+    }
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {
+      records: [],
+      errors: ["JSON dataset must be a non-empty array of observation objects."],
+      warnings: [],
+      rowCount: 0,
+      missingValues: 0,
+      duplicates: 0
+    };
+  }
+
+  const errors = [];
+  const warnings = [];
+  const records = [];
+  const seen = new Set();
+  let missingValues = 0;
+  let duplicates = 0;
+  const cadence = defaults.cadence || "monthly";
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i] || {};
+    const rawDate = String(r.date || r.periodStart || r.period_start || "").trim().slice(0, 10);
+    const rawArea = String(r.district || r.area || "").trim();
+    const rawCases = r.cases;
+
+    if (!rawDate || !rawArea || rawCases === undefined || rawCases === null || rawCases === "") {
+      missingValues += 1;
+      errors.push(`Record ${i + 1}: missing date, district/area, or cases.`);
+      continue;
+    }
+    if (!isValidIsoDate(rawDate)) {
+      errors.push(`Record ${i + 1}: invalid ISO date '${rawDate}' (expected YYYY-MM-DD).`);
+      continue;
+    }
+    const cases = Number(rawCases);
+    if (!Number.isFinite(cases) || cases < 0) {
+      errors.push(`Record ${i + 1}: cases must be a non-negative number.`);
+      continue;
+    }
+    const deaths = r.deaths !== undefined && r.deaths !== null && r.deaths !== "" ? Number(r.deaths) : null;
+    if (deaths !== null && (!Number.isFinite(deaths) || deaths < 0)) {
+      errors.push(`Record ${i + 1}: deaths must be a non-negative number when provided.`);
+      continue;
+    }
+    const inc = r.incidencePer100k !== undefined && r.incidencePer100k !== null && r.incidencePer100k !== ""
+      ? Number(r.incidencePer100k)
+      : null;
+
+    const diseaseName = r.disease || r.condition || defaults.defaultDiseaseName || "Unspecified Infectious Surveillance";
+    const diseaseSpec = resolveDiseaseSpec(diseaseName, { category: r.category || defaults.defaultCategory || "" });
+    const geo = normalizeGeography({
+      area: rawArea,
+      state: r.state || defaults.state || "",
+      district: rawArea
+    });
+
+    const dedupeKey = `${diseaseSpec.canonicalCode}|${geo.state}|${geo.district}|${rawDate}`.toLowerCase();
+    if (seen.has(dedupeKey)) {
+      duplicates += 1;
+      warnings.push(`Record ${i + 1}: duplicate observation for ${diseaseSpec.displayName} in ${geo.district} on ${rawDate} ignored.`);
+      continue;
+    }
+    seen.add(dedupeKey);
+
+    const periodStart = new Date(`${rawDate}T00:00:00.000Z`);
+    records.push({
+      diseaseSpec,
+      cityId: geo.cityId,
+      state: geo.state,
+      district: geo.district,
+      periodStart,
+      periodEnd: periodEndForCadence(periodStart, cadence),
+      cadence,
+      cases,
+      deaths,
+      incidencePer100k: Number.isFinite(inc) && inc >= 0 ? inc : null
+    });
+  }
+
+  return {
+    records,
+    errors,
+    warnings,
+    rowCount: rows.length,
+    missingValues,
+    duplicates
+  };
+}
+
+/**
  * Parses Karnataka verified multi-disease panel (`District,Year,Dengue_Cases,Dengue_Deaths,Chik_Cases,Chik_Deaths`).
  */
 function parseKarnatakaVectorAnnualCsv(csvText) {
@@ -266,6 +374,114 @@ function parseResourceDemandCsv(csvText, defaults = {}) {
 }
 
 /**
+ * Parses JSON disease surveillance records (`[{ date, district|area, state?, disease?, category?, cases, deaths?, incidencePer100k? }]`).
+ */
+function parseDiseaseSurveillanceJson(jsonInput, defaults = {}) {
+  let rows = jsonInput;
+  if (typeof jsonInput === "string") {
+    try {
+      rows = JSON.parse(jsonInput);
+    } catch (err) {
+      return {
+        records: [],
+        errors: [`Invalid JSON dataset payload: ${err.message}`],
+        warnings: [],
+        rowCount: 0,
+        missingValues: 0,
+        duplicates: 0
+      };
+    }
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {
+      records: [],
+      errors: ["JSON dataset must be a non-empty array of observation objects."],
+      warnings: [],
+      rowCount: 0,
+      missingValues: 0,
+      duplicates: 0
+    };
+  }
+
+  const errors = [];
+  const warnings = [];
+  const records = [];
+  const seen = new Set();
+  let missingValues = 0;
+  let duplicates = 0;
+  const cadence = defaults.cadence || "monthly";
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i] || {};
+    const rawDate = String(r.date || r.periodStart || r.period_start || "").trim().slice(0, 10);
+    const rawArea = String(r.district || r.area || "").trim();
+    const rawCases = r.cases;
+
+    if (!rawDate || !rawArea || rawCases === undefined || rawCases === null || rawCases === "") {
+      missingValues += 1;
+      errors.push(`Record ${i + 1}: missing date, district/area, or cases.`);
+      continue;
+    }
+    if (!isValidIsoDate(rawDate)) {
+      errors.push(`Record ${i + 1}: invalid ISO date '${rawDate}' (expected YYYY-MM-DD).`);
+      continue;
+    }
+    const cases = Number(rawCases);
+    if (!Number.isFinite(cases) || cases < 0) {
+      errors.push(`Record ${i + 1}: cases must be a non-negative number.`);
+      continue;
+    }
+    const deaths = r.deaths !== undefined && r.deaths !== null && r.deaths !== "" ? Number(r.deaths) : null;
+    if (deaths !== null && (!Number.isFinite(deaths) || deaths < 0)) {
+      errors.push(`Record ${i + 1}: deaths must be a non-negative number when provided.`);
+      continue;
+    }
+    const inc = r.incidencePer100k !== undefined && r.incidencePer100k !== null && r.incidencePer100k !== ""
+      ? Number(r.incidencePer100k)
+      : null;
+
+    const diseaseName = r.disease || r.condition || defaults.defaultDiseaseName || "Unspecified Infectious Surveillance";
+    const diseaseSpec = resolveDiseaseSpec(diseaseName, { category: r.category || defaults.defaultCategory || "" });
+    const geo = normalizeGeography({
+      area: rawArea,
+      state: r.state || defaults.state || "",
+      district: rawArea
+    });
+
+    const dedupeKey = `${diseaseSpec.canonicalCode}|${geo.state}|${geo.district}|${rawDate}`.toLowerCase();
+    if (seen.has(dedupeKey)) {
+      duplicates += 1;
+      warnings.push(`Record ${i + 1}: duplicate observation for ${diseaseSpec.displayName} in ${geo.district} on ${rawDate} ignored.`);
+      continue;
+    }
+    seen.add(dedupeKey);
+
+    const periodStart = new Date(`${rawDate}T00:00:00.000Z`);
+    records.push({
+      diseaseSpec,
+      cityId: geo.cityId,
+      state: geo.state,
+      district: geo.district,
+      periodStart,
+      periodEnd: periodEndForCadence(periodStart, cadence),
+      cadence,
+      cases,
+      deaths,
+      incidencePer100k: Number.isFinite(inc) && inc >= 0 ? inc : null
+    });
+  }
+
+  return {
+    records,
+    errors,
+    warnings,
+    rowCount: rows.length,
+    missingValues,
+    duplicates
+  };
+}
+
+/**
  * Persists validated disease observations + dynamic DiseaseCatalog entries into PostgreSQL.
  */
 async function ingestDiseaseCsvToDb({ csvText, provenance, uploadedByUserId = null, preParsed = null }) {
@@ -359,6 +575,7 @@ async function ingestDiseaseCsvToDb({ csvText, provenance, uploadedByUserId = nu
     cadence: r.cadence,
     cases: r.cases,
     deaths: r.deaths,
+    incidencePer100k: r.incidencePer100k ?? null,
     dataTag,
     datasetSourceId: sourceRecord.id
   }));
@@ -517,11 +734,99 @@ async function ingestWhoGhoResourceJson({ filePath, moduleType, itemKey, title, 
   return { ok: true, datasetSourceId: sourceRecord.id, inserted: insertResult.count };
 }
 
+/**
+ * Retrains/re-evaluates disease models after a verified dataset update and persists
+ * validated ForecastModelRun + ForecastOutput version history records.
+ */
+async function evaluateAndPersistDiseaseModels({ datasetSourceId = null, diseaseCodes = [] } = {}) {
+  const prisma = getPrisma();
+  const { runChronologicalForecast } = require("../forecasting/timeSeriesEngine");
+  const { loadVerifiedDistrictCovariates, normalizeDistrictKey } = require("../forecasting/featureEngineering");
+
+  const where = Array.isArray(diseaseCodes) && diseaseCodes.length > 0
+    ? { disease: { canonicalCode: { in: diseaseCodes } } }
+    : {};
+
+  const rows = await prisma.diseaseSurveillanceSeries.findMany({
+    where,
+    include: { disease: true },
+    orderBy: { periodStart: "asc" }
+  });
+
+  const covariates = loadVerifiedDistrictCovariates();
+  const groups = new Map();
+  for (const r of rows) {
+    const key = `${r.disease.canonicalCode}|${r.state}|${r.district}|${r.cadence}`;
+    if (!groups.has(key)) {
+      groups.set(key, { diseaseCode: r.disease.canonicalCode, state: r.state, district: r.district, cadence: r.cadence, pts: [] });
+    }
+    const yr = String(r.periodStart.getUTCFullYear());
+    const cov = covariates.get(`${normalizeDistrictKey(r.district)}|${yr}`) || null;
+    groups.get(key).pts.push({
+      date: r.periodStart.toISOString(),
+      periodEnd: r.periodEnd.toISOString().slice(0, 10),
+      value: r.cases,
+      precipMm: cov?.rainMm ?? undefined
+    });
+  }
+
+  const runs = [];
+  for (const g of groups.values()) {
+    const fc = runChronologicalForecast(g.pts, { cadence: g.cadence });
+    const published = fc.status !== "INSUFFICIENT_HISTORY";
+    const runRec = await prisma.forecastModelRun.create({
+      data: {
+        module: "DISEASE",
+        regionKey: `${g.state}|${g.district}`,
+        targetKey: g.diseaseCode,
+        modelName: String(fc.modelName || "None").slice(0, 100),
+        baselineModel: String(fc.baselineModel || "Seasonal-Naive").slice(0, 100),
+        cadence: g.cadence,
+        status: fc.status,
+        trainPoints: fc.evaluation?.trainPoints ?? g.pts.length,
+        holdoutPoints: fc.evaluation?.holdoutPoints ?? 0,
+        trainStart: fc.evaluation?.trainStart ?? null,
+        trainEnd: fc.evaluation?.trainEnd ?? null,
+        testStart: fc.evaluation?.testStart ?? null,
+        testEnd: fc.evaluation?.testEnd ?? null,
+        mae: fc.evaluation?.mae ?? null,
+        rmse: fc.evaluation?.rmse ?? null,
+        mape: fc.evaluation?.mape ?? null,
+        mapeNote: fc.evaluation?.mapeNote ? String(fc.evaluation.mapeNote).slice(0, 180) : null,
+        baselineMae: fc.evaluation?.baselineMae ?? null,
+        baselineRmse: fc.evaluation?.baselineRmse ?? null,
+        calibrationCoverage: fc.evaluation?.calibrationCoverage ?? null,
+        limitationsJson: JSON.stringify(fc.limitations || []),
+        datasetSourceId
+      }
+    });
+
+    if (published && Array.isArray(fc.forecasts) && fc.forecasts.length > 0) {
+      await prisma.forecastOutput.createMany({
+        data: fc.forecasts.map(f => ({
+          modelRunId: runRec.id,
+          targetDate: f.targetDate,
+          horizonStep: f.horizonStep,
+          predictedValue: f.predictedValue,
+          lower80: f.lower80,
+          upper80: f.upper80,
+          baselineValue: f.baselineValue ?? null
+        })),
+        skipDuplicates: true
+      });
+    }
+    runs.push({ id: runRec.id, targetKey: g.diseaseCode, regionKey: `${g.state}|${g.district}`, modelName: fc.modelName, status: fc.status, published });
+  }
+  return { evaluatedSeriesCount: runs.length, runs };
+}
+
 module.exports = {
   parseDiseaseSurveillanceCsv,
+  parseDiseaseSurveillanceJson,
   parseKarnatakaVectorAnnualCsv,
   parseResourceDemandCsv,
   ingestDiseaseCsvToDb,
   ingestResourceCsvToDb,
-  ingestWhoGhoResourceJson
+  ingestWhoGhoResourceJson,
+  evaluateAndPersistDiseaseModels
 };

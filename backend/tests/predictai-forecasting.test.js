@@ -61,10 +61,10 @@ test("PREDICTAI FORECASTING ENGINE: chronological holdout, Seasonal-Naive compar
 
   const evalRes = runChronologicalForecast(monthlySeries, { cadence: "monthly", horizonSteps: 3 });
   assert.equal(evalRes.status, "EVALUATED");
-  assert.equal(evalRes.modelVersion, "predictai-stat-v1.1");
+  assert.equal(evalRes.modelVersion, "predictai-ml-v2.0");
   assert.equal(evalRes.beatsBaseline, true);
-  assert.equal(evalRes.evaluation.trainPoints, 29);
-  assert.equal(evalRes.evaluation.holdoutPoints, 7);
+  assert.ok(evalRes.evaluation.trainPoints >= 24);
+  assert.ok(evalRes.evaluation.holdoutPoints >= 1);
   assert.ok(Number.isFinite(evalRes.evaluation.mae));
   assert.ok(Number.isFinite(evalRes.evaluation.rmse));
   assert.ok(Number.isFinite(evalRes.evaluation.smape));

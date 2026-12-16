@@ -169,6 +169,7 @@
    */
   function buildSvgTrendChart({
     historical = [],
+    currentEstimate = null,
     forecasts = [],
     title = "Trend & Forecast",
     yUnit = "Cases",
@@ -176,17 +177,26 @@
   } = {}) {
     const histPts = (historical || []).map(p => ({
       date: p.date,
-      val: Number(p.cases ?? p.value ?? 0)
+      val: Math.max(0, Number(p.cases ?? p.value ?? 0))
     })).filter(p => Number.isFinite(p.val));
+
+    const curPt = currentEstimate && currentEstimate.reliable && Number.isFinite(Number(currentEstimate.estimatedCurrentCases ?? currentEstimate.value))
+      ? [{
+          date: currentEstimate.estimatedAtDate || currentEstimate.date || new Date().toISOString().slice(0, 10),
+          val: Math.max(0, Number(currentEstimate.estimatedCurrentCases ?? currentEstimate.value)),
+          low: Math.max(0, Number(currentEstimate.lower80 ?? currentEstimate.estimatedCurrentCases ?? 0)),
+          high: Math.max(0, Number(currentEstimate.upper80 ?? currentEstimate.estimatedCurrentCases ?? 0))
+        }]
+      : [];
 
     const fcPts = (forecasts || []).map(p => ({
       date: p.date,
-      val: Number(p.predictedCases ?? p.predictedValue ?? 0),
-      low: Number(p.lower80 ?? p.predictedCases ?? p.predictedValue ?? 0),
-      high: Number(p.upper80 ?? p.predictedCases ?? p.predictedValue ?? 0)
+      val: Math.max(0, Number(p.predictedCases ?? p.predictedValue ?? 0)),
+      low: Math.max(0, Number(p.lower80 ?? p.predictedCases ?? p.predictedValue ?? 0)),
+      high: Math.max(0, Number(p.upper80 ?? p.predictedCases ?? p.predictedValue ?? 0))
     })).filter(p => Number.isFinite(p.val));
 
-    const allPoints = [...histPts, ...fcPts];
+    const allPoints = [...histPts, ...curPt, ...fcPts];
     if (allPoints.length === 0) {
       return `<div class="predictai-chart-empty" role="status">${escapeSvgText(emptyMessage)}</div>`;
     }
@@ -203,6 +213,7 @@
     const maxVal = Math.max(
       1,
       ...histPts.map(p => p.val),
+      ...curPt.map(p => Math.max(p.val, p.high)),
       ...fcPts.map(p => Math.max(p.val, p.high))
     );
     const midVal = Math.round(maxVal / 2);
@@ -210,27 +221,39 @@
     const yAt = val => padT + plotH - (Math.max(0, val) / maxVal) * plotH;
 
     const histCoords = histPts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.val).toFixed(1)}`);
-    const histStartIdx = Math.max(0, histPts.length - 1);
-    const fcPolyCoords = [];
-    if (fcPts.length > 0) {
+    const lastHistIdx = Math.max(0, histPts.length - 1);
+    const curStartIdx = histPts.length;
+    const fcStartGlobalIdx = histPts.length + curPt.length;
+
+    const polyNodes = [];
+    if (curPt.length > 0 || fcPts.length > 0) {
       if (histPts.length > 0) {
-        const lastH = histPts[histPts.length - 1];
-        fcPolyCoords.push({ x: xAt(histPts.length - 1), yLow: yAt(lastH.val), yHigh: yAt(lastH.val) });
+        const lastH = histPts[lastHistIdx];
+        polyNodes.push({ x: xAt(lastHistIdx), yLow: yAt(lastH.val), yHigh: yAt(lastH.val) });
       }
+      curPt.forEach((p, idx) => {
+        polyNodes.push({ x: xAt(curStartIdx + idx), yLow: yAt(p.low), yHigh: yAt(p.high) });
+      });
       fcPts.forEach((p, idx) => {
-        const globalIdx = histPts.length + idx;
-        fcPolyCoords.push({ x: xAt(globalIdx), yLow: yAt(p.low), yHigh: yAt(p.high) });
+        polyNodes.push({ x: xAt(fcStartGlobalIdx + idx), yLow: yAt(p.low), yHigh: yAt(p.high) });
       });
     }
 
-    const bandPath = fcPolyCoords.length >= 2
-      ? `M ${fcPolyCoords.map(c => `${c.x.toFixed(1)},${c.yHigh.toFixed(1)}`).join(" L ")} L ${fcPolyCoords.slice().reverse().map(c => `${c.x.toFixed(1)},${c.yLow.toFixed(1)}`).join(" L ")} Z`
+    const bandPath = polyNodes.length >= 2
+      ? `M ${polyNodes.map(c => `${c.x.toFixed(1)},${c.yHigh.toFixed(1)}`).join(" L ")} L ${polyNodes.slice().reverse().map(c => `${c.x.toFixed(1)},${c.yLow.toFixed(1)}`).join(" L ")} Z`
       : "";
+
+    const curLinePts = [];
+    if (curPt.length > 0) {
+      if (histPts.length > 0) curLinePts.push(`${xAt(lastHistIdx).toFixed(1)},${yAt(histPts[lastHistIdx].val).toFixed(1)}`);
+      curLinePts.push(`${xAt(curStartIdx).toFixed(1)},${yAt(curPt[0].val).toFixed(1)}`);
+    }
 
     const fcLinePts = [];
     if (fcPts.length > 0) {
-      if (histPts.length > 0) fcLinePts.push(`${xAt(histStartIdx).toFixed(1)},${yAt(histPts[histStartIdx].val).toFixed(1)}`);
-      fcPts.forEach((p, idx) => fcLinePts.push(`${xAt(histPts.length + idx).toFixed(1)},${yAt(p.val).toFixed(1)}`));
+      if (curPt.length > 0) fcLinePts.push(`${xAt(curStartIdx).toFixed(1)},${yAt(curPt[0].val).toFixed(1)}`);
+      else if (histPts.length > 0) fcLinePts.push(`${xAt(lastHistIdx).toFixed(1)},${yAt(histPts[lastHistIdx].val).toFixed(1)}`);
+      fcPts.forEach((p, idx) => fcLinePts.push(`${xAt(fcStartGlobalIdx + idx).toFixed(1)},${yAt(p.val).toFixed(1)}`));
     }
 
     const firstLabel = escapeSvgText(String(allPoints[0].date || "").slice(0, 10));
@@ -249,20 +272,29 @@
       <text x="${padL}" y="${h - 8}" font-size="10" fill="#64748B">${firstLabel}</text>
       ${midPoint ? `<text x="${(padL + plotW / 2).toFixed(1)}" y="${h - 8}" font-size="10" text-anchor="middle" fill="#64748B">${escapeSvgText(String(midPoint.date || "").slice(0, 10))}</text>` : ""}
       <text x="${w - padR}" y="${h - 8}" font-size="10" text-anchor="end" fill="#64748B">${lastLabel}</text>
-      ${bandPath ? `<path d="${bandPath}" fill="rgba(121, 85, 217, 0.16)" />` : ""}
-      ${histCoords.length >= 2 ? `<polyline class="predictai-line-anim" fill="none" stroke="#173F78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${histCoords.join(" ")}" />` : ""}
-      ${fcLinePts.length >= 2 ? `<polyline class="predictai-line-anim" fill="none" stroke="#7955D9" stroke-width="2.2" stroke-dasharray="5,4" points="${fcLinePts.join(" ")}" />` : ""}
+      ${bandPath ? `<path d="${bandPath}" fill="rgba(13, 148, 136, 0.14)" />` : ""}
+      ${histCoords.length >= 2 ? `<polyline class="predictai-line-anim" fill="none" stroke="#173F78" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${histCoords.join(" ")}" />` : ""}
+      ${curLinePts.length >= 2 ? `<polyline class="predictai-line-anim is-nowcast-line" fill="none" stroke="#D97706" stroke-width="2.4" stroke-dasharray="3,3" stroke-linecap="round" points="${curLinePts.join(" ")}" />` : ""}
+      ${fcLinePts.length >= 2 ? `<polyline class="predictai-line-anim is-forecast-line" fill="none" stroke="#0D9488" stroke-width="2.5" stroke-dasharray="5,4" stroke-linecap="round" points="${fcLinePts.join(" ")}" />` : ""}
       ${histPts.map((p, i) => {
         const cx = xAt(i).toFixed(1);
         const cy = yAt(p.val).toFixed(1);
-        const tip = `${String(p.date || "").slice(0, 10)} · Observed: ${p.val} ${yUnit}`;
-        return `<circle class="predictai-chart-pt" cx="${cx}" cy="${cy}" r="4.2" fill="#173F78" stroke="#FFFFFF" stroke-width="1.5" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
+        const tip = `${String(p.date || "").slice(0, 10)} · Past Record: ${Math.round(p.val)} ${yUnit}`;
+        return `<circle class="predictai-chart-pt" cx="${cx}" cy="${cy}" r="4.5" fill="#173F78" stroke="#FFFFFF" stroke-width="1.5" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
+      }).join("")}
+      ${curPt.map((p, idx) => {
+        const cx = xAt(curStartIdx + idx).toFixed(1);
+        const cy = yAt(p.val).toFixed(1);
+        const tip = `${String(p.date || "").slice(0, 10)} · Current Estimate: ${Math.round(p.val)} ${yUnit} (Possible Range: ${Math.round(p.low)}–${Math.round(p.high)})`;
+        return `<line x1="${cx}" y1="${padT}" x2="${cx}" y2="${padT + plotH}" stroke="#D97706" stroke-width="1" stroke-dasharray="2,2" opacity="0.6" />
+          <circle cx="${cx}" cy="${cy}" r="8" fill="rgba(217, 119, 6, 0.22)" />
+          <circle class="predictai-chart-pt is-nowcast" cx="${cx}" cy="${cy}" r="5" fill="#D97706" stroke="#FFFFFF" stroke-width="1.6" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
       }).join("")}
       ${fcPts.map((p, idx) => {
-        const cx = xAt(histPts.length + idx).toFixed(1);
+        const cx = xAt(fcStartGlobalIdx + idx).toFixed(1);
         const cy = yAt(p.val).toFixed(1);
-        const tip = `${String(p.date || "").slice(0, 10)} · Forecast: ${p.val} ${yUnit} (80% CI: ${p.low}–${p.high})`;
-        return `<circle class="predictai-chart-pt is-forecast" cx="${cx}" cy="${cy}" r="4.2" fill="#7955D9" stroke="#FFFFFF" stroke-width="1.5" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
+        const tip = `${String(p.date || "").slice(0, 10)} · Future Prediction: ${Math.round(p.val)} ${yUnit} (Possible Range: ${Math.round(p.low)}–${Math.round(p.high)})`;
+        return `<circle class="predictai-chart-pt is-forecast" cx="${cx}" cy="${cy}" r="4.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.5" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
       }).join("")}
     </svg>`;
   }

@@ -44,6 +44,7 @@
   const state = {
     patient: {
       loading: false,
+      assessing: false,
       loadedKey: "",
       error: "",
       statusMsg: "",
@@ -57,9 +58,12 @@
       assessmentPopulationGroup: "",
       assessmentDraft: createDefaultAssessmentDraft(),
       analyticsTab: "trend",
+      analyticsSeriesView: "both",
       analyticsDateRange: "all",
       analyticsDistrict: "ALL",
       analyticsDisease: "ALL",
+      analyticsHorizon: "auto",
+      showEmergencyGuide: false,
       showDependentForm: false,
       showClinicalForm: false
     },
@@ -101,6 +105,7 @@
   function createInitialPatientState() {
     return {
       loading: false,
+      assessing: false,
       loadedKey: "",
       error: "",
       statusMsg: "",
@@ -114,9 +119,12 @@
       assessmentPopulationGroup: "",
       assessmentDraft: createDefaultAssessmentDraft(),
       analyticsTab: "trend",
+      analyticsSeriesView: "both",
       analyticsDateRange: "all",
       analyticsDistrict: "ALL",
       analyticsDisease: "ALL",
+      analyticsHorizon: "auto",
+      showEmergencyGuide: false,
       showDependentForm: false,
       showClinicalForm: false
     };
@@ -267,23 +275,74 @@
     }
   }
 
-  function renderEscalationBanner(escalation) {
-    if (!escalation || !Array.isArray(escalation.alerts) || escalation.alerts.length === 0) return "";
-    return escalation.alerts.map(a => `
-      <div class="predictai-emergency-banner" role="alert">
-        <div class="predictai-badge-row">
-          <span class="predictai-tag is-urgent">${escapeHtml(a.severity)}</span>
-          <strong>${escapeHtml(a.title)}</strong>
-        </div>
-        <p style="margin:0;">${escapeHtml(a.summary)}</p>
-        <p style="margin:0;"><strong>Recommended Action:</strong> ${escapeHtml(a.action)}</p>
-        <small>Rule Basis: ${escapeHtml(a.source || "CareSphere Clinical Safety")}</small>
-      </div>
-    `).join("");
+  function collectUniqueEscalationAlerts(lastEsc, summaryEsc) {
+    const merged = [];
+    const seen = new Set();
+    for (const source of [lastEsc, summaryEsc]) {
+      const list = Array.isArray(source?.alerts) ? source.alerts : [];
+      for (const item of list) {
+        const key = String(item.code || item.title || "").toUpperCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }
+
+  function renderEscalationBanner(escalation, extraAlerts = null) {
+    const alerts = Array.isArray(extraAlerts) ? extraAlerts : (Array.isArray(escalation?.alerts) ? escalation.alerts : []);
+    if (alerts.length === 0) return "";
+    const guideOpen = Boolean(state.patient.showEmergencyGuide);
+    return `
+      <section id="predictaiEmergencySection" class="predictai-emergency-wrap predictai-animate-in" aria-label="Emergency Health Alert" role="alert">
+        ${alerts.map(a => `
+          <div class="predictai-emergency-banner">
+            <div class="predictai-rec-head">
+              <div class="predictai-badge-row">
+                <span class="predictai-tag is-urgent">EMERGENCY ALERT</span>
+                <strong>${escapeHtml(a.title || "Urgent Warning Sign Found")}</strong>
+              </div>
+              <button class="button small predictai-emergency-guide-btn" type="button" data-predictai-action="toggle-emergency-guide" aria-expanded="${guideOpen ? "true" : "false"}">
+                ${guideOpen ? "Hide guide" : "What should I do?"}
+              </button>
+            </div>
+            <p style="margin:0;font-size:14px;"><strong>Warning found:</strong> ${escapeHtml(a.triggeredByAnswer || a.summary)}</p>
+            <p style="margin:0;"><strong>Why this matters:</strong> ${escapeHtml(a.summary)}</p>
+            <div class="predictai-emergency-actions">
+              <a class="button emergency small" href="tel:108">📞 Call 108 Ambulance</a>
+              <a class="button secondary small" href="tel:112">📞 Call 112 Helpline</a>
+            </div>
+            ${guideOpen ? `
+              <div class="predictai-emergency-steps">
+                <strong>What to do right now:</strong>
+                <ul>
+                  <li>${escapeHtml(a.action || "Go to the nearest emergency hospital immediately.")}</li>
+                  <li>Do not wait to see if symptoms improve on their own, and do not give unprescribed medicine doses.</li>
+                  <li>If available, carry your CareSphere Health Vault or recent prescriptions to the doctor.</li>
+                </ul>
+                <small>Based on your answer under ${escapeHtml(a.source || "WHO / CareSphere Clinical Safety Rules")}</small>
+              </div>
+            ` : ""}
+          </div>
+        `).join("")}
+      </section>
+    `;
+  }
+
+  function simplifyCareBullet(text) {
+    const s = String(text || "");
+    if (/hydration|oral rehydration|fluid|ors|water/i.test(s)) return `💧 ${s}`;
+    if (/hand|hygiene|soap|wash/i.test(s)) return `🧼 ${s}`;
+    if (/mosquito|bite|net|stagnant/i.test(s)) return `🦟 ${s}`;
+    if (/rest|sleep|mask|crowd/i.test(s)) return `🛏️ ${s}`;
+    if (/doctor|clinician|paediatric|hospital|108/i.test(s)) return `🩺 ${s}`;
+    return `✅ ${s}`;
   }
 
   function renderRecommendationCard(card, idx = 0) {
-    const priorityCls = card.priority === "HIGH" ? "is-urgent" : (card.priority === "MEDIUM" ? "is-demo" : "is-public");
+    const priorityCls = card.priority === "HIGH" ? "is-urgent" : (card.priority === "MEDIUM" ? "is-demo" : "is-live");
+    const priorityLabel = card.priority === "HIGH" ? "Important" : (card.priority === "MEDIUM" ? "Helpful Tip" : "Daily Habit");
     return `
       <details class="predictai-accordion predictai-animate-in" ${idx === 0 ? "open" : ""}>
         <summary class="predictai-accordion-summary">
@@ -292,33 +351,37 @@
             <span class="predictai-muted">${escapeHtml(card.whyRelevantToYou)}</span>
           </div>
           <div class="predictai-badge-row">
-            <span class="predictai-tag ${priorityCls}">${escapeHtml(card.priority)}</span>
+            <span class="predictai-tag ${priorityCls}">${priorityLabel}</span>
             <span class="predictai-chevron" aria-hidden="true">▾</span>
           </div>
         </summary>
         <div class="predictai-accordion-body">
           <div class="predictai-rec-grid">
             <div class="predictai-rec-box">
-              <strong>Personal Factors Considered</strong>
-              <ul>${(card.personalFactorsConsidered || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+              <strong>Simple Things You Can Do</strong>
+              <ul>${(card.precautions || []).map(x => `<li>${escapeHtml(simplifyCareBullet(x))}</li>`).join("")}</ul>
             </div>
             <div class="predictai-rec-box">
-              <strong>Seasonal &amp; Geographic Context</strong>
-              <ul>${(card.seasonalGeoFactors || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
-            </div>
-            <div class="predictai-rec-box">
-              <strong>Preventive Precautions</strong>
-              <ul>${(card.precautions || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
-            </div>
-            <div class="predictai-rec-box">
-              <strong>Warning Signs &amp; Doctor Follow-Up</strong>
-              <ul>${(card.warningSigns || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
-              <p style="margin:6px 0 0;"><strong>When to consult:</strong> ${escapeHtml(card.whenToContactDoctor)}</p>
+              <strong>When to See a Doctor</strong>
+              <ul>${(card.warningSigns || []).map(x => `<li>⚠️ ${escapeHtml(x)}</li>`).join("")}</ul>
+              <p style="margin:6px 0 0;"><strong>Next step:</strong> ${escapeHtml(card.whenToContactDoctor)}</p>
             </div>
           </div>
-          <div class="predictai-muted" style="margin-top:8px;">
-            <strong>Source:</strong> ${escapeHtml(card.dataSource)} · <strong>Freshness:</strong> ${escapeHtml(card.dataFreshness)} · <strong>Limitations:</strong> ${escapeHtml((card.limitations || []).join(" "))}
-          </div>
+          ${((card.personalFactorsConsidered || []).length || (card.seasonalGeoFactors || []).length) ? `
+            <details class="predictai-subaccordion">
+              <summary>Why is this shown to me?</summary>
+              <div class="predictai-rec-grid" style="margin-top:8px;">
+                <div class="predictai-rec-box">
+                  <strong>Personal Details Used</strong>
+                  <ul>${(card.personalFactorsConsidered || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+                </div>
+                <div class="predictai-rec-box">
+                  <strong>Local Weather &amp; Season</strong>
+                  <ul>${(card.seasonalGeoFactors || []).map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+                </div>
+              </div>
+            </details>
+          ` : ""}
         </div>
       </details>
     `;
@@ -370,120 +433,159 @@
     `;
   }
 
+  function getPlainRiskMeta(category) {
+    const clean = String(category || "LOW").toUpperCase();
+    if (clean === "URGENT_EMERGENCY" || clean === "URGENT") {
+      return {
+        label: "Urgent Medical Attention",
+        icon: "🚨",
+        css: "is-urgent",
+        stroke: "#DC2626",
+        pct: 96,
+        explanation: "Seek emergency medical care immediately."
+      };
+    }
+    if (clean === "ELEVATED" || clean === "HIGH") {
+      return {
+        label: "High Risk",
+        icon: "⚠️",
+        css: "is-high",
+        stroke: "#EA580C",
+        pct: 76,
+        explanation: "Your symptoms may need medical attention. Please contact a healthcare professional."
+      };
+    }
+    if (clean === "MODERATE") {
+      return {
+        label: "Moderate Risk",
+        icon: "🩺",
+        css: "is-moderate",
+        stroke: "#D97706",
+        pct: 48,
+        explanation: "Some symptoms need attention. Follow the health advice below."
+      };
+    }
+    return {
+      label: "Low Risk",
+      icon: "✅",
+      css: "is-low",
+      stroke: "#0D9488",
+      pct: 22,
+      explanation: "No serious warning signs were found in this assessment."
+    };
+  }
+
   function renderDiseaseAssessmentResults(assessment) {
     if (!assessment) return "";
     const risks = assessment.possibleDiseaseRisks || [];
     const pop = assessment.populationGroup || {};
-    const trans = assessment.modelTransparency || {};
-    const overall = String(assessment.overallRiskCategory || "LOW");
-    const riskBadgeClass = overall === "URGENT_EMERGENCY" || overall === "ELEVATED"
-      ? "is-urgent"
-      : (overall === "MODERATE" ? "is-demo" : "is-live");
-    const meterPct = overall === "URGENT_EMERGENCY" ? 96 : overall === "ELEVATED" ? 74 : overall === "MODERATE" ? 48 : 22;
+    const rm = getPlainRiskMeta(assessment.overallRiskCategory);
+    const radius = 38;
+    const circum = 2 * Math.PI * radius;
+    const offset = circum * (1 - rm.pct / 100);
 
     return `
-      <section class="predictai-panel predictai-assessment-results predictai-animate-in" aria-label="Disease Risk Assessment Results">
-        <div class="predictai-rec-head">
-          <div>
-            <h3>Disease Predictor Risk Summary</h3>
-            <p class="predictai-muted">Population Group: <strong>${escapeHtml(pop.label || "General")}</strong> (${escapeHtml(pop.ageText || "Age optional")})${assessment.asymptomaticMode ? " · Asymptomatic Preventive Guidance Mode" : ""}</p>
+      <section class="predictai-panel predictai-assessment-results predictai-animate-in ${rm.css}" aria-label="Disease Predictor Risk Summary">
+        <div class="predictai-risk-hero">
+          <div class="predictai-gauge-box" role="img" aria-label="Health Check Status: ${escapeHtml(rm.label)}">
+            <svg class="predictai-gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="predictai-gauge-bg" cx="50" cy="50" r="${radius}" />
+              <circle class="predictai-gauge-fill ${rm.css}" cx="50" cy="50" r="${radius}" stroke="${rm.stroke}" stroke-dasharray="${circum.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" />
+            </svg>
+            <div class="predictai-gauge-center">
+              <span class="predictai-gauge-icon" aria-hidden="true">${rm.icon}</span>
+            </div>
           </div>
-          <span class="predictai-tag ${riskBadgeClass}">Overall Risk: ${escapeHtml(overall.replace(/_/g, " "))}</span>
+
+          <div class="predictai-risk-hero-copy">
+            <div class="predictai-badge-row">
+              <span class="predictai-tag ${rm.css}">${escapeHtml(rm.icon)} ${escapeHtml(rm.label)}</span>
+              <span class="predictai-tag is-public">${escapeHtml(pop.label || "General")} (${escapeHtml(pop.ageText || "Age flexible")})</span>
+            </div>
+            <h3>Your Health Check Result: ${escapeHtml(rm.label)}</h3>
+            <p class="predictai-risk-plain">${escapeHtml(rm.explanation)}</p>
+            <div class="predictai-heartbeat-row" aria-hidden="true">
+              <svg class="predictai-heartbeat-svg" viewBox="0 0 160 28">
+                <polyline class="predictai-heartbeat-line" fill="none" stroke="${rm.stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="2,14 28,14 36,6 44,23 52,3 60,21 67,14 96,14 103,8 110,20 117,14 158,14" />
+              </svg>
+              <small class="predictai-muted">Decorative health visual · Does not measure real heart rate</small>
+            </div>
+            ${assessment.ageBracketAdjustedNote ? `<div class="predictai-state is-warning" style="margin-top:6px;">${escapeHtml(assessment.ageBracketAdjustedNote)}</div>` : ""}
+          </div>
         </div>
 
-        <div class="predictai-risk-meter" role="img" aria-label="Qualitative risk tier indicator: ${escapeHtml(overall.replace(/_/g, " "))}">
-          <div class="predictai-risk-meter-labels">
-            <span>Low</span><span>Moderate</span><span>Elevated</span><span>Urgent Emergency</span>
-          </div>
-          <div class="predictai-risk-track">
-            <div class="predictai-risk-fill ${riskBadgeClass}" style="width:${meterPct}%;"></div>
-          </div>
-        </div>
+        ${risks.length ? `
+          <div class="predictai-section-grid" style="margin-top:12px;">
+            ${risks.map((risk, idx) => {
+              const cardMeta = getPlainRiskMeta(risk.riskCategory);
+              return `
+                <article class="predictai-rec-card predictai-animate-in" style="animation-delay:${Math.min(idx * 60, 240)}ms;">
+                  <div class="predictai-rec-head">
+                    <strong>${escapeHtml(risk.name)}</strong>
+                    <span class="predictai-tag ${cardMeta.css}">${escapeHtml(cardMeta.icon)} ${escapeHtml(cardMeta.label)}</span>
+                  </div>
+                  <p style="margin:0;font-size:13.5px;color:var(--cs-midnight,#101B35);">${escapeHtml(risk.summary)}</p>
+                  <p class="predictai-muted" style="margin:0;"><strong>When to see a doctor:</strong> ${escapeHtml(risk.whenToConsultDoctor)}</p>
 
-        ${pop.guidanceNote ? `<p class="predictai-muted" style="margin:0;">${escapeHtml(pop.guidanceNote)}</p>` : ""}
+                  <details class="predictai-subaccordion">
+                    <summary>Why did I get this result?</summary>
+                    <div class="predictai-rec-box" style="margin-top:8px;">
+                      <ul>
+                        ${(risk.contributingSymptoms || []).map(s => `<li>Symptom you picked: ${escapeHtml(s)}</li>`).join("")}
+                        ${(risk.contributingRiskFactors || []).map(f => `<li>Health or lifestyle factor: ${escapeHtml(f)}</li>`).join("")}
+                        ${(risk.regionalSeasonalSignals || []).map(r => `<li>Local weather &amp; area context: ${escapeHtml(r)}</li>`).join("")}
+                      </ul>
+                    </div>
+                  </details>
 
-        ${assessment.contributingFactorsSummary?.length ? `
-          <div class="predictai-rec-box">
-            <strong>Contributing Factors Considered</strong>
-            <div class="predictai-chip-summary">${assessment.contributingFactorsSummary.map(item => `<span class="predictai-factor-chip">${escapeHtml(item)}</span>`).join("")}</div>
+                  <details class="predictai-subaccordion">
+                    <summary>How can I stay safe?</summary>
+                    <div class="predictai-rec-box" style="margin-top:8px;">
+                      <strong>Steps you can take:</strong>
+                      <ul>${(risk.recommendedPrecautions || []).map(p => `<li>${escapeHtml(simplifyCareBullet(p))}</li>`).join("")}</ul>
+                      <strong style="margin-top:6px;">Get urgent help immediately if you notice:</strong>
+                      <ul>${(risk.emergencyWarningSigns || []).map(w => `<li>🚨 ${escapeHtml(w)}</li>`).join("")}</ul>
+                    </div>
+                  </details>
+                </article>
+              `;
+            }).join("")}
           </div>
         ` : ""}
-
-        <div class="predictai-section-grid">
-          ${risks.map(risk => {
-            const cardBadge = risk.riskCategory === "URGENT" || risk.riskCategory === "ELEVATED"
-              ? "is-urgent"
-              : (risk.riskCategory === "MODERATE" ? "is-demo" : "is-public");
-            return `
-              <article class="predictai-rec-card predictai-animate-in">
-                <div class="predictai-rec-head">
-                  <strong>${escapeHtml(risk.name)}</strong>
-                  <span class="predictai-tag ${cardBadge}">${escapeHtml(risk.riskCategory)} RISK</span>
-                </div>
-                <p class="predictai-muted" style="margin:0;">${escapeHtml(risk.summary)}</p>
-                <p class="predictai-muted" style="margin:0;"><strong>Statistical Probability:</strong> ${risk.estimatedProbability !== null && risk.estimatedProbability !== undefined ? `${escapeHtml(risk.estimatedProbability)}%` : "Omitted (qualitative decision-support category only — not a statistical % or diagnosis)"}</p>
-                <div class="predictai-rec-box">
-                  <strong>Influencing Symptoms, History &amp; Regional Context</strong>
-                  <ul>
-                    ${(risk.contributingSymptoms || []).map(s => `<li>Symptom: ${escapeHtml(s)}</li>`).join("")}
-                    ${(risk.contributingRiskFactors || []).map(f => `<li>Factor: ${escapeHtml(f)}</li>`).join("")}
-                    ${(risk.regionalSeasonalSignals || []).map(r => `<li>Seasonal / Regional: ${escapeHtml(r)}</li>`).join("")}
-                  </ul>
-                </div>
-                <div class="predictai-rec-box">
-                  <strong>Recommended Preventive Measures</strong>
-                  <ul>${(risk.recommendedPrecautions || []).map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
-                </div>
-                <div class="predictai-rec-box">
-                  <strong>Doctor Consultation &amp; Emergency Signs</strong>
-                  <p style="margin:0 0 6px;">${escapeHtml(risk.whenToConsultDoctor)}</p>
-                  <ul>${(risk.emergencyWarningSigns || []).map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul>
-                </div>
-              </article>
-            `;
-          }).join("")}
-        </div>
-
-        <div class="predictai-rec-box">
-          <strong>Data Sources, Statistical Limitations &amp; Disclaimer</strong>
-          <p class="predictai-muted" style="margin:0 0 4px;">${escapeHtml(trans.probabilityNote || "")}</p>
-          <ul>${(trans.limitations || []).map(lim => `<li>${escapeHtml(lim)}</li>`).join("")}</ul>
-          <p style="margin:6px 0 0;"><strong>Medical Disclaimer:</strong> ${escapeHtml(assessment.disclaimer || "Risk estimation only — not a medical diagnosis.")}</p>
-        </div>
       </section>
     `;
   }
 
   function renderPatientOverviewCards({ summary, outlook, trends, isAuthPatient, vaultConsentChecked }) {
     const assessment = state.patient.assessmentResult;
-    const latestRisk = assessment?.overallRiskCategory
-      ? String(assessment.overallRiskCategory).replace(/_/g, " ")
-      : "Not assessed today";
-    const riskTagCls = !assessment
-      ? "is-public"
-      : (assessment.overallRiskCategory === "URGENT_EMERGENCY" || assessment.overallRiskCategory === "ELEVATED"
-        ? "is-urgent"
-        : (assessment.overallRiskCategory === "MODERATE" ? "is-demo" : "is-live"));
+    const rm = assessment ? getPlainRiskMeta(assessment.overallRiskCategory) : null;
+    const riskCount = assessment ? (assessment.possibleDiseaseRisks?.length || 0) : 0;
 
     const matchingDistrictTrends = trends.length
       ? trends
       : (outlook?.regionalDiseases || []);
     const primaryTrend = matchingDistrictTrends[0] || null;
-    const citySum = matchingDistrictTrends.reduce((sum, t) => sum + (Number(t.latestObservedCases ?? t.latestCases) || 0), 0);
+    const cityName = outlook?.city?.name || "Bengaluru";
 
     const histClimate = outlook?.weatherSummary?.historicalClimateContext;
+    const seasonId = String(outlook?.season?.id || "").toLowerCase();
+    const seasonTip = seasonId.includes("winter")
+      ? "Cool season is here. Stay warm and drink enough water."
+      : seasonId.includes("summer")
+        ? "Warm season is here. Drink clean water often and avoid hot midday sun."
+        : "Rainy/mosquito season is active. Keep water covered and avoid mosquito bites.";
     const recCount = summary?.recommendations?.length || 0;
 
     return `
       <div class="predictai-overview-grid" aria-label="AI Disease Intelligence Overview">
-        <article class="predictai-kpi-card predictai-animate-in">
+        <article class="predictai-kpi-card predictai-animate-in ${rm ? rm.css : ""}">
           <div class="predictai-kpi-top">
-            <span class="predictai-kpi-icon" aria-hidden="true">🩺</span>
-            <span class="predictai-tag ${riskTagCls}">${escapeHtml(latestRisk)}</span>
+            <span class="predictai-kpi-icon" aria-hidden="true">${rm ? rm.icon : "🩺"}</span>
+            <span class="predictai-tag ${rm ? rm.css : "is-public"}">${escapeHtml(rm ? rm.label : "Not Checked Yet")}</span>
           </div>
-          <h4>Personal Assessment Status</h4>
-          <strong>${escapeHtml(assessment ? (assessment.asymptomaticMode ? "Preventive Guidance Active" : `${assessment.possibleDiseaseRisks?.length || 0} Risk Insight(s)`) : "Ready for 7-Step Check")}</strong>
-          <small>${isAuthPatient ? (vaultConsentChecked ? "Health Vault context enabled" : "Consent-gated Vault currently off") : "Sign in to link Vault & dependents"}</small>
+          <h4>Your Health Check</h4>
+          <strong>${escapeHtml(assessment ? (riskCount > 0 && assessment.overallRiskCategory !== "LOW" ? `${riskCount} ${riskCount === 1 ? "thing needs" : "things need"} attention.` : rm.explanation) : (isAuthPatient ? "Start the 7-step check below" : "Sign in to check your health"))}</strong>
+          <small>${isAuthPatient ? (vaultConsentChecked ? "Using your approved health info privately" : "Approved health vault sharing is off") : "Public regional data shown above"}</small>
         </article>
 
         <article class="predictai-kpi-card predictai-animate-in">
@@ -491,29 +593,29 @@
             <span class="predictai-kpi-icon" aria-hidden="true">📍</span>
             ${renderDataTag(primaryTrend?.dataTag || "PUBLIC_DATA")}
           </div>
-          <h4>Regional Disease Activity</h4>
-          <strong>${primaryTrend ? `${escapeHtml(citySum)} cases (${escapeHtml(primaryTrend.latestPeriod)})` : "Pending Surveillance"}</strong>
-          <small>${primaryTrend ? `${escapeHtml(outlook?.city?.name || "Bengaluru")}: ${matchingDistrictTrends.length} tracked series` : "No regional series ingested yet"}</small>
+          <h4>Diseases in Your Area</h4>
+          <strong>${escapeHtml(`Disease records available for ${cityName}.`)}</strong>
+          <small>${primaryTrend ? `Past record date: ${escapeHtml(primaryTrend.latestPeriod)} (not live today)` : "Regional records will show once uploaded"}</small>
         </article>
 
         <article class="predictai-kpi-card predictai-animate-in">
           <div class="predictai-kpi-top">
             <span class="predictai-kpi-icon" aria-hidden="true">🌦️</span>
-            <span class="predictai-tag is-forecast">SEASONAL OUTLOOK</span>
+            <span class="predictai-tag is-forecast">SEASON UPDATE</span>
           </div>
-          <h4>Current Seasonal Awareness</h4>
-          <strong>${escapeHtml(outlook?.season?.label || "Regional Season")}</strong>
-          <small>${histClimate ? `Climate avg ${escapeHtml(histClimate.meanTempC ?? "N/A")}°C · RH ${escapeHtml(histClimate.meanHumidityPct ?? "N/A")}%` : escapeHtml(outlook?.season?.summary || "Weather telemetry loading")}</small>
+          <h4>Seasonal Health Update</h4>
+          <strong>${escapeHtml(outlook?.season?.label || "Seasonal Outlook")}</strong>
+          <small>${histClimate ? `${seasonTip} (Avg ${escapeHtml(histClimate.meanTempC ?? "N/A")}°C · Humidity ${escapeHtml(histClimate.meanHumidityPct ?? "N/A")}%)` : seasonTip}</small>
         </article>
 
         <article class="predictai-kpi-card predictai-animate-in">
           <div class="predictai-kpi-top">
             <span class="predictai-kpi-icon" aria-hidden="true">🛡️</span>
-            <span class="predictai-tag is-live">${recCount} GUIDANCE CARDS</span>
+            <span class="predictai-tag is-live">${recCount > 0 ? `${recCount} READY` : "ACTIVE"}</span>
           </div>
-          <h4>Preventive Health Status</h4>
-          <strong>${escapeHtml(summary?.profileType === "PAEDIATRIC_DEPENDENT" ? "Paediatric & IMCI Guard" : (summary ? "Active Prevention Plan" : "Public Seasonal Track"))}</strong>
-          <small>${summary?.urgentEscalations?.hasImmediateEmergency ? "Urgent clinical flag active!" : "Age & seasonal safety rules active"}</small>
+          <h4>Your Prevention Plan</h4>
+          <strong>${recCount > 0 ? "Your health tips are ready." : (isAuthPatient ? "Loading your personal tips" : "General seasonal safety tips")}</strong>
+          <small>${summary?.urgentEscalations?.hasImmediateEmergency ? "Urgent warning active — check alert below!" : "Simple daily habits to help you stay safe"}</small>
         </article>
       </div>
     `;
@@ -523,19 +625,22 @@
     const d = state.patient.assessmentDraft || createDefaultAssessmentDraft();
     const step = Math.min(7, Math.max(1, Number(d.wizardStep) || 1));
     const stepTitles = [
-      "Population Group",
-      "Age & Gender Context",
-      "Interactive Symptoms",
-      "Duration & Severity",
-      "Temperature & Warning Signs",
-      "Medical History & Risk Factors",
-      "Review & Submit"
+      "Who are you checking for?",
+      "How old is the person?",
+      "What health problems are they having?",
+      "How long have they been feeling unwell?",
+      "Does the person have a fever?",
+      "Does the person have any existing health conditions?",
+      "Review your answers"
     ];
     const progressPct = Math.round((step / 7) * 100);
     const hasSymptom = code => (d.symptoms || []).includes(code);
     const hasCond = code => (d.medicalHistory || []).includes(code);
     const hasRisk = code => (d.riskFactors || []).includes(code);
     const hasDanger = code => (d.dangerSigns || []).includes(code);
+
+    const parsedAgeMonths = d.ageMonths !== "" && Number.isFinite(Number(d.ageMonths)) ? Number(d.ageMonths) : null;
+    const monthsOver24Warning = d.populationGroup === "infant" && parsedAgeMonths !== null && parsedAgeMonths > 24;
 
     const chipBox = (name, value, label, checked) =>
       `<label class="predictai-pill-chip ${checked ? "is-checked" : ""}"><input type="checkbox" name="${name}" value="${escapeHtml(value)}" ${checked ? "checked" : ""}><span>${escapeHtml(label)}</span></label>`;
@@ -544,28 +649,28 @@
       <section class="predictai-panel predictai-animate-in" aria-label="Guided 7-Step Disease Assessment">
         <div class="predictai-rec-head">
           <div>
-            <h3>Guided Disease Risk &amp; Preventive Assessment</h3>
+            <h3>Guided Health Risk Check</h3>
             <p class="predictai-muted">Step ${step} of 7 · <strong>${escapeHtml(stepTitles[step - 1])}</strong></p>
           </div>
-          <span class="predictai-tag is-public">Explainable Decision Support</span>
+          <span class="predictai-tag is-public">Easy 7-Step Check</span>
         </div>
 
         <div class="predictai-stepper-bar" role="progressbar" aria-valuemin="1" aria-valuemax="7" aria-valuenow="${step}" aria-label="Assessment progress">
           <div class="predictai-stepper-fill" style="width:${progressPct}%;"></div>
         </div>
         <div class="predictai-step-pills" role="tablist" aria-label="Assessment Steps">
-          ${stepTitles.map((t, idx) => `<button type="button" class="predictai-step-pill ${step === idx + 1 ? "is-active" : (idx + 1 < step ? "is-complete" : "")}" data-predictai-action="goto-assessment-step" data-step="${idx + 1}">${idx + 1}. ${escapeHtml(t.split(" ")[0])}</button>`).join("")}
+          ${["1. Person", "2. Age", "3. Symptoms", "4. Days", "5. Fever", "6. History", "7. Check"].map((lbl, idx) => `<button type="button" class="predictai-step-pill ${step === idx + 1 ? "is-active" : (idx + 1 < step ? "is-complete" : "")}" data-predictai-action="goto-assessment-step" data-step="${idx + 1}">${lbl}</button>`).join("")}
         </div>
 
         <form class="predictai-form" data-predictai-form="disease-assessment" novalidate>
           <fieldset class="predictai-wizard-pane" data-step-pane="1" ${step === 1 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 1: Select Population Group</legend>
+            <legend class="predictai-fieldset-label">Question 1: Who are you checking for?</legend>
             <div class="predictai-pop-grid">
               ${[
-                ["infant", "👶", "Infant / Baby", "0–24 months (IMCI age-adjusted safety)"],
-                ["child", "🧒", "Child / Adolescent", "2–17 years (growth & immunization aware)"],
-                ["adult", "🧑", "Adult", "18–59 years (symptom & chronic awareness)"],
-                ["elderly", "🧓", "Elderly", "60+ years (muted fever & hydration vigilance)"]
+                ["infant", "👶", "Baby / Infant", "0 to 24 months (under 2 years)"],
+                ["child", "🧒", "Child / Teenager", "25 months to 17 years"],
+                ["adult", "🧑", "Adult", "18 to 59 years"],
+                ["elderly", "🧓", "Older Adult / Senior", "60 years or older"]
               ].map(([val, icon, title, sub]) => `
                 <button type="button" class="predictai-pop-card ${d.populationGroup === val ? "is-selected" : ""}" data-predictai-action="pick-pop-group" data-pop-value="${val}">
                   <span class="predictai-pop-icon" aria-hidden="true">${icon}</span>
@@ -574,144 +679,147 @@
                 </button>
               `).join("")}
             </div>
-            <label style="margin-top:8px;">Or select / auto-detect population group:
+            <label style="margin-top:8px;">Or pick from list:
               <select name="populationGroup" data-predictai-action="assessment-pop-group">
-                <option value="" ${!d.populationGroup ? "selected" : ""}>Auto from active CareSphere profile / age</option>
-                <option value="infant" ${d.populationGroup === "infant" ? "selected" : ""}>Infant / Baby (0–24 months)</option>
-                <option value="child" ${d.populationGroup === "child" ? "selected" : ""}>Child / Adolescent (2–17 years)</option>
+                <option value="" ${!d.populationGroup ? "selected" : ""}>Use my active profile age automatically</option>
+                <option value="infant" ${d.populationGroup === "infant" ? "selected" : ""}>Baby / Infant (0–24 months)</option>
+                <option value="child" ${d.populationGroup === "child" ? "selected" : ""}>Child / Teenager (25 months–17 years)</option>
                 <option value="adult" ${d.populationGroup === "adult" ? "selected" : ""}>Adult (18–59 years)</option>
-                <option value="elderly" ${d.populationGroup === "elderly" ? "selected" : ""}>Elderly / Older Adult (60+ years)</option>
+                <option value="elderly" ${d.populationGroup === "elderly" ? "selected" : ""}>Older Adult (60+ years)</option>
               </select>
             </label>
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="2" ${step === 2 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 2: Age &amp; Clinically Relevant Gender</legend>
+            <legend class="predictai-fieldset-label">Question 2: How old is the person?</legend>
             <div class="predictai-form-grid">
               ${d.populationGroup === "infant"
-                ? `<label>Infant Age (months, 0–24)<input name="ageMonths" type="number" min="0" max="24" step="1" placeholder="e.g. 6" value="${escapeHtml(d.ageMonths)}"></label>`
-                : `<label>Age (years, 0–120, optional)<input name="ageYears" type="number" min="0" max="120" step="1" placeholder="e.g. 34" value="${escapeHtml(d.ageYears)}"></label>`}
-              <label>Gender (where clinically relevant)
+                ? `<label>Baby Age in Months (0 to 24 months for infants; up to 216 supported)<input name="ageMonths" type="number" min="0" max="216" step="1" placeholder="e.g. 6" value="${escapeHtml(d.ageMonths)}"></label>`
+                : `<label>Age in Years (0 to 120 years, optional)<input name="ageYears" type="number" min="0" max="120" step="1" placeholder="e.g. 34" value="${escapeHtml(d.ageYears)}"></label>`}
+              <label>Gender (only if helpful for health tips)
                 <select name="gender">
-                  <option value="unspecified" ${d.gender === "unspecified" ? "selected" : ""}>Prefer not to specify</option>
+                  <option value="unspecified" ${d.gender === "unspecified" ? "selected" : ""}>Prefer not to say</option>
                   <option value="female" ${d.gender === "female" ? "selected" : ""}>Female</option>
                   <option value="male" ${d.gender === "male" ? "selected" : ""}>Male</option>
                   <option value="other" ${d.gender === "other" ? "selected" : ""}>Other</option>
                 </select>
               </label>
             </div>
+            ${monthsOver24Warning ? `<div class="predictai-state is-warning" style="margin-top:8px;">Note: ${parsedAgeMonths} months is over 24 months, so PredictAI will check this person as a <strong>Child (2–17 years)</strong> rather than an infant.</div>` : ""}
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="3" ${step === 3 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 3: Select Current Symptoms (leave blank for Asymptomatic Preventive Check)</legend>
+            <legend class="predictai-fieldset-label">Question 3: What health problems are they having? (Leave blank if feeling healthy today)</legend>
             <div class="predictai-assessment-fieldset">
-              <strong class="predictai-fieldset-label">Febrile &amp; Vector-Associated</strong>
+              <strong class="predictai-fieldset-label">Fever &amp; Body Pain</strong>
               <div class="predictai-badge-row">
-                ${chipBox("symptom", "FEVER", "Fever", hasSymptom("FEVER"))}
-                ${chipBox("symptom", "CHILLS", "Chills / Rigors", hasSymptom("CHILLS"))}
-                ${chipBox("symptom", "BODY_ACHE_JOINT", "Body / Joint Pain", hasSymptom("BODY_ACHE_JOINT"))}
-                ${chipBox("symptom", "RETRO_ORBITAL_HEADACHE", "Headache / Eye Pain", hasSymptom("RETRO_ORBITAL_HEADACHE"))}
-                ${chipBox("symptom", "RASH", "Skin Rash", hasSymptom("RASH"))}
+                ${chipBox("symptom", "FEVER", "🤒 Fever", hasSymptom("FEVER"))}
+                ${chipBox("symptom", "CHILLS", "🥶 Chills / Shivering", hasSymptom("CHILLS"))}
+                ${chipBox("symptom", "BODY_ACHE_JOINT", "🦴 Body / Joint Pain", hasSymptom("BODY_ACHE_JOINT"))}
+                ${chipBox("symptom", "RETRO_ORBITAL_HEADACHE", "🤕 Headache / Eye Pain", hasSymptom("RETRO_ORBITAL_HEADACHE"))}
+                ${chipBox("symptom", "RASH", "🩹 Skin Rash", hasSymptom("RASH"))}
               </div>
-              <strong class="predictai-fieldset-label" style="margin-top:6px;">Respiratory &amp; Airway</strong>
+              <strong class="predictai-fieldset-label" style="margin-top:6px;">Breathing, Cough &amp; Throat</strong>
               <div class="predictai-badge-row">
-                ${chipBox("symptom", "COUGH_COLD", "Cough / Cold", hasSymptom("COUGH_COLD"))}
-                ${chipBox("symptom", "SORE_THROAT", "Sore Throat", hasSymptom("SORE_THROAT"))}
-                ${chipBox("symptom", "WHEEZE_BREATHLESSNESS", "Wheezing / Breathlessness", hasSymptom("WHEEZE_BREATHLESSNESS"))}
+                ${chipBox("symptom", "COUGH_COLD", "🤧 Cough / Cold", hasSymptom("COUGH_COLD"))}
+                ${chipBox("symptom", "SORE_THROAT", "🗣️ Sore Throat", hasSymptom("SORE_THROAT"))}
+                ${chipBox("symptom", "WHEEZE_BREATHLESSNESS", "😮‍💨 Trouble Breathing / Wheeze", hasSymptom("WHEEZE_BREATHLESSNESS"))}
               </div>
-              <strong class="predictai-fieldset-label" style="margin-top:6px;">Digestive, Urinary &amp; Constitutional</strong>
+              <strong class="predictai-fieldset-label" style="margin-top:6px;">Stomach, Urine &amp; Weakness</strong>
               <div class="predictai-badge-row">
-                ${chipBox("symptom", "VOMITING_DIARRHOEA", "Vomiting / Diarrhoea", hasSymptom("VOMITING_DIARRHOEA"))}
-                ${chipBox("symptom", "ABDOMINAL_PAIN", "Abdominal Pain", hasSymptom("ABDOMINAL_PAIN"))}
-                ${chipBox("symptom", "BURNING_URINATION", "Burning Urination", hasSymptom("BURNING_URINATION"))}
-                ${chipBox("symptom", "FATIGUE_WEAKNESS", "Fatigue / Dizziness", hasSymptom("FATIGUE_WEAKNESS"))}
+                ${chipBox("symptom", "VOMITING_DIARRHOEA", "🤢 Vomiting / Loose Motions", hasSymptom("VOMITING_DIARRHOEA"))}
+                ${chipBox("symptom", "ABDOMINAL_PAIN", "😣 Stomach Pain", hasSymptom("ABDOMINAL_PAIN"))}
+                ${chipBox("symptom", "BURNING_URINATION", "🔥 Burning When Passing Urine", hasSymptom("BURNING_URINATION"))}
+                ${chipBox("symptom", "FATIGUE_WEAKNESS", "😴 Weakness / Dizziness", hasSymptom("FATIGUE_WEAKNESS"))}
               </div>
             </div>
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="4" ${step === 4 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 4: Symptom Duration &amp; Severity</legend>
+            <legend class="predictai-fieldset-label">Question 4: How long have they been feeling unwell?</legend>
             <div class="predictai-form-grid">
-              <label>Duration (days, 0–365, optional)<input name="durationDays" type="number" min="0" max="365" placeholder="e.g. 2" value="${escapeHtml(d.durationDays)}"></label>
-              <label>Symptom Severity
+              <label>Number of Days (0–365, optional)<input name="durationDays" type="number" min="0" max="365" placeholder="e.g. 2" value="${escapeHtml(d.durationDays)}"></label>
+              <label>How strong are the symptoms?
                 <select name="severity">
-                  <option value="mild" ${d.severity === "mild" ? "selected" : ""}>Mild — able to hydrate &amp; rest comfortably</option>
-                  <option value="moderate" ${d.severity === "moderate" ? "selected" : ""}>Moderate — interfering with normal daily activity</option>
-                  <option value="severe" ${d.severity === "severe" ? "selected" : ""}>Severe — persistent distress or high fever</option>
+                  <option value="mild" ${d.severity === "mild" ? "selected" : ""}>Mild — able to drink water and rest</option>
+                  <option value="moderate" ${d.severity === "moderate" ? "selected" : ""}>Moderate — hard to do normal daily work</option>
+                  <option value="severe" ${d.severity === "severe" ? "selected" : ""}>Severe — very unwell or strong pain</option>
                 </select>
               </label>
             </div>
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="5" ${step === 5 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 5: Body Temperature &amp; Emergency Warning Signs</legend>
+            <legend class="predictai-fieldset-label">Question 5: Does the person have a fever or any urgent danger sign?</legend>
             <div class="predictai-form-grid">
-              <label>Body Temperature (°C, 30.0–45.0, optional)<input name="feverCelsius" type="number" step="0.1" min="30" max="45" placeholder="e.g. 38.2" value="${escapeHtml(d.feverCelsius)}"></label>
+              <label>Body Temperature (°C, normal ~37°C, fever 38°C+)<input name="feverCelsius" type="number" step="0.1" min="30" max="45" placeholder="e.g. 38.2" value="${escapeHtml(d.feverCelsius)}"></label>
             </div>
             <div class="predictai-assessment-fieldset">
-              <strong class="predictai-fieldset-label">IMCI Paediatric &amp; Adult Urgent Danger Signs (Check immediately if present)</strong>
+              <strong class="predictai-fieldset-label">🚨 Serious Warning Signs — Tick ONLY if happening right now:</strong>
               <div class="predictai-badge-row">
-                ${chipBox("dangerSign", "UNABLE_TO_DRINK_OR_BREASTFEED", "Unable to drink / breastfeed", hasDanger("UNABLE_TO_DRINK_OR_BREASTFEED"))}
-                ${chipBox("dangerSign", "VOMITS_EVERYTHING", "Vomits everything", hasDanger("VOMITS_EVERYTHING"))}
-                ${chipBox("dangerSign", "LETHARGIC_OR_UNCONSCIOUS", "Lethargic / unusually drowsy", hasDanger("LETHARGIC_OR_UNCONSCIOUS"))}
-                ${chipBox("dangerSign", "FAST_BREATHING_OR_CHEST_INDRAWING", "Fast breathing / chest in-drawing", hasDanger("FAST_BREATHING_OR_CHEST_INDRAWING"))}
-                ${chipBox("dangerSign", "CHEST_PAIN_OR_PRESSURE", "Chest pain / severe breathing difficulty", hasDanger("CHEST_PAIN_OR_PRESSURE"))}
+                ${chipBox("dangerSign", "UNABLE_TO_DRINK_OR_BREASTFEED", "Unable to drink, suck, or breastfeed", hasDanger("UNABLE_TO_DRINK_OR_BREASTFEED"))}
+                ${chipBox("dangerSign", "VOMITS_EVERYTHING", "Vomiting everything eaten or drunk", hasDanger("VOMITS_EVERYTHING"))}
+                ${chipBox("dangerSign", "LETHARGIC_OR_UNCONSCIOUS", "Very sleepy, hard to wake up, or unconscious", hasDanger("LETHARGIC_OR_UNCONSCIOUS"))}
+                ${chipBox("dangerSign", "FAST_BREATHING_OR_CHEST_INDRAWING", "Very fast breathing or chest pulling in", hasDanger("FAST_BREATHING_OR_CHEST_INDRAWING"))}
+                ${chipBox("dangerSign", "CHEST_PAIN_OR_PRESSURE", "Chest pain or severe trouble breathing", hasDanger("CHEST_PAIN_OR_PRESSURE"))}
               </div>
             </div>
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="6" ${step === 6 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 6: Medical History &amp; Exposure Risk Factors</legend>
+            <legend class="predictai-fieldset-label">Question 6: Does the person have any existing health conditions or daily risks?</legend>
             <div class="predictai-assessment-fieldset">
-              <strong class="predictai-fieldset-label">Existing Conditions &amp; History (merged with Vault when consent is active)</strong>
+              <strong class="predictai-fieldset-label">Existing Health Conditions (if any)</strong>
               <div class="predictai-badge-row">
-                ${chipBox("medicalHistory", "DIABETES", "Diabetes", hasCond("DIABETES"))}
-                ${chipBox("medicalHistory", "HYPERTENSION_HEART", "Heart / High BP", hasCond("HYPERTENSION_HEART"))}
-                ${chipBox("medicalHistory", "ASTHMA_COPD", "Asthma / COPD", hasCond("ASTHMA_COPD"))}
-                ${chipBox("medicalHistory", "KIDNEY_DISEASE", "Kidney condition", hasCond("KIDNEY_DISEASE"))}
-                ${chipBox("medicalHistory", "PRIOR_CANCER_HISTORY", "Past cancer history", hasCond("PRIOR_CANCER_HISTORY"))}
-                ${chipBox("medicalHistory", "ACTIVE_IMMUNOSUPPRESSION", "Active chemo / immunosuppression", hasCond("ACTIVE_IMMUNOSUPPRESSION"))}
-                ${chipBox("medicalHistory", "PREGNANCY", "Currently pregnant", hasCond("PREGNANCY"))}
+                ${chipBox("medicalHistory", "DIABETES", "Diabetes (High Sugar)", hasCond("DIABETES"))}
+                ${chipBox("medicalHistory", "HYPERTENSION_HEART", "High BP / Heart Problem", hasCond("HYPERTENSION_HEART"))}
+                ${chipBox("medicalHistory", "ASTHMA_COPD", "Asthma / Breathing Problem", hasCond("ASTHMA_COPD"))}
+                ${chipBox("medicalHistory", "KIDNEY_DISEASE", "Kidney Problem", hasCond("KIDNEY_DISEASE"))}
+                ${chipBox("medicalHistory", "PRIOR_CANCER_HISTORY", "Past Cancer History", hasCond("PRIOR_CANCER_HISTORY"))}
+                ${chipBox("medicalHistory", "ACTIVE_IMMUNOSUPPRESSION", "Ongoing Cancer / Immunity Treatment", hasCond("ACTIVE_IMMUNOSUPPRESSION"))}
+                ${chipBox("medicalHistory", "PREGNANCY", "Currently Pregnant", hasCond("PREGNANCY"))}
               </div>
-              <strong class="predictai-fieldset-label" style="margin-top:6px;">Seasonal &amp; Environmental Risk Factors</strong>
+              <strong class="predictai-fieldset-label" style="margin-top:6px;">Home &amp; Area Risks</strong>
               <div class="predictai-badge-row">
-                ${chipBox("riskFactor", "MOSQUITO_EXPOSURE", "Mosquitoes / standing water", hasRisk("MOSQUITO_EXPOSURE"))}
-                ${chipBox("riskFactor", "UNSAFE_WATER_FOOD", "Untreated water / outside food", hasRisk("UNSAFE_WATER_FOOD"))}
-                ${chipBox("riskFactor", "OUTBREAK_CONTACT", "Close contact with unwell person", hasRisk("OUTBREAK_CONTACT"))}
-                ${chipBox("riskFactor", "HEAT_EXPOSURE", "Outdoor heat exposure", hasRisk("HEAT_EXPOSURE"))}
-                ${chipBox("riskFactor", "INDOOR_SMOKE_DUST", "Dust / damp mould / smoke", hasRisk("INDOOR_SMOKE_DUST"))}
-                ${chipBox("riskFactor", "INCOMPLETE_IMMUNIZATION", "Missed / uncertain vaccination", hasRisk("INCOMPLETE_IMMUNIZATION"))}
+                ${chipBox("riskFactor", "MOSQUITO_EXPOSURE", "🦟 Many Mosquitoes Nearby", hasRisk("MOSQUITO_EXPOSURE"))}
+                ${chipBox("riskFactor", "UNSAFE_WATER_FOOD", "🚰 Unfiltered Water / Outside Food", hasRisk("UNSAFE_WATER_FOOD"))}
+                ${chipBox("riskFactor", "OUTBREAK_CONTACT", "🤝 Near Someone Who Is Sick", hasRisk("OUTBREAK_CONTACT"))}
+                ${chipBox("riskFactor", "HEAT_EXPOSURE", "☀️ Long Time in Hot Sun", hasRisk("HEAT_EXPOSURE"))}
+                ${chipBox("riskFactor", "INDOOR_SMOKE_DUST", "💨 Dust, Dampness or Smoke", hasRisk("INDOOR_SMOKE_DUST"))}
+                ${chipBox("riskFactor", "INCOMPLETE_IMMUNIZATION", "💉 Missed Vaccines", hasRisk("INCOMPLETE_IMMUNIZATION"))}
               </div>
             </div>
           </fieldset>
 
           <fieldset class="predictai-wizard-pane" data-step-pane="7" ${step === 7 ? "" : "hidden"}>
-            <legend class="predictai-fieldset-label">Step 7: Review Assessment Summary</legend>
+            <legend class="predictai-fieldset-label">Step 7: Review your answers before checking</legend>
             <div class="predictai-rec-grid">
               <div class="predictai-rec-box">
-                <strong>Population &amp; Profile</strong>
-                <p style="margin:0;">Group: <strong>${escapeHtml(d.populationGroup || "Auto-detected")}</strong> · Age: <strong>${escapeHtml(d.populationGroup === "infant" ? `${d.ageMonths || "Profile"} mo` : `${d.ageYears || "Profile"} yr`)}</strong> · Gender: <strong>${escapeHtml(d.gender)}</strong></p>
+                <strong>Person &amp; Age</strong>
+                <p style="margin:0;">Group: <strong>${escapeHtml(monthsOver24Warning ? "child (adjusted from >24m)" : (d.populationGroup || "Auto from profile"))}</strong> · Age: <strong>${escapeHtml(d.populationGroup === "infant" ? `${d.ageMonths || "Profile"} months` : `${d.ageYears || "Profile"} years`)}</strong></p>
               </div>
               <div class="predictai-rec-box">
-                <strong>Symptoms &amp; Vitals</strong>
-                <p style="margin:0;">${d.symptoms.length ? escapeHtml(d.symptoms.join(", ")) : "No active symptoms (Asymptomatic Preventive Check)"} · Severity: <strong>${escapeHtml(d.severity)}</strong>${d.durationDays ? ` · ${escapeHtml(d.durationDays)}d` : ""}${d.feverCelsius ? ` · ${escapeHtml(d.feverCelsius)}°C` : ""}</p>
+                <strong>Symptoms &amp; Fever</strong>
+                <p style="margin:0;">${d.symptoms.length ? escapeHtml(d.symptoms.join(", ")) : "No active symptoms (Healthy preventive check)"} · ${escapeHtml(d.severity)}${d.durationDays ? ` · ${escapeHtml(d.durationDays)} days` : ""}${d.feverCelsius ? ` · ${escapeHtml(d.feverCelsius)}°C` : ""}</p>
               </div>
               <div class="predictai-rec-box">
-                <strong>Medical History &amp; Risk Factors</strong>
-                <p style="margin:0;">Conditions: ${d.medicalHistory.length ? escapeHtml(d.medicalHistory.join(", ")) : "None selected"} · Risk factors: ${d.riskFactors.length ? escapeHtml(d.riskFactors.join(", ")) : "None selected"}</p>
+                <strong>Health History &amp; Warnings</strong>
+                <p style="margin:0;">Conditions: ${d.medicalHistory.length ? escapeHtml(d.medicalHistory.join(", ")) : "None"} · Warning signs: ${d.dangerSigns.length ? escapeHtml(d.dangerSigns.join(", ")) : "None"}</p>
               </div>
             </div>
           </fieldset>
 
+          ${state.patient.assessing ? `<div class="predictai-state predictai-animate-in" role="status"><strong>PredictAI is checking your answers...</strong> Preparing plain, personalised guidance.</div>` : ""}
+
           <div class="predictai-wizard-nav">
             <div>
               ${step > 1 ? `<button class="button ghost small" type="button" data-predictai-action="assessment-prev">← Back</button>` : ""}
-              <button class="button ghost small" type="submit">Asymptomatic / Quick Submit</button>
+              <button class="button ghost small" type="submit" ${state.patient.assessing ? "disabled" : ""}>Asymptomatic / Quick Submit</button>
             </div>
             <div>
               ${step < 7
-                ? `<button class="button small" type="button" data-predictai-action="assessment-next">Next Step →</button>`
-                : `<button class="button small" type="submit">Run Disease Predictor Assessment</button>`}
+                ? `<button class="button small" type="button" data-predictai-action="assessment-next">Next Question →</button>`
+                : `<button class="button small" type="submit" ${state.patient.assessing ? "disabled" : ""}>Run Disease Predictor Assessment</button>`}
             </div>
           </div>
         </form>
@@ -719,8 +827,7 @@
     `;
   }
 
-  function renderDiseaseAnalyticsSection(outlook, regionalTrends) {
-    const activeTab = state.patient.analyticsTab || "trend";
+  function filterPatientDiseaseSeries(outlook, regionalTrends) {
     const allTrends = (regionalTrends && regionalTrends.length)
       ? regionalTrends
       : (outlook?.regionalDiseaseTrends || []);
@@ -739,47 +846,374 @@
     const sliceHist = hist => (state.patient.analyticsDateRange === "recent3" ? (hist || []).slice(-3) : (hist || []));
     const primary = filtered[0] || allTrends[0] || null;
 
-    let bodyHtml = "";
-    if (state.patient.loading && !outlook) {
-      bodyHtml = `<div class="predictai-skeleton-box" aria-hidden="true"></div>`;
-    } else if (activeTab === "trend") {
-      bodyHtml = primary
-        ? `<div class="predictai-chart-card">
-             <div class="predictai-rec-head">
-               <strong>${escapeHtml(primary.diseaseName)} · ${escapeHtml(primary.district)}, ${escapeHtml(primary.state)} (${escapeHtml(primary.cadence)})</strong>
-               <div class="predictai-badge-row">${renderDataTag(primary.dataTag)}${primary.forecastPoints?.length ? renderDataTag("FORECAST") : ""}</div>
-             </div>
-             ${core.buildSvgTrendChart({
-               historical: sliceHist(primary.historicalSeries),
-               forecasts: primary.forecastPoints || [],
-               title: `${primary.diseaseName} Observed vs Future Forecast`,
-               yUnit: "Cases"
-             })}
-             <div class="predictai-legend">
-               <span><i class="predictai-dot is-obs"></i> Observed Historical</span>
-               <span><i class="predictai-dot is-fc"></i> Future Forecast &amp; 80% Uncertainty Band</span>
-             </div>
-             <p class="predictai-muted" style="margin:0;">Source: ${escapeHtml(primary.source?.title || "Ingested Public Surveillance")} · Latest observed: <strong>${escapeHtml(primary.latestPeriod)}</strong> (${escapeHtml(primary.latestObservedCases)} cases)${primary.forecastPoints?.[0] ? ` · Future target ${escapeHtml(primary.forecastPoints[0].date)}: ${primary.forecastPoints[0].predictedCases} [${primary.forecastPoints[0].lower80}–${primary.forecastPoints[0].upper80}]` : ""}</p>
-             ${primary.limitations?.length ? `<p class="predictai-muted" style="margin:0;">${escapeHtml(primary.limitations.join(" "))}</p>` : ""}
-           </div>`
-        : `<div class="predictai-chart-empty">No regional disease surveillance time-series ingested yet.</div>`;
-    } else if (activeTab === "compare") {
+    const horizons = primary?.futurePrediction?.supportedHorizons || [];
+    const requestedHKey = state.patient.analyticsHorizon && state.patient.analyticsHorizon !== "auto"
+      ? state.patient.analyticsHorizon
+      : primary?.futurePrediction?.defaultHorizonKey;
+    const selectedHorizonObj = horizons.find(h => h.key === requestedHKey && h.supported)
+      || horizons.find(h => h.key === primary?.futurePrediction?.defaultHorizonKey && h.supported)
+      || horizons.find(h => h.supported)
+      || null;
+    const activeHorizonKey = selectedHorizonObj?.key || primary?.futurePrediction?.defaultHorizonKey || "2y";
+    const activeForecastPoints = selectedHorizonObj?.forecastPoints?.length
+      ? selectedHorizonObj.forecastPoints
+      : (primary?.forecastPoints || []);
+
+    return {
+      allTrends,
+      districts,
+      diseases,
+      selectedDistrict,
+      selectedDisease,
+      filtered,
+      sliceHist,
+      primary,
+      horizons,
+      selectedHorizonObj,
+      activeHorizonKey,
+      activeForecastPoints
+    };
+  }
+
+  function getPopulationRiskTierMeta(riskLevel) {
+    const lvl = String(riskLevel || "UNKNOWN").toUpperCase();
+    if (lvl === "VERY_HIGH") {
+      return {
+        key: "very-high",
+        label: "Very High",
+        pct: 92,
+        css: "is-urgent",
+        stroke: "#DC2626",
+        plain: "Recorded or estimated cases are much higher than usual for this area. Follow public health steps closely."
+      };
+    }
+    if (lvl === "HIGH") {
+      return {
+        key: "high",
+        label: "High",
+        pct: 74,
+        css: "is-high",
+        stroke: "#EA580C",
+        plain: "Cases are elevated or rising noticeably compared with recent periods."
+      };
+    }
+    if (lvl === "MODERATE") {
+      return {
+        key: "moderate",
+        label: "Moderate",
+        pct: 48,
+        css: "is-moderate",
+        stroke: "#D97706",
+        plain: "Moderate disease activity seen in public records. Keep standard daily precautions."
+      };
+    }
+    if (lvl === "LOW") {
+      return {
+        key: "low",
+        label: "Low",
+        pct: 22,
+        css: "is-low",
+        stroke: "#0D9488",
+        plain: "Reported case levels are low or stable compared with past patterns."
+      };
+    }
+    return {
+      key: "unknown",
+      label: "Data Limited",
+      pct: 15,
+      css: "is-public",
+      stroke: "#64748B",
+      plain: "Not enough recent disease counts yet to score current activity."
+    };
+  }
+
+  function formatPlainTrendDirection(dir) {
+    const d = String(dir || "").toLowerCase();
+    if (d === "increasing") return "Rising ↗";
+    if (d === "decreasing") return "Falling ↘";
+    if (d === "stable") return "Steady →";
+    return "Needs more data";
+  }
+
+  function renderPrimaryPredictionTrendSection(outlook, regionalTrends) {
+    const {
+      districts,
+      diseases,
+      selectedDistrict,
+      selectedDisease,
+      sliceHist,
+      primary,
+      horizons,
+      selectedHorizonObj,
+      activeHorizonKey,
+      activeForecastPoints
+    } = filterPatientDiseaseSeries(outlook, regionalTrends);
+    const seriesView = state.patient.analyticsSeriesView || "both";
+    const histToPlot = seriesView === "future" ? (primary?.historicalSeries || []).slice(-1) : sliceHist(primary?.historicalSeries);
+    const fcToPlot = seriesView === "past" ? [] : activeForecastPoints;
+    const nowcast = primary?.currentNowcast || null;
+    const firstFc = fcToPlot?.[0] || null;
+    const hasReliableNowcast = Boolean(nowcast?.reliable && Number.isFinite(Number(nowcast?.estimatedCurrentCases)));
+
+    return `
+      <section class="predictai-panel predictai-hero-graph predictai-animate-in" aria-label="Disease Prediction Trends">
+        <div class="predictai-rec-head">
+          <div>
+            <h1 class="predictai-main-heading">Disease Prediction Trends</h1>
+            <p class="predictai-muted" style="font-size:14px;">See how diseases have changed over time and what may happen next.</p>
+          </div>
+          <div class="predictai-badge-row">
+            <select class="predictai-mini-select" aria-label="Choose disease" data-predictai-action="analytics-disease">
+              <option value="ALL" ${selectedDisease === "ALL" ? "selected" : ""}>All Diseases</option>
+              ${diseases.map(dn => `<option value="${escapeHtml(dn)}" ${selectedDisease === dn ? "selected" : ""}>${escapeHtml(dn)}</option>`).join("")}
+            </select>
+            <select class="predictai-mini-select" aria-label="Choose region" data-predictai-action="analytics-district">
+              <option value="ALL" ${selectedDistrict === "ALL" ? "selected" : ""}>All Areas (${districts.length})</option>
+              ${districts.map(dist => `<option value="${escapeHtml(dist)}" ${selectedDistrict === dist ? "selected" : ""}>${escapeHtml(dist)}</option>`).join("")}
+            </select>
+            <select class="predictai-mini-select" aria-label="Choose time period" data-predictai-action="analytics-range">
+              <option value="all" ${state.patient.analyticsDateRange === "all" ? "selected" : ""}>All Past Records</option>
+              <option value="recent3" ${state.patient.analyticsDateRange === "recent3" ? "selected" : ""}>Last 3 Periods</option>
+            </select>
+            <select class="predictai-mini-select" aria-label="Compare past and future" data-predictai-action="analytics-series">
+              <option value="both" ${seriesView === "both" ? "selected" : ""}>Past + Future</option>
+              <option value="past" ${seriesView === "past" ? "selected" : ""}>Past Records Only</option>
+              <option value="future" ${seriesView === "future" ? "selected" : ""}>Future Prediction Focus</option>
+            </select>
+          </div>
+        </div>
+
+        ${horizons.length ? `
+          <div class="predictai-horizon-bar" role="group" aria-label="Choose future prediction window">
+            <span class="predictai-muted" style="font-weight:700;font-size:12.5px;">Prediction Window:</span>
+            ${horizons.map(h => `
+              <button type="button"
+                class="predictai-horizon-pill ${h.supported && h.key === activeHorizonKey ? "is-active" : ""}"
+                data-predictai-horizon="${escapeHtml(h.key)}"
+                ${h.supported ? "" : `disabled title="${escapeHtml(h.unsupportedReason || "Needs more frequent records")}"`}>
+                ${escapeHtml(h.label)}${h.supported ? "" : " (Locked)"}
+              </button>
+            `).join("")}
+          </div>
+        ` : ""}
+
+        ${state.patient.loading && !outlook
+          ? `<div class="predictai-skeleton-box" aria-hidden="true"></div>`
+          : (primary ? `
+            <div class="predictai-chart-card is-primary-chart">
+              <div class="predictai-rec-head">
+                <strong>${escapeHtml(primary.diseaseName)} · ${escapeHtml(primary.district)}, ${escapeHtml(primary.state)} (${escapeHtml(primary.cadence === "annual" ? "Yearly records" : `${primary.cadence} records`)})</strong>
+                <div class="predictai-badge-row">
+                  <span class="predictai-tag is-historical">Last record: ${escapeHtml(primary.latestPeriod)}</span>
+                  ${hasReliableNowcast ? `<span class="predictai-tag is-live">Nowcast: ~${escapeHtml(Math.round(nowcast.estimatedCurrentCases))} cases</span>` : ""}
+                  ${firstFc ? `<span class="predictai-tag is-forecast">${escapeHtml(selectedHorizonObj?.label || "Future")}: ${escapeHtml(firstFc.date)}</span>` : ""}
+                </div>
+              </div>
+              ${core.buildSvgTrendChart({
+                historical: histToPlot,
+                currentEstimate: seriesView === "past" ? null : nowcast,
+                forecasts: fcToPlot,
+                title: "Disease Prediction Trends: Past Records, Present Estimate & Future Prediction",
+                yUnit: "Cases"
+              })}
+              <div class="predictai-legend">
+                <span><i class="predictai-dot is-obs"></i> Past Records</span>
+                ${hasReliableNowcast ? `<span><i class="predictai-dot is-nowcast"></i> Current Estimated Activity</span>` : ""}
+                <span><i class="predictai-dot is-fc"></i> Future Prediction</span>
+                <span><i class="predictai-dot is-ci"></i> Possible Range</span>
+              </div>
+              <p class="predictai-muted" style="margin:0;color:var(--cs-midnight,#101B35);font-weight:500;">
+                ${hasReliableNowcast
+                  ? "Solid blue shows recorded history, the amber pulse marks today's model estimate, and dashed teal shows what may happen next."
+                  : "Past records show what happened in earlier years. Sub-annual windows stay locked unless recent weekly or monthly records are uploaded."}
+              </p>
+              <div id="predictaiChartTooltip" class="predictai-tooltip-bar" role="status" aria-live="polite">Move over or tap any dot on the chart to see exact past, current, or predicted numbers.</div>
+            </div>
+          ` : `<div class="predictai-chart-empty">No regional disease records loaded yet for this area.</div>`)}
+      </section>
+    `;
+  }
+
+  function renderCurrentAndFuturePredictionCards(outlook, regionalTrends) {
+    const { primary, selectedHorizonObj, activeForecastPoints } = filterPatientDiseaseSeries(outlook, regionalTrends);
+    if (!primary) return "";
+    const nowcast = primary.currentNowcast || {};
+    const future = primary.futurePrediction || {};
+    const isNowReliable = Boolean(nowcast.reliable);
+    const hasFuture = activeForecastPoints.length > 0;
+    const peakWindow = selectedHorizonObj?.peakActivityWindow || future.peakActivityWindow || null;
+    const firstFc = activeForecastPoints[0] || null;
+    const lastFc = activeForecastPoints[activeForecastPoints.length - 1] || null;
+
+    return `
+      <section class="predictai-dual-grid predictai-animate-in" aria-label="Current and Future Disease Predictions">
+        <article class="predictai-panel predictai-dual-card">
+          <div class="predictai-rec-head">
+            <div>
+              <span class="predictai-tag ${isNowReliable ? "is-live" : "is-public"}">Engine A · Present</span>
+              <h2 style="margin-top:6px;">Current Disease Situation</h2>
+            </div>
+            <span class="predictai-muted" style="font-size:12px;">Updated: ${escapeHtml(nowcast.estimatedAtDate || "Latest")}</span>
+          </div>
+
+          ${isNowReliable ? `
+            <div class="predictai-dual-stat">
+              <strong>~${escapeHtml(Math.round(nowcast.estimatedCurrentCases))} cases</strong>
+              <span>Current estimated activity for ${escapeHtml(primary.diseaseName)} in ${escapeHtml(primary.district)}</span>
+            </div>
+            <div class="predictai-badge-row">
+              <span class="predictai-tag is-historical">Trend: ${escapeHtml(formatPlainTrendDirection(nowcast.activityTrend))}</span>
+              <span class="predictai-tag is-public">Possible range: ${escapeHtml(Math.round(nowcast.lower80 ?? 0))} – ${escapeHtml(Math.round(nowcast.upper80 ?? 0))}</span>
+              ${nowcast.estimatedIncidencePer100k != null ? `<span class="predictai-tag is-public">${escapeHtml(nowcast.estimatedIncidencePer100k)} per 100k</span>` : ""}
+            </div>
+            <p class="predictai-muted" style="margin:0;">${escapeHtml(nowcast.explanationPlain || "")}</p>
+          ` : `
+            <div class="predictai-state is-warning" role="status">
+              <strong>${escapeHtml(nowcast.message || "Current disease activity cannot be reliably estimated because recent data is insufficient.")}</strong>
+              <span>Last verified public total: <strong>${escapeHtml(primary.latestObservedCases ?? "N/A")}</strong> cases recorded on ${escapeHtml(nowcast.latestObservedDate || primary.latestPeriod || "N/A")} (${escapeHtml(primary.cadence)} reporting).</span>
+            </div>
+            <p class="predictai-muted" style="margin:0;">${escapeHtml(nowcast.confidenceNote || "Weekly or monthly health updates are needed before current today activity can be estimated reliably.")}</p>
+          `}
+        </article>
+
+        <article class="predictai-panel predictai-dual-card">
+          <div class="predictai-rec-head">
+            <div>
+              <span class="predictai-tag is-forecast">Engine B · Forecast</span>
+              <h2 style="margin-top:6px;">Future Disease Prediction</h2>
+            </div>
+            <span class="predictai-tag is-public">${escapeHtml(selectedHorizonObj?.label || (primary.cadence === "annual" ? "Annual Outlook" : "Upcoming Window"))}</span>
+          </div>
+
+          ${hasFuture ? `
+            <div class="predictai-dual-stat">
+              <strong>~${escapeHtml(Math.round(firstFc.predictedCases))} ${activeForecastPoints.length > 1 ? `to ${escapeHtml(Math.round(lastFc.predictedCases))}` : ""} cases</strong>
+              <span>Predicted ${escapeHtml(primary.diseaseName)} range from ${escapeHtml(firstFc.date)} to ${escapeHtml(lastFc.date)}</span>
+            </div>
+            <div class="predictai-badge-row">
+              <span class="predictai-tag is-forecast">Expected direction: ${escapeHtml(formatPlainTrendDirection(selectedHorizonObj?.expectedTrend || future.expectedTrend))}</span>
+              ${peakWindow ? `<span class="predictai-tag is-public">Peak expected: ${escapeHtml(peakWindow.date)} (~${escapeHtml(Math.round(peakWindow.predictedCases))})</span>` : ""}
+            </div>
+            <p class="predictai-muted" style="margin:0;">${escapeHtml(selectedHorizonObj?.summaryPlainText || future.summaryPlainText || "Multi-step model projection using past historical patterns.")}</p>
+            ${primary.cadence === "annual" ? `<small class="predictai-muted">Note: Sub-annual horizons (7d, 14d, 30d, 3m, 6m) remain locked because public records are yearly totals, not weekly counts.</small>` : ""}
+          ` : `
+            <div class="predictai-state is-warning">
+              <strong>Future forecast unavailable for this cadence or history depth</strong>
+              <span>${escapeHtml(future.summaryPlainText || "More historical records are needed before generating a future forecast.")}</span>
+            </div>
+          `}
+        </article>
+      </section>
+    `;
+  }
+
+  function renderPopulationPulseRiskCard(outlook, regionalTrends) {
+    const { primary } = filterPatientDiseaseSeries(outlook, regionalTrends);
+    if (!primary) return "";
+    const nowcast = primary.currentNowcast || {};
+    const tier = getPopulationRiskTierMeta(nowcast.riskLevel);
+    const levels = [
+      { id: "low", label: "Low" },
+      { id: "moderate", label: "Moderate" },
+      { id: "high", label: "High" },
+      { id: "very-high", label: "Very High" }
+    ];
+
+    return `
+      <section class="predictai-panel predictai-pulse-card predictai-animate-in ${tier.css}" aria-label="Regional Disease Pulse Indicator">
+        <div class="predictai-rec-head">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="predictai-pulse-wave-wrap" aria-hidden="true">
+              <svg class="predictai-heartbeat-svg" viewBox="0 0 160 28">
+                <polyline class="predictai-heartbeat-line" fill="none" stroke="${tier.stroke}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="2,14 28,14 36,6 44,23 52,3 60,21 67,14 96,14 103,8 110,20 117,14 158,14" />
+              </svg>
+            </div>
+            <div>
+              <h2 style="margin:0;">Simple Risk Summary — ${escapeHtml(tier.label)}</h2>
+              <p class="predictai-muted" style="margin:2px 0 0;">${escapeHtml(tier.plain)}</p>
+            </div>
+          </div>
+          <span class="predictai-tag ${tier.css}">${escapeHtml(primary.diseaseName)} · ${escapeHtml(primary.district)}</span>
+        </div>
+
+        <div class="predictai-pulse-scale" role="list" aria-label="Population disease risk levels">
+          ${levels.map(lv => `
+            <div role="listitem" class="predictai-pulse-step is-${lv.id} ${tier.key === lv.id ? "is-active" : ""}">
+              <span>${escapeHtml(lv.label)}</span>
+            </div>
+          `).join("")}
+        </div>
+        <small class="predictai-muted">Derived strictly from recorded surveillance burden and trend thresholds (Low, Moderate, High, Very High) — never an invented percentage accuracy or personal diagnosis.</small>
+      </section>
+    `;
+  }
+
+  function renderPredictionDriversSection(outlook, regionalTrends) {
+    const { primary } = filterPatientDiseaseSeries(outlook, regionalTrends);
+    if (!primary) return "";
+    const factors = primary.currentNowcast?.influencingFactors || [];
+    const comp = primary.completeness || {};
+    const winner = primary.modelComparison?.selectedModelName || primary.modelName;
+
+    return `
+      <section class="predictai-panel predictai-animate-in" aria-label="Why the Prediction Is Changing">
+        <div class="predictai-rec-head">
+          <div>
+            <h2>Why the Prediction Is Changing</h2>
+            <p class="predictai-muted">Plain reasons behind the numbers shown above, based only on verified data.</p>
+          </div>
+          ${winner ? `<span class="predictai-tag is-public">Selected Model: ${escapeHtml(winner)}</span>` : ""}
+        </div>
+        <div class="predictai-rec-grid">
+          <div class="predictai-rec-box">
+            <strong>Key Local &amp; Data Signals</strong>
+            <ul>
+              ${factors.length
+                ? factors.map(f => `<li>${escapeHtml(f)}</li>`).join("")
+                : `<li>Based on ${escapeHtml(primary.observationsCount)} verified historical public records ending ${escapeHtml(primary.latestPeriod)}.</li>`}
+              ${primary.population ? `<li>District population context used: ${escapeHtml(Number(primary.population).toLocaleString())} residents (${primary.latestIncidencePer100k != null ? `${escapeHtml(primary.latestIncidencePer100k)} cases per 100,000` : "incidence tracked"}).</li>` : ""}
+            </ul>
+          </div>
+          <div class="predictai-rec-box">
+            <strong>Seasonal Weather &amp; Reporting Quality</strong>
+            <ul>
+              <li>Reporting summary: ${escapeHtml(comp.totalPoints ?? primary.observationsCount)} verified ${escapeHtml(comp.cadence || primary.cadence)} record(s) from ${escapeHtml(comp.firstDate || primary.latestPeriod)} to ${escapeHtml(comp.latestDate || primary.latestPeriod)}${comp.missingStepCount ? ` (${comp.missingStepCount} missing step(s) handled)` : ""}.</li>
+              <li>${escapeHtml(comp.hasWeatherFeatures ? "Historical temperature, rainfall, and humidity observations were aligned with disease records." : "Seasonal monsoon and temperature context shown in Community Health Trends below.")}</li>
+              <li>Reporting delay: ${escapeHtml(primary.currentNowcast?.reportingDelayDays != null ? `${primary.currentNowcast.reportingDelayDays} days since last verified period ended.` : "Tracked automatically.")}</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderDiseaseAnalyticsSection(outlook, regionalTrends) {
+    const activeTab = state.patient.analyticsTab || "compare";
+    const effectiveTab = ["compare", "heatmap", "regional"].includes(activeTab) ? activeTab : "compare";
+    const { allTrends, selectedDistrict, selectedDisease, filtered } = filterPatientDiseaseSeries(outlook, regionalTrends);
+
+    const monthlyCli = outlook?.weatherSummary?.historicalClimateMonthly || [];
+    const fc14 = outlook?.weatherSummary?.upcoming14Day || [];
+
+    let advancedChartHtml = "";
+    if (effectiveTab === "compare") {
       const byDiseaseMap = new Map();
       filtered.forEach(t => {
         const cur = byDiseaseMap.get(t.diseaseName) || { label: t.diseaseName, value: 0, meta: t.latestPeriod };
         cur.value += Number(t.latestObservedCases || 0);
         byDiseaseMap.set(t.diseaseName, cur);
       });
-      bodyHtml = `<div class="predictai-chart-card">
-        <strong>Disease Comparison (${selectedDistrict === "ALL" ? "Across Available Districts" : escapeHtml(selectedDistrict)})</strong>
+      advancedChartHtml = `<div class="predictai-chart-card">
+        <strong>Comparing Reported Diseases (${selectedDistrict === "ALL" ? "All Listed Areas" : escapeHtml(selectedDistrict)})</strong>
         ${core.buildSvgComparisonChart({ items: Array.from(byDiseaseMap.values()), title: "Disease Case Comparison", unit: "cases" })}
+        <p class="predictai-muted" style="margin:0;">Shows yearly totals for diseases currently present in public health records.</p>
       </div>`;
-    } else if (activeTab === "heatmap") {
-      bodyHtml = `<div class="predictai-chart-card">
-        <strong>Seasonal &amp; Annual Disease Activity Matrix</strong>
+    } else if (effectiveTab === "heatmap") {
+      advancedChartHtml = `<div class="predictai-chart-card">
+        <strong>Yearly Activity Table (No Invented Monthly Numbers)</strong>
         ${core.buildSeasonalHeatmapHtml({ trends: filtered })}
       </div>`;
-    } else if (activeTab === "regional") {
+    } else {
       const byDistrictMap = new Map();
       allTrends
         .filter(t => selectedDisease === "ALL" || t.diseaseName === selectedDisease)
@@ -789,62 +1223,130 @@
           byDistrictMap.set(t.district, cur);
         });
       const ranked = Array.from(byDistrictMap.values()).sort((a, b) => b.value - a.value).slice(0, 10);
-      bodyHtml = `<div class="predictai-chart-card">
-        <strong>Regional / District Surveillance Comparison (${selectedDisease === "ALL" ? "All Tracked Diseases" : escapeHtml(selectedDisease)})</strong>
+      advancedChartHtml = `<div class="predictai-chart-card">
+        <strong>Comparing Areas / Districts (${selectedDisease === "ALL" ? "All Tracked Diseases" : escapeHtml(selectedDisease)})</strong>
         ${core.buildSvgComparisonChart({ items: ranked, title: "District Surveillance Comparison", unit: "cases" })}
-      </div>`;
-    } else if (activeTab === "weather") {
-      const monthlyCli = outlook?.weatherSummary?.historicalClimateMonthly || [];
-      const fc14 = outlook?.weatherSummary?.upcoming14Day || [];
-      bodyHtml = `<div class="predictai-chart-card">
-        <div class="predictai-rec-head">
-          <strong>Weather &amp; Seasonal Climate Analysis — ${escapeHtml(outlook?.city?.name || "Bengaluru")}</strong>
-          <span class="predictai-tag is-public">${escapeHtml(outlook?.weatherSummary?.attribution || "NASA POWER / Open-Meteo")}</span>
-        </div>
-        ${core.buildSvgWeatherClimateChart({ monthlyClimate: monthlyCli, forecast14: fc14, title: "Seasonal Rainfall & Mean Temperature Pattern" })}
-        <div class="predictai-legend">
-          <span><i class="predictai-dot is-obs"></i> Monthly Avg Rainfall (mm)</span>
-          <span><i class="predictai-dot is-temp"></i> Monthly Mean Temperature (°C)</span>
-        </div>
-        ${fc14.length ? `<p class="predictai-muted" style="margin:0;">Open-Meteo 14-day window (${escapeHtml(fc14[0].date)} to ${escapeHtml(fc14[fc14.length - 1].date)}): Max ${escapeHtml(fc14[0].tempMaxC ?? "N/A")}°C / Min ${escapeHtml(fc14[0].tempMinC ?? "N/A")}°C${fc14[0].rhMeanPct != null ? ` · RH ${escapeHtml(fc14[0].rhMeanPct)}%` : ""}</p>` : ""}
+        <p class="predictai-muted" style="margin:0;">Higher bars mean more cases were recorded in that district during the last report period.</p>
       </div>`;
     }
 
     return `
-      <section class="predictai-panel predictai-animate-in" aria-label="Interactive Disease Analytics">
+      <section class="predictai-panel predictai-animate-in" aria-label="Community Health Trends">
         <div class="predictai-rec-head">
           <div>
-            <h2>Interactive Disease &amp; Climate Analytics — ${escapeHtml(outlook?.city?.name || "Bengaluru")}</h2>
-            <p class="predictai-muted">${escapeHtml(outlook?.dataCompletenessNote || "")}</p>
+            <h2>Community Health Trends — ${escapeHtml(outlook?.city?.name || "Bengaluru")}</h2>
+            <p class="predictai-muted">Weather patterns and local disease reports help explain seasonal health risks.</p>
           </div>
-          <div class="predictai-badge-row">
-            <select class="predictai-mini-select" aria-label="Filter by disease" data-predictai-action="analytics-disease">
-              <option value="ALL" ${selectedDisease === "ALL" ? "selected" : ""}>All Diseases</option>
-              ${diseases.map(dn => `<option value="${escapeHtml(dn)}" ${selectedDisease === dn ? "selected" : ""}>${escapeHtml(dn)}</option>`).join("")}
-            </select>
-            <select class="predictai-mini-select" aria-label="Filter by district" data-predictai-action="analytics-district">
-              <option value="ALL" ${selectedDistrict === "ALL" ? "selected" : ""}>All Districts (${districts.length})</option>
-              ${districts.map(dist => `<option value="${escapeHtml(dist)}" ${selectedDistrict === dist ? "selected" : ""}>${escapeHtml(dist)}</option>`).join("")}
-            </select>
-            <select class="predictai-mini-select" aria-label="Filter date range" data-predictai-action="analytics-range">
-              <option value="all" ${state.patient.analyticsDateRange === "all" ? "selected" : ""}>All Historical Years</option>
-              <option value="recent3" ${state.patient.analyticsDateRange === "recent3" ? "selected" : ""}>Latest 3 Periods</option>
-            </select>
-          </div>
+          <span class="predictai-tag is-public">${escapeHtml(outlook?.season?.label || "Regional Weather")}</span>
         </div>
 
-        <nav class="predictai-tabs" aria-label="Analytics Chart Views">
-          ${[
-            ["trend", "Disease Trend & Forecast"],
-            ["compare", "Disease Comparison"],
-            ["heatmap", "Seasonal / Annual Heatmap"],
-            ["regional", "Regional Comparison"],
-            ["weather", "Weather & Climate Analysis"]
-          ].map(([k, lbl]) => `<button type="button" class="predictai-tab-btn ${activeTab === k ? "is-active" : ""}" data-predictai-analytics-tab="${k}">${escapeHtml(lbl)}</button>`).join("")}
-        </nav>
+        <div class="predictai-chart-card">
+          <strong>Seasonal Weather &amp; Rain Pattern</strong>
+          ${core.buildSvgWeatherClimateChart({ monthlyClimate: monthlyCli, forecast14: fc14, title: "Seasonal Rainfall and Temperature Pattern" })}
+          <div class="predictai-legend">
+            <span><i class="predictai-dot is-obs"></i> Monthly Average Rain (mm)</span>
+            <span><i class="predictai-dot is-temp"></i> Monthly Average Heat (°C)</span>
+          </div>
+          <p class="predictai-muted" style="margin:0;">Warm, rainy months often bring more mosquito-spread illnesses; cooler dry months often bring more colds and coughs.</p>
+          ${fc14.length ? `<small class="predictai-muted">Next 14 days outlook (${escapeHtml(fc14[0].date)} to ${escapeHtml(fc14[fc14.length - 1].date)}): Max ${escapeHtml(fc14[0].tempMaxC ?? "N/A")}°C / Min ${escapeHtml(fc14[0].tempMinC ?? "N/A")}°C${fc14[0].rhMeanPct != null ? ` · Humidity ${escapeHtml(fc14[0].rhMeanPct)}%` : ""}</small>` : ""}
+        </div>
 
-        ${bodyHtml}
-        <div id="predictaiChartTooltip" class="predictai-tooltip-bar" role="status" aria-live="polite">Hover or focus any chart point or bar to inspect exact verified observation or forecast values.</div>
+        <details class="predictai-accordion" style="margin-top:10px;">
+          <summary class="predictai-accordion-summary">
+            <div class="predictai-accordion-title">
+              <strong>Explore More Health Trends</strong>
+              <span class="predictai-muted">Compare diseases, inspect yearly tables, and compare different districts</span>
+            </div>
+            <span class="predictai-chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="predictai-accordion-body">
+            <nav class="predictai-tabs" aria-label="Additional Community Health Charts">
+              ${[
+                ["compare", "Disease Comparison"],
+                ["heatmap", "Yearly Activity Table"],
+                ["regional", "Regional Comparison"]
+              ].map(([k, lbl]) => `<button type="button" class="predictai-tab-btn ${effectiveTab === k ? "is-active" : ""}" data-predictai-analytics-tab="${k}">${escapeHtml(lbl)}</button>`).join("")}
+            </nav>
+            ${advancedChartHtml}
+          </div>
+        </details>
+      </section>
+    `;
+  }
+
+  function renderAboutPredictionSection(outlook, assessment, regionalTrends) {
+    const trans = assessment?.modelTransparency || {};
+    const { primary } = filterPatientDiseaseSeries(outlook, regionalTrends || []);
+    const mc = primary?.modelComparison || null;
+    const evalModels = mc?.evaluatedModels || [];
+    const valWin = mc?.validationWindow || null;
+
+    return `
+      <section class="predictai-panel predictai-animate-in" aria-label="About This Prediction">
+        <details class="predictai-accordion">
+          <summary class="predictai-accordion-summary">
+            <div class="predictai-accordion-title">
+              <strong>About this prediction</strong>
+              <span class="predictai-muted">Data sources, freshness, walk-forward model comparison &amp; clinical safety limits.</span>
+            </div>
+            <span class="predictai-chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="predictai-accordion-body">
+            <div class="predictai-rec-grid">
+              <div class="predictai-rec-box">
+                <strong>Where This Information Comes From</strong>
+                <ul>
+                  <li>Public Karnataka district surveillance records (Dengue, Chikungunya &amp; dynamically uploaded disease datasets).</li>
+                  <li>NASA POWER multi-year weather history and Open-Meteo 14-day weather forecasts.</li>
+                  <li>WHO child growth, WHO emergency danger signs, and national immunization rules.</li>
+                </ul>
+              </div>
+              <div class="predictai-rec-box">
+                <strong>Dates, Freshness &amp; Limits</strong>
+                <ul>
+                  <li>${escapeHtml(outlook?.dataCompletenessNote || "District totals represent historical public records, not guaranteed live hospital counts.")}</li>
+                  <li>${escapeHtml(trans.probabilityNote || "Personal disease percentages (%) are not shown because CareSphere does not guess disease chances without doctor tests.")}</li>
+                  <li>${escapeHtml(primary?.currentNowcast?.confidenceNote || "Forecast shaded ranges are clamped at 0 or above because case counts cannot be negative.")}</li>
+                </ul>
+              </div>
+            </div>
+
+            ${evalModels.length ? `
+              <div class="predictai-rec-box" style="margin-top:10px;">
+                <strong>Technical Model Arena (${escapeHtml(primary?.diseaseName || "Selected Series")} · Winning Model: ${escapeHtml(mc.selectedModelName)})</strong>
+                ${valWin ? `<p class="predictai-muted" style="margin:4px 0 8px;">Chronological walk-forward backtest across ${escapeHtml(valWin.originsEvaluated)} origin(s) (${escapeHtml(valWin.validationStart)} to ${escapeHtml(valWin.validationEnd)}; baseline: ${escapeHtml(mc.baselineModelName)}).</p>` : ""}
+                <div class="predictai-table-scroll">
+                  <table class="predictai-model-table">
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>MAE</th>
+                        <th>RMSE</th>
+                        <th>WAPE</th>
+                        <th>MASE</th>
+                        <th>80% Interval Coverage</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${evalModels.map(m => `
+                        <tr class="${m.key === mc.selectedKey ? "is-winner" : ""}">
+                          <td><strong>${escapeHtml(m.modelName)}</strong>${m.key === mc.selectedKey ? ` <span class="predictai-tag is-live">Selected</span>` : ""}</td>
+                          <td>${escapeHtml(m.mae ?? "N/A")}</td>
+                          <td>${escapeHtml(m.rmse ?? "N/A")}</td>
+                          <td>${m.wape != null ? `${escapeHtml(m.wape)}%` : "N/A"}</td>
+                          <td>${escapeHtml(m.mase ?? "N/A")}</td>
+                          <td>${m.calibrationCoverage != null ? `${escapeHtml(Math.round(m.calibrationCoverage * 100))}%` : "N/A"}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ` : ""}
+
+            <p style="margin:8px 0 0;font-weight:600;">PredictAI provides health guidance. It does not replace a doctor or confirm a medical diagnosis.</p>
+          </div>
+        </details>
       </section>
     `;
   }
@@ -866,47 +1368,52 @@
     const regionalTrends = summary?.regionalDiseaseTrends || outlook?.regionalDiseaseTrends || [];
     const vaultConsent = state.patient.consents.find(c => !c.dependentId && c.scope === "VAULT_PERSONALISATION");
     const vaultConsentChecked = Boolean(vaultConsent?.granted && !vaultConsent?.revokedAt);
+    const emergencyAlerts = collectUniqueEscalationAlerts(state.patient.lastEscalation, summary?.urgentEscalations);
+    const hasEmergency = emergencyAlerts.length > 0;
 
     return `
       <section class="predictai-experience" data-predictai-view="patient" aria-label="Disease Predictor">
-        <header class="predictai-header-card predictai-animate-in">
+        <div class="predictai-topbar-strip">
           <div class="predictai-brand">
-            <div class="predictai-logo" aria-hidden="true">P</div>
+            <div class="predictai-logo" aria-hidden="true">AI</div>
             <div class="predictai-copy">
               <strong>Disease Predictor</strong>
-              <small>CareSphere PredictAI · Seasonal, Geographical &amp; Personal Health Intelligence</small>
+              <small>${escapeHtml(outlook?.city?.name || "Bengaluru")} · Easy health check &amp; local risk guide</small>
             </div>
           </div>
           <div class="predictai-badge-row">
-            ${renderDataTag("PUBLIC_DATA")}
-            ${renderDataTag("HISTORICAL_DATA")}
-            ${renderDataTag("FORECAST")}
+            ${hasEmergency ? `<a class="button emergency small" href="#predictaiEmergencySection">🚨 Emergency Alert Active ↓</a>` : ""}
             <button class="button ghost small" type="button" data-predictai-action="refresh-patient">↻ Refresh</button>
           </div>
-        </header>
-
-        <div class="predictai-disclaimer" role="note">
-          <strong>Medical Safety Notice:</strong> ${escapeHtml(summary?.disclaimer || "Decision-support guidance only — not a medical diagnosis, prescription, or probability of personal illness. Call 108 / 112 immediately for emergencies.")}
         </div>
 
         ${state.patient.error ? `<div class="predictai-state is-error" role="alert">${escapeHtml(state.patient.error)}</div>` : ""}
         ${state.patient.statusMsg ? `<div class="predictai-state">${escapeHtml(state.patient.statusMsg)}</div>` : ""}
-        ${state.patient.loading ? `<div class="predictai-state" role="status">Loading regional disease forecasts, weather outlook, and authorized personal health intelligence...</div>` : ""}
+
+        ${renderPrimaryPredictionTrendSection(outlook, regionalTrends)}
+
+        ${renderCurrentAndFuturePredictionCards(outlook, regionalTrends)}
+
+        ${renderPopulationPulseRiskCard(outlook, regionalTrends)}
+
+        ${renderPredictionDriversSection(outlook, regionalTrends)}
+
+        ${renderDiseaseAnalyticsSection(outlook, regionalTrends)}
 
         ${renderPatientOverviewCards({ summary, outlook, trends: regionalTrends, isAuthPatient, vaultConsentChecked })}
-        ${renderEscalationBanner(state.patient.lastEscalation)}
-        ${renderEscalationBanner(summary?.urgentEscalations)}
+
+        ${hasEmergency ? renderEscalationBanner(null, emergencyAlerts) : ""}
 
         ${isAuthPatient ? `
-          <section class="predictai-panel predictai-animate-in" aria-label="Profile Scope and Explicit Consent">
+          <section class="predictai-panel predictai-animate-in" aria-label="Personalisation and Guardian Profile Controls">
             <div class="predictai-rec-head">
               <div>
-                <h3>Personalisation &amp; Guardian Profile Controls</h3>
-                <p class="predictai-muted">Choose whose preventive intelligence to inspect and control explicit Health Vault consent.</p>
+                <h3>Whose health check is this?</h3>
+                <p class="predictai-muted">Choose whose health information you want to use.</p>
               </div>
               <div class="predictai-badge-row">
-                <button class="button ghost small" type="button" data-predictai-action="toggle-dependent-form">＋ Register Child / Dependent</button>
-                <button class="button ghost small" type="button" data-predictai-action="toggle-clinical-form">Update Clinical History Flags</button>
+                <button class="button ghost small" type="button" data-predictai-action="toggle-dependent-form">＋ Add Child Profile</button>
+                <button class="button ghost small" type="button" data-predictai-action="toggle-clinical-form">Update Health History</button>
               </div>
             </div>
 
@@ -914,36 +1421,37 @@
               <label>
                 Active Health Profile
                 <select data-predictai-action="select-dependent">
-                  <option value="" ${!state.patient.selectedDependentId ? "selected" : ""}>My Adult / Primary Profile (${escapeHtml(user?.profile?.fullName || "Self")})</option>
+                  <option value="" ${!state.patient.selectedDependentId ? "selected" : ""}>My Own Profile (${escapeHtml(user?.profile?.fullName || "Self")})</option>
                   ${state.patient.dependents.map(d => `<option value="${escapeHtml(d.id)}" ${state.patient.selectedDependentId === d.id ? "selected" : ""}>Child: ${escapeHtml(d.displayName)} (${escapeHtml(d.ageGroup?.label || "Minor")})</option>`).join("")}
                 </select>
               </label>
               <div style="display:flex;align-items:end;">
-                <label class="predictai-check-row">
+                <label class="predictai-check-row predictai-consent-card ${vaultConsentChecked ? "is-granted" : ""}">
                   <input type="checkbox" data-predictai-action="toggle-vault-consent" ${vaultConsentChecked ? "checked" : ""}>
-                  <span>Allow Disease Predictor to analyse my authorized Health Vault privately inside CareSphere (opt-in; never shared externally)</span>
+                  <span>Allow PredictAI to privately use your approved health information.</span>
+                  <span class="predictai-tag ${vaultConsentChecked ? "is-live" : "is-public"}">${vaultConsentChecked ? "Allowed" : "Off"}</span>
                 </label>
               </div>
             </div>
 
             ${state.patient.showDependentForm ? `
               <form class="predictai-form" data-predictai-form="add-dependent" style="border-top:1px solid var(--cs-border,#E2E8F0);padding-top:14px;">
-                <h4>Register Paediatric Child / Dependent (0–17 years)</h4>
+                <h4>Add a Child Profile (0–17 years)</h4>
                 <div class="predictai-form-grid">
                   <label>Child Name<input name="displayName" required maxlength="120" placeholder="Child's name"></label>
                   <label>Date of Birth<input name="dateOfBirth" type="date" required></label>
-                  <label>Biological Sex (for WHO growth curves)<select name="gender" required><option value="female">Female</option><option value="male">Male</option></select></label>
-                  <label>Guardian Relationship<select name="relationship" required><option value="MOTHER">Mother</option><option value="FATHER">Father</option><option value="LEGAL_GUARDIAN">Legal Guardian</option></select></label>
-                  <label>Gestational Weeks at Birth (optional)<input name="gestationalWeeks" type="number" min="22" max="44" placeholder="e.g. 38 or 34 if preterm"></label>
+                  <label>Boy or Girl (for growth chart)<select name="gender" required><option value="female">Female</option><option value="male">Male</option></select></label>
+                  <label>Your Relationship<select name="relationship" required><option value="MOTHER">Mother</option><option value="FATHER">Father</option><option value="LEGAL_GUARDIAN">Legal Guardian</option></select></label>
+                  <label>Birth Weeks (optional)<input name="gestationalWeeks" type="number" min="22" max="44" placeholder="e.g. 38"></label>
                   <label>Birth Weight in Grams (optional)<input name="birthWeightGrams" type="number" min="400" max="6500" placeholder="e.g. 3100"></label>
-                  <label>Feeding Mode (if infant/toddler)<input name="feedingMode" maxlength="60" placeholder="e.g. Exclusive breastfeeding"></label>
-                  <label>Documented Allergies (optional)<input name="allergies" maxlength="250" placeholder="e.g. Peanuts, penicillin, or none"></label>
-                  <label>Known Chronic / Congenital Conditions (optional)<input name="chronicConditions" maxlength="250" placeholder="e.g. Childhood asthma or none"></label>
-                  <label>Neonatal / NICU Notes (optional)<input name="neonatalNotes" maxlength="300" placeholder="Optional clinical summary"></label>
+                  <label>Feeding Type (optional)<input name="feedingMode" maxlength="60" placeholder="e.g. Breastfeeding or family food"></label>
+                  <label>Known Allergies (optional)<input name="allergies" maxlength="250" placeholder="e.g. Peanuts or none"></label>
+                  <label>Existing Conditions (optional)<input name="chronicConditions" maxlength="250" placeholder="e.g. Asthma or none"></label>
+                  <label>Notes for Doctor (optional)<input name="neonatalNotes" maxlength="300" placeholder="Optional note"></label>
                 </div>
                 <label class="predictai-check-row" style="margin:8px 0;">
                   <input type="checkbox" name="guardianConsentGiven" required>
-                  <span>I confirm I am the child's parent/legal guardian and grant verifiable consent under DPDP Act 2023 §9 for paediatric preventive guidance.</span>
+                  <span>I am the child's parent or guardian and agree to save this child profile privately in CareSphere.</span>
                 </label>
                 <button class="button small" type="submit">Save Child Profile</button>
               </form>
@@ -951,15 +1459,15 @@
 
             ${state.patient.showClinicalForm ? `
               <form class="predictai-form" data-predictai-form="clinical-context" style="border-top:1px solid var(--cs-border,#E2E8F0);padding-top:14px;">
-                <h4>Structured Oncology &amp; Special Clinical Context (Optional)</h4>
-                <p class="predictai-muted">Past cancer history alone is never treated as active immunosuppression unless active therapy or immunosuppression is documented below.</p>
+                <h4>Important Health History (Optional)</h4>
+                <p class="predictai-muted">Past cancer history is kept separate from ongoing cancer or immunity treatment.</p>
                 <div class="predictai-form-grid">
-                  <label class="predictai-check-row"><input type="checkbox" name="hasPriorCancerHistory"><span>Previous cancer diagnosis (past history)</span></label>
-                  <label class="predictai-check-row"><input type="checkbox" name="inActiveCancerTreatment"><span>Currently receiving chemotherapy / active oncology treatment</span></label>
-                  <label class="predictai-check-row"><input type="checkbox" name="documentedImmunosuppression"><span>Documented immune suppression</span></label>
+                  <label class="predictai-check-row"><input type="checkbox" name="hasPriorCancerHistory"><span>Had cancer in the past (not active now)</span></label>
+                  <label class="predictai-check-row"><input type="checkbox" name="inActiveCancerTreatment"><span>Currently having cancer treatment</span></label>
+                  <label class="predictai-check-row"><input type="checkbox" name="documentedImmunosuppression"><span>Weakened immunity (doctor-noted)</span></label>
                   <label class="predictai-check-row"><input type="checkbox" name="isPregnant"><span>Currently pregnant</span></label>
                 </div>
-                <button class="button small" type="submit" style="margin-top:8px;">Save Clinical Context</button>
+                <button class="button small" type="submit" style="margin-top:8px;">Save Health History</button>
               </form>
             ` : ""}
           </section>
@@ -968,23 +1476,26 @@
           ${renderDiseaseAssessmentResults(state.patient.assessmentResult)}
         ` : `
           <div class="predictai-state is-warning">
-            <strong>Signed-out Preview — Public Regional Disease Outlook Only</strong>
-            <span>Sign in as a Patient to unlock the 7-Step Disease Predictor Assessment, Health Vault Personalisation, and Paediatric Tracking.</span>
+            <strong>Sign in as a Patient to take your personal 7-step health check</strong>
+            <span>Above you can already see local Disease Prediction Trends. Sign in to check personal symptoms, family child profiles, and daily tips.</span>
           </div>
         `}
 
-        ${renderPaediatricSection(summary)}
-        ${renderDiseaseAnalyticsSection(outlook, regionalTrends)}
-
         ${summary?.recommendations?.length ? `
-          <section class="predictai-panel predictai-animate-in" aria-label="Personalised Preventive Recommendations">
+          <section class="predictai-panel predictai-animate-in" aria-label="Preventive Health Guidance">
             <div class="predictai-rec-head">
-              <h2>Personalised Preventive Health Cards (${summary.recommendations.length})</h2>
-              <span class="predictai-tag is-live">Expandable Clinical Guidance</span>
+              <div>
+                <h2>Preventive Health Guidance (${summary.recommendations.length})</h2>
+                <p class="predictai-muted">Simple everyday steps tailored to your age, profile, and local weather.</p>
+              </div>
+              <span class="predictai-tag is-live">Everyday Safety Tips</span>
             </div>
             ${summary.recommendations.map((card, i) => renderRecommendationCard(card, i)).join("")}
           </section>
         ` : ""}
+
+        ${renderPaediatricSection(summary)}
+        ${renderAboutPredictionSection(outlook, state.patient.assessmentResult, regionalTrends)}
       </section>
     `;
   }
@@ -1331,10 +1842,10 @@
                   ${t.forecastStatus === "EXPERIMENTAL_BELOW_BASELINE" ? `<span class="predictai-tag is-demo">Experimental (Below Baseline)</span>` : ""}
                 </div>
               </div>
-              ${core.buildSvgTrendChart({ historical: t.historicalSeries, forecasts: t.forecastPoints, title: `${t.diseaseName} ${t.district}` })}
+              ${core.buildSvgTrendChart({ historical: t.historicalSeries, currentEstimate: t.currentNowcast, forecasts: t.forecastPoints, title: `${t.diseaseName} ${t.district}` })}
               <div class="predictai-muted" style="margin-top:6px;">
-                Latest observed (${escapeHtml(t.latestPeriod)}): <strong>${escapeHtml(t.latestObservedCases)}</strong> · Model: <strong>${escapeHtml(t.modelName)}</strong> (${escapeHtml(t.forecastStatus)})
-                ${t.evaluation ? `<br>Backtest vs ${escapeHtml(t.baselineModel)}: MAE=${t.evaluation.mae} (Baseline=${t.evaluation.baselineMae}), RMSE=${t.evaluation.rmse}${t.evaluation.wape !== null && t.evaluation.wape !== undefined ? `, WAPE=${t.evaluation.wape}%` : ""}${t.evaluation.smape !== null && t.evaluation.smape !== undefined ? `, sMAPE=${t.evaluation.smape}%` : ""}${t.evaluation.mape !== null ? `, MAPE=${t.evaluation.mape}%` : ""}` : ""}
+                Latest observed (${escapeHtml(t.latestPeriod)}): <strong>${escapeHtml(t.latestObservedCases)}</strong> · Nowcast: <strong>${t.currentNowcast?.reliable ? `~${escapeHtml(Math.round(t.currentNowcast.estimatedCurrentCases))} (${escapeHtml(t.currentNowcast.riskLevel)})` : escapeHtml(t.currentNowcast?.message || "Insufficient recent data")}</strong> · Winner Model: <strong>${escapeHtml(t.modelName)}</strong> (${escapeHtml(t.forecastStatus)})
+                ${t.evaluation ? `<br>Walk-forward backtest vs ${escapeHtml(t.baselineModel)}: MAE=${t.evaluation.mae} (Baseline=${t.evaluation.baselineMae}), RMSE=${t.evaluation.rmse}${t.evaluation.wape !== null && t.evaluation.wape !== undefined ? `, WAPE=${t.evaluation.wape}%` : ""}${t.evaluation.mase !== null && t.evaluation.mase !== undefined ? `, MASE=${t.evaluation.mase}` : ""}${t.evaluation.calibrationCoverage !== null && t.evaluation.calibrationCoverage !== undefined ? `, 80% Cov=${Math.round(t.evaluation.calibrationCoverage * 100)}%` : ""}` : ""}
               </div>
               ${t.limitations?.length ? `<p class="predictai-muted" style="margin-top:4px;">Limitations: ${escapeHtml(t.limitations.join(" "))}</p>` : ""}
             </article>
@@ -1564,6 +2075,13 @@
       return;
     }
 
+    const horizonBtn = event.target.closest("[data-predictai-horizon]");
+    if (horizonBtn && !horizonBtn.disabled) {
+      state.patient.analyticsHorizon = horizonBtn.getAttribute("data-predictai-horizon") || "auto";
+      refreshView();
+      return;
+    }
+
     const hospTabBtn = event.target.closest("[data-predictai-hospital-tab]");
     if (hospTabBtn) {
       state.hospital.activeTab = hospTabBtn.getAttribute("data-predictai-hospital-tab");
@@ -1593,6 +2111,9 @@
       refreshView();
     } else if (action === "toggle-clinical-form") {
       state.patient.showClinicalForm = !state.patient.showClinicalForm;
+      refreshView();
+    } else if (action === "toggle-emergency-guide") {
+      state.patient.showEmergencyGuide = !state.patient.showEmergencyGuide;
       refreshView();
     } else if (action === "pick-pop-group") {
       captureAssessmentDraft(actionEl.closest("form"));
@@ -1648,6 +2169,12 @@
       refreshView();
     } else if (action === "analytics-range") {
       state.patient.analyticsDateRange = el.value || "all";
+      refreshView();
+    } else if (action === "analytics-series") {
+      state.patient.analyticsSeriesView = el.value || "both";
+      refreshView();
+    } else if (action === "analytics-horizon") {
+      state.patient.analyticsHorizon = el.value || "auto";
       refreshView();
     } else if (action === "toggle-vault-consent") {
       const res = await api()?.updatePredictConsent({ scope: "VAULT_PERSONALISATION", granted: Boolean(el.checked) });
@@ -1725,28 +2252,61 @@
       state.patient.loadedKey = "";
       loadPatientData(client.getUser?.()?.cityId || "bengaluru", document.documentElement.lang || "en");
     } else if (kind === "disease-assessment") {
-      const res = await client.assessPredictDiseaseRisk({
-        dependentId: state.patient.selectedDependentId || null,
-        populationGroup: fd.get("populationGroup") || null,
-        ageYears: fd.get("ageYears") || null,
-        ageMonths: fd.get("ageMonths") || null,
-        gender: fd.get("gender") || "unspecified",
-        severity: fd.get("severity") || "mild",
-        durationDays: fd.get("durationDays") || null,
-        feverCelsius: fd.get("feverCelsius") || null,
-        symptoms: fd.getAll("symptom"),
-        medicalHistory: fd.getAll("medicalHistory"),
-        riskFactors: fd.getAll("riskFactor"),
-        dangerSigns: fd.getAll("dangerSign")
-      });
-      if (res.success && res.data?.assessment) {
-        state.patient.assessmentResult = res.data.assessment;
-        state.patient.lastEscalation = res.data.assessment.urgentEscalations || null;
-        state.patient.error = "";
-        state.patient.statusMsg = "Disease Predictor risk assessment completed.";
+      captureAssessmentDraft(form);
+      const rawAgeY = fd.get("ageYears");
+      const rawAgeM = fd.get("ageMonths");
+      const rawTemp = fd.get("feverCelsius");
+      const rawDur = fd.get("durationDays");
+
+      if (rawAgeY && (!Number.isFinite(Number(rawAgeY)) || Number(rawAgeY) < 0 || Number(rawAgeY) > 120)) {
+        state.patient.error = "Please enter an age between 0 and 120 years.";
         refreshView();
-      } else {
-        state.patient.error = res.error || "Unable to complete disease risk assessment.";
+        return;
+      }
+      if (rawAgeM && (!Number.isFinite(Number(rawAgeM)) || Number(rawAgeM) < 0 || Number(rawAgeM) > 216)) {
+        state.patient.error = "Please enter baby/child age between 0 and 216 months.";
+        refreshView();
+        return;
+      }
+      if (rawTemp && (!Number.isFinite(Number(rawTemp)) || Number(rawTemp) < 30 || Number(rawTemp) > 45)) {
+        state.patient.error = "Please enter a body temperature between 30.0°C and 45.0°C.";
+        refreshView();
+        return;
+      }
+      if (rawDur && (!Number.isInteger(Number(rawDur)) || Number(rawDur) < 0 || Number(rawDur) > 365)) {
+        state.patient.error = "Please enter days unwell as a whole number between 0 and 365.";
+        refreshView();
+        return;
+      }
+
+      state.patient.assessing = true;
+      state.patient.error = "";
+      refreshView();
+      try {
+        const res = await client.assessPredictDiseaseRisk({
+          dependentId: state.patient.selectedDependentId || null,
+          populationGroup: fd.get("populationGroup") || null,
+          ageYears: rawAgeY || null,
+          ageMonths: rawAgeM || null,
+          gender: fd.get("gender") || "unspecified",
+          severity: fd.get("severity") || "mild",
+          durationDays: rawDur || null,
+          feverCelsius: rawTemp || null,
+          symptoms: fd.getAll("symptom"),
+          medicalHistory: fd.getAll("medicalHistory"),
+          riskFactors: fd.getAll("riskFactor"),
+          dangerSigns: fd.getAll("dangerSign")
+        });
+        if (res.success && res.data?.assessment) {
+          state.patient.assessmentResult = res.data.assessment;
+          state.patient.lastEscalation = res.data.assessment.urgentEscalations || null;
+          state.patient.error = "";
+          state.patient.statusMsg = "Your health check is ready below.";
+        } else {
+          state.patient.error = res.error || "Could not finish your health check. Please check your entries.";
+        }
+      } finally {
+        state.patient.assessing = false;
         refreshView();
       }
     } else if (kind === "symptom-check") {

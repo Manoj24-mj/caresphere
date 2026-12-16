@@ -6,7 +6,12 @@ const { AppError } = require("../utils/errors");
 const { recordAudit } = require("../middleware/audit");
 
 const { getMlWorkerStatus } = require("../predictai/forecasting/mlWorkerClient");
-const { ingestDiseaseCsvToDb, ingestResourceCsvToDb } = require("../predictai/ingestion/datasetIngestionService");
+const {
+  ingestDiseaseCsvToDb,
+  ingestResourceCsvToDb,
+  parseDiseaseSurveillanceJson,
+  evaluateAndPersistDiseaseModels
+} = require("../predictai/ingestion/datasetIngestionService");
 const { fetchLiveOpenMeteoForecast } = require("../predictai/ingestion/weatherIngestion");
 const { computeAgeMetrics } = require("../predictai/clinical/uipSchedule");
 const { evaluatePediatricGrowth } = require("../predictai/clinical/whoGrowthStandards");
@@ -720,32 +725,61 @@ async function getAdminStaffModule(req, res, next) {
 
 async function ingestAdminDataset(req, res, next) {
   try {
-    const { moduleType, csvText, provenance } = req.body || {};
-    if (typeof csvText !== "string" || !csvText.trim()) {
-      return error(res, "csvText payload is required.", 400);
+    const { moduleType, csvText, jsonRecords, provenance } = req.body || {};
+    const hasJson = jsonRecords !== undefined && jsonRecords !== null;
+    if (!hasJson && (typeof csvText !== "string" || !csvText.trim())) {
+      return error(res, "csvText or jsonRecords payload is required.", 400);
     }
-    if (Buffer.byteLength(csvText, "utf8") > 5 * 1024 * 1024) {
-      return error(res, "CSV payload exceeds 5 MB ingestion limit.", 413);
+    const serializedRaw = hasJson
+      ? (typeof jsonRecords === "string" ? jsonRecords : JSON.stringify(jsonRecords))
+      : csvText;
+    if (Buffer.byteLength(serializedRaw, "utf8") > 5 * 1024 * 1024) {
+      return error(res, "Dataset payload exceeds 5 MB ingestion limit.", 413);
     }
 
     const mod = String(moduleType || provenance?.module || "").trim().toUpperCase();
     if (!["DISEASE", "BED", "BLOOD", "MEDICINE", "HOSPITAL", "STAFF"].includes(mod)) {
       return error(res, "moduleType must be one of DISEASE, BED, BLOOD, MEDICINE, HOSPITAL, or STAFF.", 400);
     }
+
+    let preParsedJson = null;
+    if (mod === "DISEASE" && hasJson) {
+      preParsedJson = parseDiseaseSurveillanceJson(jsonRecords, {
+        cadence: provenance?.cadence || "monthly",
+        state: provenance?.state || "",
+        defaultDiseaseName: provenance?.defaultDiseaseName || "",
+        defaultCategory: provenance?.defaultCategory || ""
+      });
+    }
+
     const out = mod === "DISEASE"
-      ? await ingestDiseaseCsvToDb({ csvText, provenance: { ...(provenance || {}), module: "DISEASE" }, uploadedByUserId: req.user.id })
-      : await ingestResourceCsvToDb({ csvText, provenance: { ...(provenance || {}), module: mod }, uploadedByUserId: req.user.id });
+      ? await ingestDiseaseCsvToDb({
+          csvText: serializedRaw,
+          preParsed: preParsedJson,
+          provenance: { ...(provenance || {}), module: "DISEASE" },
+          uploadedByUserId: req.user.id
+        })
+      : await ingestResourceCsvToDb({ csvText: serializedRaw, provenance: { ...(provenance || {}), module: mod }, uploadedByUserId: req.user.id });
 
     if (!out.ok) {
       return error(res, out.errors?.[0] || "Dataset validation failed.", 400, { details: out });
     }
 
+    let modelEvaluation = null;
+    if (mod === "DISEASE") {
+      modelEvaluation = await evaluateAndPersistDiseaseModels({
+        datasetSourceId: out.datasetSourceId,
+        diseaseCodes: out.discoveredDiseases || []
+      });
+    }
+
     await recordAudit(req.user.id, "INGEST_PREDICTAI_DATASET", "PREDICTAI_DATASET", out.datasetSourceId, req, {
       module: mod,
-      inserted: out.inserted
+      inserted: out.inserted,
+      modelsEvaluated: modelEvaluation?.evaluatedSeriesCount || 0
     });
 
-    return success(res, out, `Ingested ${out.inserted} validated observation(s) cleanly.`, 201);
+    return success(res, { ...out, modelEvaluation }, `Ingested ${out.inserted} validated observation(s) cleanly.`, 201);
   } catch (err) {
     next(err);
   }

@@ -19,13 +19,18 @@ const PAEDIATRIC_DANGER_SIGN_DEFINITIONS = Object.freeze([
   { code: "CONVULSIONS", label: "Fits, seizures, or convulsions", minAgeDays: 0, maxAgeDays: 6574, urgent: true },
   { code: "LETHARGIC_OR_UNCONSCIOUS", label: "Abnormally sleepy, lethargic, difficult to wake, or unconscious", minAgeDays: 0, maxAgeDays: 6574, urgent: true },
   { code: "FAST_BREATHING_OR_CHEST_INDRAWING", label: "Fast breathing (>60/min in <2m, rapid labored breathing) or severe chest in-drawing", minAgeDays: 0, maxAgeDays: 1825, urgent: true },
-  { code: "SEVERE_DEHYDRATION_SIGNS", label: "Sunken eyes, no tears, very dry mouth, or no urine for >6–8 hours", minAgeDays: 0, maxAgeDays: 6574, urgent: true }
+  { code: "SEVERE_DEHYDRATION_SIGNS", label: "Sunken eyes, no tears, very dry mouth, or no urine for >6–8 hours", minAgeDays: 0, maxAgeDays: 6574, urgent: true },
+  { code: "CHEST_PAIN_OR_PRESSURE", label: "Chest pain or severe breathing difficulty", minAgeDays: 0, maxAgeDays: 6574, urgent: true }
 ]);
 
 const ADULT_URGENT_SYMPTOMS = Object.freeze([
   { code: "CHEST_PAIN_OR_PRESSURE", label: "Chest pain, pressure, or radiating discomfort" },
   { code: "BREATHING_DIFFICULTY", label: "Severe shortness of breath or difficulty speaking in full sentences" },
+  { code: "FAST_BREATHING_OR_CHEST_INDRAWING", label: "Fast or laboured breathing" },
   { code: "CONFUSION_OR_FAINTING", label: "Sudden confusion, fainting, or severe dizziness" },
+  { code: "LETHARGIC_OR_UNCONSCIOUS", label: "Unusually drowsy, lethargic, or hard to wake" },
+  { code: "UNABLE_TO_DRINK_OR_BREASTFEED", label: "Unable to drink fluids or keep water down" },
+  { code: "VOMITS_EVERYTHING", label: "Vomiting everything taken by mouth" },
   { code: "PERSISTENT_BLEEDING", label: "Unexplained bleeding, petechiae, or blood in vomit/stool" }
 ]);
 
@@ -82,15 +87,17 @@ function evaluatePaediatricEscalation({ ageDays, feverCelsius = null, dangerSign
     });
   }
 
-  // IMCI general danger signs
+  // IMCI general danger signs — triggers strictly from submitted signs without fabrication
   for (const def of PAEDIATRIC_DANGER_SIGN_DEFINITIONS) {
     if (normalizedSigns.has(def.code)) {
       alerts.push({
         severity: "EMERGENCY_IMMEDIATE",
         code: `IMCI_${def.code}`,
-        title: "IMCI Paediatric Danger Sign Reported",
-        summary: `${def.label} requires immediate emergency hospital assessment under WHO IMCI triage rules.`,
-        action: "Call 108 / 112 or proceed immediately to the nearest emergency hospital with paediatric care.",
+        triggeredCode: def.code,
+        triggeredByAnswer: def.label,
+        title: "Emergency Warning Sign Detected",
+        summary: `You reported: "${def.label}". Seek emergency medical care immediately.`,
+        action: "Call 108 / 112 or take the child to the nearest emergency hospital right away.",
         source: IMCI_SOURCE,
         clinicalReviewRequired: true
       });
@@ -132,9 +139,11 @@ function evaluateAdultClinicalEscalation({
     alerts.push({
       severity: "EMERGENCY_IMMEDIATE",
       code: "ADULT_EMERGENCY_SYMPTOMS",
-      title: "Immediate Emergency Evaluation Recommended",
-      summary: `Reported urgent symptom(s): ${hasUrgentSymptom.map(i => i.label).join("; ")}.`,
-      action: "Call 108 / 112 or seek immediate emergency department care. Do not wait for risk scores or forecasts.",
+      triggeredCode: hasUrgentSymptom.map(i => i.code).join(","),
+      triggeredByAnswer: hasUrgentSymptom.map(i => i.label).join("; "),
+      title: "Emergency Medical Attention Needed",
+      summary: `You reported: ${hasUrgentSymptom.map(i => i.label).join("; ")}. Seek emergency medical care immediately.`,
+      action: "Call 108 / 112 or go to the nearest emergency hospital immediately. Do not wait for symptoms to get worse.",
       source: CLINICAL_RULES_VERSION
     });
   }

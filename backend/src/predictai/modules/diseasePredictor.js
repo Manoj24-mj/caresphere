@@ -4,6 +4,7 @@ const { getPrisma } = require("../../config/database");
 const { runChronologicalForecast } = require("../forecasting/timeSeriesEngine");
 const { getMlWorkerStatus } = require("../forecasting/mlWorkerClient");
 const { getIndianSeasonLabel } = require("../ingestion/catalogMapper");
+const { loadVerifiedDistrictCovariates, normalizeDistrictKey } = require("../forecasting/featureEngineering");
 
 /**
  * Module 1: Comprehensive Seasonal & Geographical Disease Predictor.
@@ -103,6 +104,8 @@ async function getDiseasePredictorReport({
   const discoveredCategories = new Set();
   const discoveredDiseasesMap = new Map();
 
+  const covariatesMap = loadVerifiedDistrictCovariates();
+
   for (const row of seriesRows) {
     discoveredCategories.add(row.disease.category);
     if (!discoveredDiseasesMap.has(row.disease.canonicalCode)) {
@@ -123,6 +126,7 @@ async function getDiseasePredictorReport({
         cityId: row.cityId,
         cadence: row.cadence,
         dataTag: row.dataTag,
+        population: null,
         source: row.datasetSource ? {
           title: row.datasetSource.title,
           publisher: row.datasetSource.publisher,
@@ -134,14 +138,26 @@ async function getDiseasePredictorReport({
     }
 
     const yr = String(row.periodStart.getUTCFullYear());
+    const panelCov = covariatesMap.get(`${normalizeDistrictKey(row.district)}|${yr}`) || null;
+    if (panelCov?.population && !groups.get(gKey).population) {
+      groups.get(gKey).population = panelCov.population;
+    }
     const tAgg = tempByYear.get(yr);
     const rhAgg = rhByYear.get(yr);
+    const precipResolved = rainByYear.has(yr)
+      ? Number(rainByYear.get(yr).toFixed(1))
+      : (panelCov?.rainMm ?? undefined);
+    const incRate = row.incidencePer100k
+      ?? (panelCov?.population ? Number(((row.cases / panelCov.population) * 100000).toFixed(2)) : null);
+
     groups.get(gKey).points.push({
       date: row.periodStart.toISOString(),
       periodEnd: row.periodEnd.toISOString().slice(0, 10),
       value: row.cases,
       deaths: row.deaths,
-      precipMm: rainByYear.has(yr) ? Number(rainByYear.get(yr).toFixed(1)) : undefined,
+      population: panelCov?.population ?? null,
+      incidencePer100k: incRate,
+      precipMm: precipResolved,
       tempMeanC: tAgg ? Number((tAgg.sum / tAgg.count).toFixed(1)) : undefined,
       rhMeanPct: rhAgg ? Number((rhAgg.sum / rhAgg.count).toFixed(1)) : undefined
     });
@@ -156,7 +172,10 @@ async function getDiseasePredictorReport({
       ? Number((((latest.value - prev.value) / prev.value) * 100).toFixed(1))
       : null;
 
-    const fc = runChronologicalForecast(pts, { cadence: g.cadence });
+    const fc = runChronologicalForecast(pts, {
+      cadence: g.cadence,
+      population: latest.population || g.population || null
+    });
 
     diseaseTrends.push({
       diseaseCode: g.disease.canonicalCode,
@@ -169,30 +188,39 @@ async function getDiseasePredictorReport({
       cadence: g.cadence,
       dataTag: g.dataTag,
       source: g.source,
+      population: latest.population || g.population || null,
       observationsCount: pts.length,
       latestPeriod: latest.date.slice(0, 10),
       latestObservedCases: latest.value,
       latestObservedDeaths: latest.deaths,
+      latestIncidencePer100k: latest.incidencePer100k ?? null,
       previousPeriodCases: prev ? prev.value : null,
       periodOverPeriodChangePct: changePct,
-      historicalSeries: pts.slice(-24).map(p => ({
+      historicalSeries: pts.slice(-36).map(p => ({
         date: p.date.slice(0, 10),
         cases: p.value,
         deaths: p.deaths,
+        incidencePer100k: p.incidencePer100k ?? null,
         dataTag: g.dataTag
       })),
+      completeness: fc.completeness,
       forecastStatus: fc.status,
       modelName: fc.modelName,
+      modelFamily: fc.modelFamily,
       modelVersion: fc.modelVersion,
       baselineModel: fc.baselineModel,
       beatsBaseline: fc.beatsBaseline,
       evaluation: fc.evaluation,
+      modelComparison: fc.modelComparison,
+      currentNowcast: fc.currentNowcast,
+      futurePrediction: fc.futurePrediction,
       forecastPoints: fc.forecasts.map(f => ({
         date: f.targetDate.toISOString().slice(0, 10),
         predictedCases: f.predictedValue,
         lower80: f.lower80,
         upper80: f.upper80,
         baselineCases: f.baselineValue,
+        isFromCurrentEstimate: Boolean(f.isFromCurrentEstimate),
         dataTag: "FORECAST"
       })),
       limitations: fc.limitations

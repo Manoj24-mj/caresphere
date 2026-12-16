@@ -85,20 +85,24 @@ function validateAndNormalizeAssessmentInput(input = {}, fallbackProfile = {}) {
     errors.push("populationGroup must be one of: infant, child, adult, elderly.");
   }
 
+  const hasExplicitYears = input.ageYears !== undefined && input.ageYears !== null && input.ageYears !== "";
+  const hasExplicitMonths = input.ageMonths !== undefined && input.ageMonths !== null && input.ageMonths !== "";
+  const hasAnyExplicitAge = hasExplicitYears || hasExplicitMonths;
+
   let ageYears = null;
-  if (input.ageYears !== undefined && input.ageYears !== null && input.ageYears !== "") {
+  if (hasExplicitYears) {
     const parsed = Number(input.ageYears);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 120) {
       errors.push("ageYears must be a number between 0 and 120.");
     } else {
       ageYears = parsed;
     }
-  } else if (typeof fallbackProfile.ageYears === "number" && Number.isFinite(fallbackProfile.ageYears)) {
+  } else if (!hasExplicitMonths && typeof fallbackProfile.ageYears === "number" && Number.isFinite(fallbackProfile.ageYears)) {
     ageYears = fallbackProfile.ageYears;
   }
 
   let ageMonths = null;
-  if (input.ageMonths !== undefined && input.ageMonths !== null && input.ageMonths !== "") {
+  if (hasExplicitMonths) {
     const parsedMonths = Number(input.ageMonths);
     if (!Number.isFinite(parsedMonths) || parsedMonths < 0 || parsedMonths > 216) {
       errors.push("ageMonths must be a number between 0 and 216.");
@@ -106,28 +110,35 @@ function validateAndNormalizeAssessmentInput(input = {}, fallbackProfile = {}) {
       ageMonths = parsedMonths;
       if (ageYears === null) ageYears = Number((parsedMonths / 12).toFixed(2));
     }
-  } else if (typeof fallbackProfile.ageMonths === "number" && Number.isFinite(fallbackProfile.ageMonths)) {
+  } else if (!hasExplicitYears && typeof fallbackProfile.ageMonths === "number" && Number.isFinite(fallbackProfile.ageMonths)) {
     ageMonths = fallbackProfile.ageMonths;
   }
 
-  let ageDays = typeof fallbackProfile.ageDays === "number" ? fallbackProfile.ageDays : null;
+  let ageDays = !hasAnyExplicitAge && typeof fallbackProfile.ageDays === "number"
+    ? fallbackProfile.ageDays
+    : null;
   if (ageDays === null) {
     if (ageMonths !== null) ageDays = Math.round(ageMonths * 30.4375);
     else if (ageYears !== null) ageDays = Math.round(ageYears * 365.25);
   }
 
-  if (!populationGroup) {
-    if (ageYears !== null) {
-      if (ageYears < 2) populationGroup = "infant";
-      else if (ageYears < 18) populationGroup = "child";
-      else if (ageYears >= 60) populationGroup = "elderly";
-      else populationGroup = "adult";
-    } else {
-      populationGroup = "adult";
+  // Exact clinical age-group boundary check: 0-24 months -> infant, >24m to <18y -> child, 18-59y -> adult, 60+ -> elderly
+  const effectiveMonths = ageMonths !== null
+    ? ageMonths
+    : (ageYears !== null ? Number((ageYears * 12).toFixed(2)) : null);
+  let ageBracketAdjustedNote = null;
+  if (effectiveMonths !== null) {
+    const derivedGroup = effectiveMonths <= 24
+      ? "infant"
+      : (effectiveMonths < 216 ? "child" : (effectiveMonths >= 720 ? "elderly" : "adult"));
+    if (populationGroup && populationGroup !== derivedGroup) {
+      ageBracketAdjustedNote = `Entered age (${ageMonths !== null ? `${ageMonths} months` : `${ageYears} years`}) belongs to the "${derivedGroup}" group rather than "${populationGroup}"; guidance automatically matched to actual age.`;
     }
-  } else if (ageYears === null) {
-    // Provide clean bracket metadata without fabricating an exact birth date
-    if (populationGroup === "infant") ageDays = null;
+    populationGroup = derivedGroup;
+  } else if (!populationGroup) {
+    populationGroup = "adult";
+  } else if (populationGroup === "infant" && ageYears === null && ageMonths === null) {
+    ageDays = null;
   }
 
   // Gender
@@ -198,6 +209,7 @@ function validateAndNormalizeAssessmentInput(input = {}, fallbackProfile = {}) {
     ok: true,
     normalized: {
       populationGroup,
+      ageBracketAdjustedNote,
       ageYears,
       ageMonths,
       ageDays,
@@ -219,16 +231,19 @@ function getPopulationGroupMeta(populationGroup, ageYears, ageMonths) {
     return {
       code: "INFANT_BABY",
       label: "Infants & Babies (0–24 months)",
-      ageText: ageMonths !== null ? `${ageMonths} month(s)` : (ageYears !== null ? `${Math.round(ageYears * 12)} month(s)` : "Under 2 years"),
-      guidanceNote: "Infants and young babies require lower thresholds for in-person paediatric review. CareSphere never infers unsupported neonatal diagnoses or calculates paediatric drug doses."
+      ageText: ageMonths !== null ? `${Math.round(ageMonths)} month(s)` : (ageYears !== null ? `${Math.round(ageYears * 12)} month(s)` : "0–24 months"),
+      guidanceNote: "Young babies need quick check-ups for fever, poor feeding, or fast breathing."
     };
   }
   if (populationGroup === "child") {
+    const childAgeLabel = ageMonths !== null && ageMonths < 36
+      ? `${Math.round(ageMonths)} month(s)`
+      : (ageYears !== null ? `${Math.floor(ageYears)} year(s)` : "2–17 years");
     return {
       code: "CHILD",
       label: "Children & Adolescents (2–17 years)",
-      ageText: ageYears !== null ? `${Math.floor(ageYears)} year(s)` : "2–17 years",
-      guidanceNote: "Paediatric hydration, activity tracking, and MoHFW UIP immunization alignment are prioritized alongside local seasonal vectors."
+      ageText: childAgeLabel,
+      guidanceNote: "Children should stay hydrated, keep eating safely, and follow regular vaccines and mosquito safety."
     };
   }
   if (populationGroup === "elderly") {
@@ -236,14 +251,14 @@ function getPopulationGroupMeta(populationGroup, ageYears, ageMonths) {
       code: "ELDERLY",
       label: "Older Adults / Elderly (60+ years)",
       ageText: ageYears !== null ? `${Math.floor(ageYears)} year(s)` : "60+ years",
-      guidanceNote: "Older adults can show muted fever responses during serious infections; new fatigue, confusion, or poor fluid intake warrants earlier medical assessment."
+      guidanceNote: "Older adults do not always get a high fever during illness. Sudden weakness, confusion, or low water intake should be checked early."
     };
   }
   return {
     code: "ADULT",
     label: "Adults (18–59 years)",
     ageText: ageYears !== null ? `${Math.floor(ageYears)} year(s)` : "18–59 years",
-    guidanceNote: "Adult guidance integrates reported symptoms, duration/severity, chronic history, seasonal vectors, and regional surveillance trends."
+    guidanceNote: "Adult guidance looks at your symptoms, how long they lasted, past health conditions, and your city season."
   };
 }
 
@@ -346,12 +361,12 @@ function assessIndividualDiseaseRisk({
 
       possibleDiseaseRisks.push({
         id: "vector-borne-febrile",
-        name: "Vector-Borne Febrile Illness Considerations (e.g., Dengue / Chikungunya Pattern)",
+        name: "Mosquito-Spread Fever Check (such as Dengue or Chikungunya)",
         category: "VECTOR_BORNE",
         riskCategory: tier,
         estimatedProbability: null,
         probabilityStatus: "OMITTED_NO_INDIVIDUAL_TRAINING_DATA",
-        summary: "Fever paired with body/joint ache, retro-orbital headache, rash, or regional monsoon/mosquito exposure aligns with vector-borne febrile syndromes. A confirmed diagnosis requires laboratory testing (e.g., NS1/IgM/CBC) ordered by a doctor.",
+        summary: "Your fever, body or joint pain, headache, or mosquito exposure match common signs of mosquito-spread fevers. A doctor can confirm this with a simple blood test.",
         contributingSymptoms: drivers,
         contributingRiskFactors: riskDrivers.length ? riskDrivers : ["Seasonal vector compatibility"],
         regionalSeasonalSignals: regionalSignals,
@@ -397,12 +412,12 @@ function assessIndividualDiseaseRisk({
 
       possibleDiseaseRisks.push({
         id: "seasonal-respiratory-ili",
-        name: "Seasonal Viral Respiratory / Airway Irritation Considerations",
+        name: "Breathing, Cough or Seasonal Flu-Like Check",
         category: "RESPIRATORY",
         riskCategory: tier,
         estimatedProbability: null,
         probabilityStatus: "OMITTED_NO_INDIVIDUAL_TRAINING_DATA",
-        summary: "Upper/lower respiratory symptoms may indicate common viral respiratory infections, seasonal influenza-like illness, or reactive airway irritation.",
+        summary: "Your cough, fever or throat pain may be linked to a breathing-related infection or dusty air irritation.",
         contributingSymptoms: drivers,
         contributingRiskFactors: riskDrivers.length ? riskDrivers : ["Respiratory symptom cluster"],
         regionalSeasonalSignals: regionalSignals,
@@ -442,12 +457,12 @@ function assessIndividualDiseaseRisk({
 
       possibleDiseaseRisks.push({
         id: "acute-gastro-waterborne",
-        name: "Acute Gastroenteritis & Dehydration Risk Considerations",
+        name: "Stomach Infection & Water-Loss Check",
         category: "WATER_FOOD_BORNE",
         riskCategory: tier,
         estimatedProbability: null,
         probabilityStatus: "OMITTED_NO_INDIVIDUAL_TRAINING_DATA",
-        summary: "Vomiting, diarrhoea, or abdominal cramps often align with viral or bacterial gastroenteritis or food/water sensitivity, where hydration protection is the immediate priority.",
+        summary: "Vomiting, loose motions, or stomach cramps are common signs of a stomach infection or unsafe water/food. Drinking fluids right away helps prevent water loss.",
         contributingSymptoms: drivers,
         contributingRiskFactors: riskDrivers.length ? riskDrivers : ["Gastrointestinal symptom presentation"],
         regionalSeasonalSignals: regionalSignals,
@@ -473,12 +488,12 @@ function assessIndividualDiseaseRisk({
 
       possibleDiseaseRisks.push({
         id: "urinary-evaluation",
-        name: "Urinary Tract / Hydration Evaluation Consideration",
+        name: "Urinary Burning & Hydration Check",
         category: "GENERAL_CLINICAL",
         riskCategory: (condSet.has("PREGNANCY") || symSet.has("FEVER") || isSevere) ? "ELEVATED" : "MODERATE",
         estimatedProbability: null,
         probabilityStatus: "OMITTED_NO_INDIVIDUAL_TRAINING_DATA",
-        summary: "Painful or burning urination warrants routine urine microscopy/culture review by a clinician rather than unprescribed antibiotics.",
+        summary: "Pain or burning while passing urine needs a simple urine test from a doctor before taking any antibiotic medicine.",
         contributingSymptoms: ["BURNING_URINATION", "FEVER", "ABDOMINAL_PAIN"].filter(c => symSet.has(c)).map(c => SYMPTOM_DEFINITIONS[c]?.label || c),
         contributingRiskFactors: riskDrivers,
         regionalSeasonalSignals: [isHeatPeriod ? "Warm weather can worsen concentrated urine / mild dehydration" : `${city.name}: ${season.label}`],
@@ -607,7 +622,11 @@ function assessIndividualDiseaseRisk({
       asymptomaticMode,
       overallRiskCategory,
       populationGroup: popMeta,
-      urgentEscalations,
+      urgentEscalations: {
+        ...urgentEscalations,
+        triggeredDangerSigns: n.dangerSigns
+      },
+      ageBracketAdjustedNote: n.ageBracketAdjustedNote,
       contributingFactorsSummary,
       possibleDiseaseRisks,
       regionalSeasonalContext: {
