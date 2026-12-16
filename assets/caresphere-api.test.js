@@ -2022,10 +2022,12 @@ describe("CareSphere Frontend API Client", () => {
     const themeCss = fs.readFileSync(path.resolve(__dirname, "./caresphere-theme.css"), "utf8");
     assert.ok(themeCss.includes(".auth-forgot-link") && themeCss.includes("color: #FFFFFF !important"));
 
-    // Skip buttons present on Sign In modal demo controls and ONLY Step 2 (Mobile OTP Verification) in Create Account
-    for (const target of ['data-skip-target="otp"', 'data-skip-target="otp-verify"', 'data-skip-target="forgot"', 'data-skip-target="forgot-reset"']) {
-      assert.ok(html.includes(target), `Sign In flow must expose Skip action targeting ${target}`);
-    }
+    // Skip buttons completely removed from Sign In modal steps; ONLY permitted on Step 2 (Mobile OTP Verification) in Create Account
+    assert.ok(!html.includes("skip-auth-demo"), "Sign In modal must NOT expose any Skip action");
+    assert.ok(!html.includes("data-skip-target"), "Sign In modal must NOT expose any data-skip-target button");
+    const authModalSlice = html.slice(html.indexOf('if (type === "auth")'), html.indexOf('if (type === "services")'));
+    assert.ok(!/>Skip</.test(authModalSlice), "Sign In modal HTML must NOT render any Skip button");
+
     const skipMatches = html.match(/data-onboarding-action="demo-skip-step"/g) || [];
     assert.equal(skipMatches.length, 1, "Create Account wizard must expose Skip button ONLY on Step 2 (Mobile OTP Verification)");
     assert.ok(html.includes('aria-label="Skip Create Account step 2: Mobile OTP Verification"'));

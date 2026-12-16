@@ -1278,24 +1278,16 @@
         <div class="guide-spotlight-actions">
           <div class="guide-spotlight-actions-left">
             ${index > 0 ? `<button class="guide-spotlight-btn secondary" type="button" id="tourPrevBtn" aria-label="Previous demonstration step">${prevText}</button>` : ''}
-            ${!isLast ? `<button class="guide-spotlight-skip" type="button" id="tourSkipBtn" aria-label="Exit demonstration">${exitDemoText}</button>` : ''}
+            <button class="guide-spotlight-btn secondary" type="button" id="tourExitBtn" aria-label="Exit walkthrough">${exitDemoText}</button>
           </div>
           <div class="guide-spotlight-actions-right">
-            ${!isLast
-              ? `<button class="guide-spotlight-btn skip-step" type="button" id="tourSkipStepBtn" aria-label="Skip step ${index + 1} of ${steps.length}: ${stepTitle}">${skipStepText}</button>`
-              : `<button class="guide-spotlight-btn secondary" type="button" id="tourExitBtn" aria-label="Exit demonstration without completing">${exitDemoText}</button>`}
             <button class="guide-spotlight-btn primary" type="button" id="tourNextBtn" aria-label="${isLast ? 'Finish demonstration' : 'Continue to next step'}">${nextText}</button>
           </div>
         </div>
       `;
 
       document.getElementById('tourNextBtn')?.addEventListener('click', () => this.nextTourStep());
-      if (!isLast) {
-        document.getElementById('tourSkipStepBtn')?.addEventListener('click', () => this.skipTourStep());
-        document.getElementById('tourSkipBtn')?.addEventListener('click', () => this.endWalkthrough());
-      } else {
-        document.getElementById('tourExitBtn')?.addEventListener('click', () => this.endWalkthrough());
-      }
+      document.getElementById('tourExitBtn')?.addEventListener('click', () => this.endWalkthrough());
       if (index > 0) {
         document.getElementById('tourPrevBtn')?.addEventListener('click', () => this.prevTourStep());
       }

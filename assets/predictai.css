@@ -1368,7 +1368,7 @@ html[data-theme="dark"] .predictai-heat-cell.is-low { background: rgba(16, 185, 
   background: rgba(13, 148, 136, 0.08);
 }
 
-html[data-theme="dark"] .predictai-horizon-pill {
+html[data-theme="dark"] .predictai-horizon-pill:not(.is-active) {
   background: #1E293B;
   border-color: #334155;
   color: #E2E8F0;

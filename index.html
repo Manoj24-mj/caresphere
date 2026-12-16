@@ -3792,7 +3792,7 @@
             <div class="onboarding-kicker">CREATE ACCOUNT · STEP 2 OF ${totalSteps} · MOBILE OTP VERIFICATION</div>
             ${renderWizardProgressBar(2, totalSteps, "Mobile OTP verification")}
             <h1 class="wizard-step-title" id="wizardTitle" tabindex="-1">Verify your mobile number</h1>
-            <p class="wizard-step-description">Enter the 6-digit verification code prepared for <strong>${escapeHtml(wizard.values.fullName || "Citizen Patient")}</strong> (${escapeHtml(ch.maskedMobile || ch.mobile)}).${ch.demoSkipped ? ' <span style="color:#B45309;font-weight:700;">(Step 1 skipped in demo — unverified preview)</span>' : ` Valid for ${Math.round((ch.expiresInSeconds || 300) / 60)} minutes.`}</p>
+            <p class="wizard-step-description">Enter the 6-digit verification code prepared for <strong>${escapeHtml(wizard.values.fullName || "Citizen Patient")}</strong> (${escapeHtml(ch.maskedMobile || ch.mobile)}). Valid for ${Math.round((ch.expiresInSeconds || 300) / 60)} minutes.</p>
             ${devBanner}
             <div class="form-grid">
               <label class="field full" for="otpCodeInput">
@@ -3828,8 +3828,7 @@
       const selectableRoles = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
         ? CARESPHERE_SELECTABLE_ROLES
         : ["patient","doctor","nurse","hospital","ambulance","blood","supplier","government","admin"];
-      const roleSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("choose-role");
-      if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole) && !roleSkippedInDemo) {
+      if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole)) {
         wizard.screen = "choose-role";
         renderChooseRegistrationRole();
         return;
@@ -3955,8 +3954,7 @@
         renderOtpVerification();
         return;
       }
-      const methodSkippedInDemo = Array.isArray(wizard.demoSkippedSteps) && wizard.demoSkippedSteps.includes("choose-method");
-      if (!wizard.selectedMethod && !methodSkippedInDemo) {
+      if (!wizard.selectedMethod) {
         wizard.screen = "choose-method";
         renderChooseProfileMethod();
         return;
@@ -3968,12 +3966,10 @@
         : "";
       const methodTag = wizard.selectedMethod === "aadhaar"
         ? "AADHAAR REGISTRATION"
-        : wizard.selectedMethod === "manual"
-          ? "MANUAL REGISTRATION"
-          : "METHOD SKIPPED (DEMO)";
+        : "MANUAL REGISTRATION";
       const statusKicker = reg.registrationToken
         ? `VERIFIED MOBILE · ${escapeHtml(reg.maskedMobile || reg.mobile)} · ${methodTag}`
-        : `DEMO PREVIEW · MOBILE OTP SKIPPED (UNVERIFIED) · ${methodTag}`;
+        : `MOBILE OTP SKIPPED (UNVERIFIED) · ${methodTag}`;
       const cardsList = typeof roleCards !== "undefined" ? roleCards : [["patient", "◉", "Patient / Citizen", "Find care, manage your health information, and connect with doctors, hospitals, medicines and emergency support."]];
       const allowedSelectable = typeof CARESPHERE_SELECTABLE_ROLES !== "undefined"
         ? CARESPHERE_SELECTABLE_ROLES
@@ -4663,7 +4659,7 @@
             verifiedFields: wizard.verifiedRegistration?.registrationToken ? ["mobile"] : [],
             referenceId: null
           };
-          if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole) && !wizard.demoSkippedSteps?.includes("choose-role")) {
+          if (wizard.inCreateAccountFlow && !selectableRoles.includes(wizard.selectedRole)) {
             wizard.screen = "choose-role";
           } else {
             wizard.step = 0;
@@ -4771,7 +4767,7 @@
         const ch = wizard.otpChallenge;
         if (btn?.disabled) return;
         if (!ch?.challengeId) {
-          if (errEl) errEl.textContent = "Step 1 was skipped in demo mode. Use Change name / mobile and Send Verification Code to verify for real.";
+          if (errEl) errEl.textContent = "Please request a verification code first using Change name / mobile.";
           return;
         }
         if (!/^\d{6}$/.test(otp)) {
@@ -7937,7 +7933,6 @@
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="otp-verify" aria-label="Skip Mobile OTP request step">Skip</button>
               <button class="button" type="submit" id="authSubmitBtn">Send OTP</button>
             </div>
           </form>` : `
@@ -7950,7 +7945,6 @@
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="otp">Change Number</button>
-              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="forgot" aria-label="Skip OTP verification step">Skip</button>
               <button class="button" type="submit" id="authSubmitBtn">Verify &amp; Sign In</button>
             </div>
           </form>`) : mode === "forgot" ? (!forgotOtp ? `
@@ -7963,7 +7957,6 @@
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin:10px 0;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="login">← Back to Sign In</button>
-              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="forgot-reset" aria-label="Skip Forgot Password OTP request step">Skip</button>
               <button class="button" type="submit" id="authSubmitBtn">Send Reset OTP</button>
             </div>
           </form>` : `
@@ -7982,7 +7975,6 @@
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="switch-auth-mode" data-auth-mode="forgot">Change Number</button>
-              <button class="button secondary" type="button" data-action="close" aria-label="Exit Sign In demonstration">Exit Demo</button>
               <button class="button" type="submit" id="authSubmitBtn">Reset Password</button>
             </div>
           </form>`) : `
@@ -8003,7 +7995,6 @@
             <p style="font-size:12px;color:#64748B;">🔒 Session tokens stay strictly in this browser tab via <code>sessionStorage</code>. Use <strong>Forgot password?</strong> to recover a locked-out password via OTP and revoke old sessions.</p>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
-              <button class="button secondary" type="button" data-action="skip-auth-demo" data-skip-target="otp" aria-label="Skip Password Sign In step">Skip</button>
               <button class="button" type="submit" id="authSubmitBtn">Sign In</button>
             </div>
           </form>`}
@@ -8548,36 +8539,6 @@
           target.textContent = "Resend OTP";
         });
       }
-      else if (target.dataset.action === "skip-auth-demo") {
-        const skipTarget = target.dataset.skipTarget;
-        if (skipTarget === "otp") {
-          openModal("auth", { mode: "otp" });
-        } else if (skipTarget === "otp-verify") {
-          const typedMob = document.querySelector('#modalOtpRequestForm [name="mobile"]')?.value?.trim() || "";
-          openModal("auth", {
-            mode: "otp",
-            otpChallenge: {
-              challengeId: null,
-              demoSkipped: true,
-              mobile: typedMob || "Not entered",
-              maskedMobile: "Not verified (demo skipped)"
-            }
-          });
-        } else if (skipTarget === "forgot") {
-          openModal("auth", { mode: "forgot" });
-        } else if (skipTarget === "forgot-reset") {
-          const typedMob = document.querySelector('#modalForgotRequestForm [name="mobile"]')?.value?.trim() || "";
-          openModal("auth", {
-            mode: "forgot",
-            forgotChallenge: {
-              challengeId: null,
-              demoSkipped: true,
-              mobile: typedMob || "Not entered",
-              maskedMobile: "Not verified (demo skipped)"
-            }
-          });
-        }
-      }
       else if (target.dataset.action === "logout") {
         if (window.CareSphereAPI) {
           window.CareSphereAPI.logout().finally(() => {
@@ -8864,7 +8825,7 @@
             errEl.style.display = "block";
           }
         };
-        if (!challengeId) { showErr("Previous step was skipped in demo mode. Use Change Number and Send OTP to verify for real."); return; }
+        if (!challengeId) { showErr("Please request an OTP verification code first."); return; }
         if (!/^\d{6}$/.test(otp)) { showErr("Please enter the 6-digit OTP."); return; }
         if (errEl) errEl.style.display = "none";
         if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Verifying..."; }
@@ -9052,7 +9013,7 @@
             errEl.style.display = "block";
           }
         };
-        if (!challengeId) { showErr("Previous step was skipped in demo mode. Use Change Number and Send Reset OTP to verify for real."); return; }
+        if (!challengeId) { showErr("Please request a password reset OTP code first."); return; }
         if (!/^\d{6}$/.test(otp)) { showErr("Please enter the 6-digit verification code."); return; }
         if (!/^(?=.*[A-Za-z])(?=.*[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,128}$/.test(newPassword)) {
           showErr("New password must be at least 8 characters and include a letter and a number or symbol.");

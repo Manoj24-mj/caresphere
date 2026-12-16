@@ -183,82 +183,57 @@ function createGuideSandbox() {
   return { guide: windowObj.CareSphereGuide, elements, storage };
 }
 
-test("CareSphereGuide Interactive Demonstration Skip Step preserves completion status and supports Next/Back/Finish", () => {
-  const { guide, elements, storage } = createGuideSandbox();
+test("CareSphereGuide Interactive Demonstration omits Skip buttons across dashboard pages and preserves Next/Back/Exit/Finish", () => {
+  const { guide, elements } = createGuideSandbox();
 
-  // 1. Start home_patient demonstration (5 steps: indices 0..4)
+  // 1. Start home_patient demonstration (5 steps: indices 0..4) — NO Skip button rendered on tour steps
   guide.startWalkthrough("home_patient");
   assert.equal(guide.state.tourActive, true);
   assert.equal(guide.state.tourStepIndex, 0);
   const card = elements.get("guideSpotlightCard");
   assert.ok(card.innerHTML.includes("Step 1 of 5"));
-  assert.ok(elements.get("tourSkipStepBtn"), "Skip button must appear beside Next on intermediate steps");
+  assert.equal(elements.get("tourSkipStepBtn"), undefined, "Skip button must NOT appear on dashboard guide steps");
+  assert.equal(elements.get("tourSkipBtn"), undefined);
+  assert.ok(!card.innerHTML.includes(">Skip<"));
   assert.ok(elements.get("tourNextBtn"), "Next button must appear");
+  assert.ok(elements.get("tourExitBtn"), "Exit walkthrough button must appear");
   assert.equal(elements.get("tourPrevBtn"), undefined, "Previous button must not appear on Step 1");
-  assert.ok(card.innerHTML.includes('aria-label="Skip step 1 of 5: Global Healthcare Search"'));
 
-  // 2. Skip Step 0 and Step 1 consecutively — skipped steps must NEVER mark completed
-  elements.get("tourSkipStepBtn").click();
+  // 2. Navigate forward/back via Next/Previous and verify final Finish button
+  elements.get("tourNextBtn").click();
   assert.equal(guide.state.tourStepIndex, 1);
-  assert.equal(guide.getTourStepStatus(0), "skipped");
+  assert.equal(guide.getTourStepStatus(0), "completed");
   assert.ok(card.innerHTML.includes("Step 2 of 5"));
   assert.ok(elements.get("tourPrevBtn"), "Previous button must appear on Step 2");
 
-  elements.get("tourSkipStepBtn").click();
-  assert.equal(guide.state.tourStepIndex, 2);
-  assert.equal(guide.getTourStepStatus(1), "skipped");
-  assert.ok(card.innerHTML.includes("Step 3 of 5"));
-
-  // 3. Navigate Back to Step 1 and verify skipped badge is visible, then advance with Next to mark Step 1 completed
   elements.get("tourPrevBtn").click();
-  assert.equal(guide.state.tourStepIndex, 1);
-  assert.equal(guide.getTourStepStatus(1), "skipped");
-  assert.ok(card.innerHTML.includes("Skipped"), "Revisiting a skipped step must honestly show Skipped status");
+  assert.equal(guide.state.tourStepIndex, 0);
 
-  elements.get("tourNextBtn").click();
-  assert.equal(guide.state.tourStepIndex, 2);
-  assert.equal(guide.getTourStepStatus(1), "completed");
-  assert.equal(guide.getTourStepStatus(0), "skipped");
-
-  // 4. Advance Step 2 via Next, Skip Step 3, and arrive on final Step 4 (5 of 5)
-  elements.get("tourNextBtn").click(); // marks Step 2 completed -> index 3
-  elements.get("tourSkipStepBtn").click(); // skips Step 3 -> index 4 (final step)
+  elements.get("tourNextBtn").click(); // -> 1
+  elements.get("tourNextBtn").click(); // -> 2
+  elements.get("tourNextBtn").click(); // -> 3
+  elements.get("tourNextBtn").click(); // -> 4 (final)
   assert.equal(guide.state.tourStepIndex, 4);
   assert.ok(card.innerHTML.includes("Step 5 of 5"));
-  assert.equal(elements.get("tourSkipStepBtn"), undefined, "Skip button must be replaced by Exit Demo + Finish on final step");
-  assert.ok(elements.get("tourExitBtn"), "Exit Demo must be available on the final step");
+  assert.equal(elements.get("tourSkipStepBtn"), undefined);
+  assert.ok(elements.get("tourExitBtn"));
   assert.ok(card.innerHTML.includes("Finish ✓"));
 
-  // 5. Clicking Finish when Steps 0 and 3 were skipped must NOT mark home_patient fully completed
   elements.get("tourNextBtn").click();
   assert.equal(guide.state.tourActive, false);
-  assert.ok(!guide.state.progress.completed.includes("home_patient"), "Walkthrough with skipped steps must not be marked fully completed");
-  const savedHistory = JSON.parse(storage.get("caresphere-guide-progress")).stepHistory.home_patient;
-  assert.deepEqual(savedHistory.skippedSteps, [0, 3]);
-  assert.deepEqual(savedHistory.completedSteps, [1, 2, 4]);
-  assert.equal(savedHistory.allCompleted, false);
+  assert.ok(guide.state.progress.completed.includes("home_patient"), "Walkthrough with all steps completed must be marked completed");
 
-  // 6. Programmatically skipping the final step closes walkthrough cleanly without marking completion
-  guide.startWalkthrough("home_patient");
-  guide.skipTourStep(); // 0 skipped -> 1
-  guide.skipTourStep(); // 1 skipped -> 2
-  guide.skipTourStep(); // 2 skipped -> 3
-  guide.skipTourStep(); // 3 skipped -> 4
-  assert.equal(guide.state.tourStepIndex, 4);
-  guide.skipTourStep(); // 4 skipped (final step) -> ends demo
-  assert.equal(guide.state.tourActive, false);
-  assert.ok(!guide.state.progress.completed.includes("home_patient"));
-
-  // 7. Completing every step via Next/Finish marks walkthrough completed
+  // 3. Completing beds walkthrough via Next/Finish marks walkthrough completed without Skip controls
   guide.startWalkthrough("beds");
   const bedsCount = guide.state.currentTourSteps.length;
   for (let i = 0; i < bedsCount; i++) {
+    assert.equal(elements.get("tourSkipStepBtn"), undefined);
     elements.get("tourNextBtn").click();
   }
   assert.equal(guide.state.tourActive, false);
   assert.ok(guide.state.progress.completed.includes("beds"), "Walkthrough with all steps completed must be marked completed");
 
-  // 8. Mobile viewport (390px width) clamps spotlight card cleanly within viewport bounds
+  // 4. Mobile viewport (390px width) clamps spotlight card cleanly within viewport bounds
   const mobileCard = (() => {
     guide.startWalkthrough("home_patient");
     return elements.get("guideSpotlightCard");

@@ -1092,7 +1092,7 @@
             </div>
             <div class="predictai-badge-row">
               <span class="predictai-tag is-forecast">Expected direction: ${escapeHtml(formatPlainTrendDirection(selectedHorizonObj?.expectedTrend || future.expectedTrend))}</span>
-              ${peakWindow ? `<span class="predictai-tag is-public">Peak expected: ${escapeHtml(peakWindow.date)} (~${escapeHtml(Math.round(peakWindow.predictedCases))})</span>` : ""}
+              ${peakWindow && Number.isFinite(Number(peakWindow.predictedCases ?? peakWindow.predictedValue)) ? `<span class="predictai-tag is-public">Peak expected: ${escapeHtml(peakWindow.date)} (~${escapeHtml(Math.round(peakWindow.predictedCases ?? peakWindow.predictedValue))})</span>` : ""}
             </div>
             <p class="predictai-muted" style="margin:0;">${escapeHtml(selectedHorizonObj?.summaryPlainText || future.summaryPlainText || "Multi-step model projection using past historical patterns.")}</p>
             ${primary.cadence === "annual" ? `<small class="predictai-muted">Note: Sub-annual horizons (7d, 14d, 30d, 3m, 6m) remain locked because public records are yearly totals, not weekly counts.</small>` : ""}
