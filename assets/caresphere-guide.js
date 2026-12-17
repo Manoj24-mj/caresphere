@@ -1260,7 +1260,6 @@
       const nextText = isLast ? (lang === 'kn' ? 'ಮುಗಿಸಿ ✓' : (lang === 'hi' ? 'समाप्त ✓' : 'Finish ✓')) : (lang === 'kn' ? 'ಮುಂದೆ →' : (lang === 'hi' ? 'आगे →' : 'Next →'));
       const prevText = lang === 'kn' ? '← ಹಿಂದೆ' : (lang === 'hi' ? '← पीछे' : '← Previous');
       const skipStepText = lang === 'kn' ? 'ಬಿಟ್ಟುಬಿಡಿ' : (lang === 'hi' ? 'छोड़ें' : 'Skip');
-      const exitDemoText = lang === 'kn' ? 'ಡೆಮೊ ನಿರ್ಗಮಿಸಿ' : (lang === 'hi' ? 'डेमो से बाहर निकलें' : 'Exit Demo');
       const skippedTag = stepStatus === 'skipped'
         ? `<span class="guide-spotlight-skipped-badge" aria-label="Step previously skipped">${lang === 'kn' ? 'ಹಿಂದೆ ಬಿಟ್ಟುಬಿಡಲಾಗಿದೆ' : (lang === 'hi' ? 'पहले छोड़ा गया' : 'Skipped')}</span>`
         : '';
@@ -1278,7 +1277,6 @@
         <div class="guide-spotlight-actions">
           <div class="guide-spotlight-actions-left">
             ${index > 0 ? `<button class="guide-spotlight-btn secondary" type="button" id="tourPrevBtn" aria-label="Previous demonstration step">${prevText}</button>` : ''}
-            <button class="guide-spotlight-btn secondary" type="button" id="tourExitBtn" aria-label="Exit walkthrough">${exitDemoText}</button>
           </div>
           <div class="guide-spotlight-actions-right">
             <button class="guide-spotlight-btn primary" type="button" id="tourNextBtn" aria-label="${isLast ? 'Finish demonstration' : 'Continue to next step'}">${nextText}</button>
@@ -1287,7 +1285,6 @@
       `;
 
       document.getElementById('tourNextBtn')?.addEventListener('click', () => this.nextTourStep());
-      document.getElementById('tourExitBtn')?.addEventListener('click', () => this.endWalkthrough());
       if (index > 0) {
         document.getElementById('tourPrevBtn')?.addEventListener('click', () => this.prevTourStep());
       }

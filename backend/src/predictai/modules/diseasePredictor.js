@@ -265,7 +265,8 @@ async function getDiseasePredictorReport({
       const fc = runChronologicalForecast(pts, {
         cadence: g.cadence,
         population: latest.population || g.population || null,
-        futureCovariates: fcFutureCovariates
+        futureCovariates: fcFutureCovariates,
+        diseaseCategory: g.disease.category
       });
 
       trends.push({

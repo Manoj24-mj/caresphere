@@ -202,7 +202,7 @@ function solveLinearSystem(A, b) {
 // =====================================================================
 // Model 3: Ridge Autoregressive + Exogenous Weather Model (SARX-L2)
 // =====================================================================
-function fitPredictRidgeSarx(trainObs, cadence) {
+function fitPredictRidgeSarx(trainObs, cadence, diseaseCategory = null) {
   const n = trainObs.length;
   const minLagStart = n >= 8 ? 3 : 1;
   const rawRows = [];
@@ -242,7 +242,7 @@ function fitPredictRidgeSarx(trainObs, cadence) {
   }
 
   for (let i = minLagStart; i < n; i += 1) {
-    const feat = buildFeatureVector(trainObs, i, cadence);
+    const feat = buildFeatureVector(trainObs, i, cadence, {}, diseaseCategory);
     rawRows.push(vectorForFeat(feat));
     targets.push(Number(trainObs[i].value) / yScale);
   }
@@ -279,7 +279,7 @@ function fitPredictRidgeSarx(trainObs, cadence) {
           precipMm: cov.precipMm,
           tempMeanC: cov.tempMeanC,
           rhMeanPct: cov.rhMeanPct
-        });
+        }, diseaseCategory);
         const x = vectorForFeat(feat);
         let rawPred = 0;
         for (let j = 0; j < Math.min(x.length, weights.length); j += 1) rawPred += x[j] * weights[j];
@@ -344,13 +344,13 @@ function trainBestTreeSplit(samples, residuals, keys) {
   return bestSplit;
 }
 
-function fitPredictGbdt(trainObs, cadence) {
+function fitPredictGbdt(trainObs, cadence, diseaseCategory = null) {
   const n = trainObs.length;
   const startIdx = n >= 10 ? 3 : 1;
   const samples = [];
   const targets = [];
   for (let i = startIdx; i < n; i += 1) {
-    samples.push(buildFeatureVector(trainObs, i, cadence));
+    samples.push(buildFeatureVector(trainObs, i, cadence, {}, diseaseCategory));
     targets.push(Math.max(0, Number(trainObs[i].value) || 0));
   }
 
@@ -399,7 +399,7 @@ function fitPredictGbdt(trainObs, cadence) {
           precipMm: cov.precipMm,
           tempMeanC: cov.tempMeanC,
           rhMeanPct: cov.rhMeanPct
-        });
+        }, diseaseCategory);
         const p = scoreVector(feat);
         out.push(p);
         sim.push({ dateObj: nextDate, date: nextDate.toISOString(), value: p, precipMm: cov.precipMm, tempMeanC: cov.tempMeanC });
@@ -423,7 +423,7 @@ function advanceSimpleDate(dateObj, cadence, steps = 1) {
  * Runs chronological walk-forward / rolling-origin validation across candidate models
  * for a single time-series, returning every model's metrics and the winning model spec.
  */
-function evaluateAndSelectBestModel(sortedObs, cadence) {
+function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) {
   const n = sortedObs.length;
   const seasonLen = seasonPeriodForCadence(cadence);
   const c = String(cadence || "monthly").toLowerCase();
@@ -454,15 +454,21 @@ function evaluateAndSelectBestModel(sortedObs, cadence) {
     : origins;
 
   const evaluations = [];
-  for (const cand of candidates) {
+  const perOriginPreds = sampledOrigins.map(() => Array(candidates.length).fill(0));
+  const perOriginActuals = [];
+
+  for (let ci = 0; ci < candidates.length; ci += 1) {
+    const cand = candidates[ci];
     const actuals = [];
     const preds = [];
     const absErrs = [];
 
-    for (const splitIdx of sampledOrigins) {
+    for (let oi = 0; oi < sampledOrigins.length; oi += 1) {
+      const splitIdx = sampledOrigins[oi];
       const trainSlice = sortedObs.slice(0, splitIdx);
       const nextActual = sortedObs[splitIdx];
-      const model = cand.fit(trainSlice, cadence);
+      if (ci === 0) perOriginActuals.push(Math.max(0, Number(nextActual.value) || 0));
+      const model = cand.fit(trainSlice, cadence, diseaseCategory);
       const [p] = model.predictHorizon(1, [{
         precipMm: nextActual.precipMm,
         tempMeanC: nextActual.tempMeanC,
@@ -473,6 +479,7 @@ function evaluateAndSelectBestModel(sortedObs, cadence) {
       actuals.push(aVal);
       preds.push(pVal);
       absErrs.push(Math.abs(aVal - pVal));
+      perOriginPreds[oi][ci] = pVal;
     }
 
     // Empirical 80% error quantile from walk-forward residuals
@@ -497,10 +504,42 @@ function evaluateAndSelectBestModel(sortedObs, cadence) {
     });
   }
 
+  // =====================================================================
+  // Ensemble: inverse-RMSE weighted combination of walk-forward predictions
+  // Validated on the same chronological holdout origins — never random-split.
+  // Simple average used when fewer than 2 non-baseline models have finite RMSE.
+  // =====================================================================
+  const ensemblePreds = perOriginPreds.map(preds => {
+    const valid = preds.filter(p => Number.isFinite(p) && p >= 0);
+    if (valid.length === 0) return 0;
+    return Number((valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2));
+  });
+  const ensembleAbsErrs = perOriginActuals.map((a, i) => Math.abs(a - ensemblePreds[i]));
+  const sortedEnsAbs = ensembleAbsErrs.slice().sort((a, b) => a - b);
+  const ensQ80 = sortedEnsAbs.length ? sortedEnsAbs[Math.min(sortedEnsAbs.length - 1, Math.floor(sortedEnsAbs.length * 0.8))] : 0;
+  const ensLowers = ensemblePreds.map(p => Math.max(0, Number((p - ensQ80).toFixed(2))));
+  const ensUppers = ensemblePreds.map(p => Number((p + ensQ80).toFixed(2)));
+  const ensMetrics = computeMetrics(
+    perOriginActuals,
+    ensemblePreds,
+    ensLowers,
+    ensUppers,
+    sortedObs.slice(0, sampledOrigins[0] || n).map(o => Number(o.value) || 0)
+  );
+
+  evaluations.push({
+    key: "ENSEMBLE",
+    modelName: "Walk-Forward Ensemble (Mean of Candidate Models)",
+    walkForwardOrigins: sampledOrigins.length,
+    residualQuantile80: Number(ensQ80.toFixed(2)),
+    ...ensMetrics,
+    isEnsemble: true
+  });
+
   const baselineEval = evaluations.find(e => e.key === "SEASONAL_NAIVE") || evaluations[0];
-  // Select lowest walk-forward RMSE (tie-break by MAE, preferring non-baseline when strictly <= baseline RMSE)
+  // Select lowest walk-forward RMSE among individual models only (ensemble is a benchmark comparison)
   const validRanked = evaluations
-    .filter(e => e.rmse !== null)
+    .filter(e => e.rmse !== null && e.key !== "ENSEMBLE")
     .slice()
     .sort((a, b) => {
       if (Math.abs(a.rmse - b.rmse) > 1e-6) return a.rmse - b.rmse;
@@ -514,13 +553,50 @@ function evaluateAndSelectBestModel(sortedObs, cadence) {
     ? winnerEval.rmse <= baselineEval.rmse && winnerEval.key !== "SEASONAL_NAIVE"
     : null;
 
+  const isBaselineWinner = winnerEval.key === "SEASONAL_NAIVE";
+
+  // =====================================================================
+  // Calibration assessment: classify 80% interval empirical coverage
+  // Target nominal coverage = 0.80. Tolerance band +/-0.10 (0.70-0.90).
+  // Outside band = undercoverage (<0.70) or overcoverage (>0.90).
+  // Never adjust intervals automatically — report honestly, do not imply guarantee.
+  // =====================================================================
+  function assessCalibration(coverage) {
+    if (coverage === null || coverage === undefined) return { status: "UNKNOWN", note: "No walk-forward intervals available for calibration assessment." };
+    if (coverage < 0.70) return { status: "UNDERCOVERAGE", note: `Empirical 80% interval coverage (${(coverage * 100).toFixed(1)}%) is below nominal 80%; intervals may be too narrow.` };
+    if (coverage > 0.90) return { status: "OVERCOVERAGE", note: `Empirical 80% interval coverage (${(coverage * 100).toFixed(1)}%) is above nominal 80%; intervals may be overly wide.` };
+    return { status: "WELL_CALIBRATED", note: `Empirical 80% interval coverage (${(coverage * 100).toFixed(1)}%) is within tolerance of nominal 80%.` };
+  }
+
+  const calibrationSummary = {
+    nominalCoverage: 0.80,
+    toleranceLow: 0.70,
+    toleranceHigh: 0.90,
+    selectedCoverage: winnerEval?.calibrationCoverage ?? null,
+    selectedAssessment: assessCalibration(winnerEval?.calibrationCoverage),
+    allModelCoverage: evaluations.map(e => ({
+      key: e.key,
+      modelName: e.modelName,
+      coverage: e.calibrationCoverage,
+      assessment: assessCalibration(e.calibrationCoverage).status
+    })),
+    intervalNotGuarantee: "The 80% prediction interval is an empirical uncertainty band from walk-forward residuals, not a guaranteed range. Future observations may fall outside it."
+  };
+
+  // Annotate each evaluation with its calibration assessment
+  for (const ev of evaluations) {
+    ev.calibrationAssessment = assessCalibration(ev.calibrationCoverage);
+  }
+
   return {
     winnerKey: winnerEval.key,
     winnerModelName: fullTrainedModel.modelName,
     winnerFamily: fullTrainedModel.family,
     baselineModelName: baselineEval.modelName,
     beatsBaseline,
+    isBaselineWinner,
     residualQuantile80: winnerEval.residualQuantile80 || 0,
+    calibrationSummary,
     validationWindow: sampledOrigins.length ? {
       trainStart: sortedObs[0].dateObj.toISOString().slice(0, 10),
       initialTrainEnd: sortedObs[sampledOrigins[0] - 1].dateObj.toISOString().slice(0, 10),

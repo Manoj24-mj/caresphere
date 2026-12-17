@@ -101,6 +101,86 @@ test("PREDICTAI FORECASTING ENGINE: chronological holdout, Seasonal-Naive compar
   assert.match(emptyEval.limitations[0], /insufficient|required/i);
 });
 
+test("PREDICTAI INTERVAL CALIBRATION: missing, sparse, seasonal, volatile observations; intervals not a guaranteed range", () => {
+  // 1. Missing observations (gaps in monthly series) — calibration still computable
+  const gappedMonthly = [];
+  for (let i = 0; i < 36; i += 1) {
+    if (i % 7 === 3) continue; // skip some months to create gaps
+    const m = i % 12;
+    gappedMonthly.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      value: 20 + ((m >= 6 && m <= 9) ? 80 : 10),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10
+    });
+  }
+  const gappedRes = runChronologicalForecast(gappedMonthly, { cadence: "monthly", horizonSteps: 2 });
+  assert.ok(gappedRes.status !== "INSUFFICIENT_HISTORY");
+  assert.ok(gappedRes.evaluation.calibrationCoverage === null || (gappedRes.evaluation.calibrationCoverage >= 0 && gappedRes.evaluation.calibrationCoverage <= 1));
+  assert.ok(gappedRes.evaluation.calibrationSummary !== null);
+  assert.ok(gappedRes.evaluation.calibrationSummary.intervalNotGuarantee.includes("not a guaranteed range"));
+
+  // 2. Sparse observations (minimal viable series — 8 monthly points)
+  const sparse = [
+    { date: "2023-01-01T00:00:00Z", value: 5 },
+    { date: "2023-02-01T00:00:00Z", value: 8 },
+    { date: "2023-03-01T00:00:00Z", value: 6 },
+    { date: "2023-04-01T00:00:00Z", value: 9 },
+    { date: "2023-05-01T00:00:00Z", value: 7 },
+    { date: "2023-06-01T00:00:00Z", value: 10 },
+    { date: "2023-07-01T00:00:00Z", value: 6 },
+    { date: "2023-08-01T00:00:00Z", value: 11 }
+  ];
+  const sparseRes = runChronologicalForecast(sparse, { cadence: "monthly" });
+  assert.ok(sparseRes.status === "LIMITED_HISTORY_EVALUATED" || sparseRes.status === "EVALUATED");
+  assert.ok(sparseRes.evaluation.calibrationSummary !== null);
+
+  // 3. Seasonal observations (clear monsoon pattern)
+  const seasonal = [];
+  for (let i = 0; i < 24; i += 1) {
+    const m = i % 12;
+    seasonal.push({
+      date: new Date(Date.UTC(2024 + Math.floor(i / 12), m, 1)).toISOString(),
+      value: m >= 6 && m <= 9 ? 100 : 20,
+      precipMm: m >= 6 && m <= 9 ? 200 : 5
+    });
+  }
+  const seasonalRes = runChronologicalForecast(seasonal, { cadence: "monthly" });
+  assert.ok(seasonalRes.status === "EVALUATED" || seasonalRes.status === "LIMITED_HISTORY_EVALUATED" || seasonalRes.status === "EXPERIMENTAL_BELOW_BASELINE");
+  assert.ok(seasonalRes.evaluation.calibrationSummary !== null);
+  if (seasonalRes.evaluation.calibrationCoverage !== null) {
+    const cov = seasonalRes.evaluation.calibrationCoverage;
+    assert.ok(cov >= 0 && cov <= 1, `Coverage ${cov} must be between 0 and 1`);
+  }
+
+  // 4. Volatile observations (high variance)
+  const volatile = [];
+  for (let i = 0; i < 24; i += 1) {
+    volatile.push({
+      date: new Date(Date.UTC(2024 + Math.floor(i / 12), i % 12, 1)).toISOString(),
+      value: i % 2 === 0 ? 200 : 5
+    });
+  }
+  const volatileRes = runChronologicalForecast(volatile, { cadence: "monthly" });
+  assert.ok(volatileRes.status !== "INSUFFICIENT_HISTORY");
+  assert.ok(volatileRes.evaluation.calibrationSummary !== null);
+  assert.ok(Array.isArray(volatileRes.limitations));
+  volatileRes.limitations.forEach(lim => {
+    assert.ok(typeof lim === "string" && lim.length > 0);
+  });
+
+  // 5. Intervals must never be presented as guaranteed range
+  assert.ok(gappedRes.limitations.some(l => /not a guaranteed range/i.test(l)), "Gapped series must carry not-a-guaranteed-range warning");
+  assert.ok(volatileRes.limitations.some(l => /not a guaranteed range/i.test(l)), "Volatile series must carry not-a-guaranteed-range warning");
+
+  // 6. All forecast points must have lower80 <= predictedValue <= upper80
+  [gappedRes, sparseRes, seasonalRes, volatileRes].forEach(res => {
+    res.forecasts.forEach(fc => {
+      assert.ok(fc.lower80 <= fc.predictedValue, `lower80 ${fc.lower80} > predicted ${fc.predictedValue}`);
+      assert.ok(fc.predictedValue <= fc.upper80, `predicted ${fc.predictedValue} > upper80 ${fc.upper80}`);
+    });
+  });
+});
+
 test("PREDICTAI DYNAMIC DISEASE DISCOVERY: resolves multiple disease categories dynamically", () => {
   assert.equal(resolveDiseaseSpec("Dengue").category, "VECTOR_BORNE");
   assert.equal(resolveDiseaseSpec("Leptospirosis").category, "WATERBORNE");

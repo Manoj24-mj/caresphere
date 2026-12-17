@@ -90,8 +90,8 @@ function getIsoWeekOfYear(dateObj) {
  * Builds deterministic supervised feature vectors for index `idx` within a strictly
  * chronological history slice, preventing future data leakage.
  */
-function buildFeatureVector(historySlice, idx, cadence, extra = {}) {
-  const period = seasonPeriodForCadence(cadence);
+function buildFeatureVector(historySlice, idx, cadence, extra = {}, diseaseCategory = null) {
+  const period = diseaseCategory ? getDiseaseSeasonalPeriod(diseaseCategory, cadence) : seasonPeriodForCadence(cadence);
   const cur = historySlice[idx];
   const dateObj = cur?.dateObj instanceof Date ? cur.dateObj : new Date(cur?.date || extra.targetDate || Date.now());
   const prev1 = idx >= 1 ? Number(historySlice[idx - 1].value) : null;
@@ -202,11 +202,29 @@ function analyzeSeriesCompleteness(sortedObs, cadence, referenceNow = new Date()
   };
 }
 
+const DISEASE_SEASONAL_PERIODS = Object.freeze({
+  VECTOR_BORNE: 12,
+  RESPIRATORY: 12,
+  WATERBORNE: 12,
+  GENERAL_CLINICAL: 12,
+  PREVENTIVE_SEASONAL: 12,
+  PREVENTIVE_BASELINE: 12,
+  ENDEMIC: 12
+});
+
+function getDiseaseSeasonalPeriod(diseaseCategory, cadence) {
+  const basePeriod = seasonPeriodForCadence(cadence);
+  const diseasePeriod = DISEASE_SEASONAL_PERIODS[String(diseaseCategory || "").toUpperCase()];
+  return diseasePeriod && diseasePeriod > basePeriod ? diseasePeriod : basePeriod;
+}
+
 module.exports = {
   seasonPeriodForCadence,
   normalizeDistrictKey,
   getIsoWeekOfYear,
   loadVerifiedDistrictCovariates,
   buildFeatureVector,
-  analyzeSeriesCompleteness
+  analyzeSeriesCompleteness,
+  DISEASE_SEASONAL_PERIODS,
+  getDiseaseSeasonalPeriod
 };

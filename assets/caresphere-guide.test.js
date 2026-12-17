@@ -183,7 +183,7 @@ function createGuideSandbox() {
   return { guide: windowObj.CareSphereGuide, elements, storage };
 }
 
-test("CareSphereGuide Interactive Demonstration omits Skip buttons across dashboard pages and preserves Next/Back/Exit/Finish", () => {
+test("CareSphereGuide Interactive Demonstration omits Skip buttons across dashboard pages and preserves Next/Back/Finish", () => {
   const { guide, elements } = createGuideSandbox();
 
   // 1. Start home_patient demonstration (5 steps: indices 0..4) — NO Skip button rendered on tour steps
@@ -196,7 +196,7 @@ test("CareSphereGuide Interactive Demonstration omits Skip buttons across dashbo
   assert.equal(elements.get("tourSkipBtn"), undefined);
   assert.ok(!card.innerHTML.includes(">Skip<"));
   assert.ok(elements.get("tourNextBtn"), "Next button must appear");
-  assert.ok(elements.get("tourExitBtn"), "Exit walkthrough button must appear");
+  assert.equal(elements.get("tourExitBtn"), undefined, "Exit walkthrough button must NOT appear");
   assert.equal(elements.get("tourPrevBtn"), undefined, "Previous button must not appear on Step 1");
 
   // 2. Navigate forward/back via Next/Previous and verify final Finish button
@@ -216,7 +216,7 @@ test("CareSphereGuide Interactive Demonstration omits Skip buttons across dashbo
   assert.equal(guide.state.tourStepIndex, 4);
   assert.ok(card.innerHTML.includes("Step 5 of 5"));
   assert.equal(elements.get("tourSkipStepBtn"), undefined);
-  assert.ok(elements.get("tourExitBtn"));
+  assert.equal(elements.get("tourExitBtn"), undefined);
   assert.ok(card.innerHTML.includes("Finish ✓"));
 
   elements.get("tourNextBtn").click();

@@ -16,7 +16,8 @@
 
 const {
   seasonPeriodForCadence,
-  analyzeSeriesCompleteness
+  analyzeSeriesCompleteness,
+  getDiseaseSeasonalPeriod
 } = require("./featureEngineering");
 const {
   evaluateAndSelectBestModel,
@@ -184,7 +185,8 @@ function runChronologicalForecast(observations, options = {}) {
     futureCovariates = [],
     referenceNow = new Date(),
     anchorToFuture = true,
-    population = null
+    population = null,
+    diseaseCategory = null
   } = options;
 
   const sorted = (observations || [])
@@ -194,7 +196,7 @@ function runChronologicalForecast(observations, options = {}) {
 
   const n = sorted.length;
   const c = String(cadence || "monthly").toLowerCase();
-  const seasonLen = seasonPeriodForCadence(c);
+  const seasonLen = diseaseCategory ? getDiseaseSeasonalPeriod(diseaseCategory, c) : seasonPeriodForCadence(c);
   const nonZeroCount = sorted.filter(p => p.value > 0).length;
   const nowRef = referenceNow instanceof Date ? referenceNow : new Date(referenceNow);
   const completeness = analyzeSeriesCompleteness(sorted, c, nowRef);
@@ -239,7 +241,7 @@ function runChronologicalForecast(observations, options = {}) {
   }
 
   // 1. Chronological Walk-Forward Evaluation & Best Model Selection
-  const arena = evaluateAndSelectBestModel(sorted, c);
+  const arena = evaluateAndSelectBestModel(sorted, c, diseaseCategory);
   const selectedMetrics = arena.selectedMetrics;
   const baselineMetrics = arena.baselineMetrics;
 
@@ -263,7 +265,7 @@ function runChronologicalForecast(observations, options = {}) {
   if (currentNowcast.reliable && currentNowcast.reportingDelaySteps >= 1) {
     const bridgedObs = [];
     const fitter = MODEL_FITTERS_BY_KEY[arena.winnerKey] || fitPredictHoltWinters;
-    const bridgeModel = fitter(sorted, c);
+    const bridgeModel = fitter(sorted, c, diseaseCategory);
     const bridgePreds = bridgeModel.predictHorizon(currentNowcast.reportingDelaySteps, futureCovariates);
     for (let s = 1; s <= currentNowcast.reportingDelaySteps; s += 1) {
       const dt = advanceDate(sorted[n - 1].dateObj, c, s);
@@ -314,7 +316,7 @@ function runChronologicalForecast(observations, options = {}) {
   );
 
   const fitter = MODEL_FITTERS_BY_KEY[arena.winnerKey] || fitPredictHoltWinters;
-  const connectedModel = fitter(baseSeriesForForecast, c);
+  const connectedModel = fitter(baseSeriesForForecast, c, diseaseCategory);
   const allHorizonPreds = connectedModel.predictHorizon(stepOffsetStart - 1 + maxNeededSteps, futureCovariates);
   const connectedValues = baseSeriesForForecast.map(o => o.value);
   const baselineAll = seasonalNaivePredict(connectedValues, stepOffsetStart - 1 + maxNeededSteps, seasonLen);
@@ -395,6 +397,13 @@ function runChronologicalForecast(observations, options = {}) {
   if (!currentNowcast.reliable) {
     limitations.push(currentNowcast.message);
   }
+  if (arena.calibrationSummary?.selectedAssessment?.status === "UNDERCOVERAGE") {
+    limitations.push(`80% prediction intervals show undercoverage (empirical hit rate ${(arena.calibrationSummary.selectedCoverage * 100).toFixed(1)}%); intervals may be too narrow — not a guaranteed range.`);
+  } else if (arena.calibrationSummary?.selectedAssessment?.status === "OVERCOVERAGE") {
+    limitations.push(`80% prediction intervals show overcoverage (empirical hit rate ${(arena.calibrationSummary.selectedCoverage * 100).toFixed(1)}%); intervals may be overly wide — not a guaranteed range.`);
+  } else if (arena.calibrationSummary?.selectedCoverage !== null) {
+    limitations.push(`80% prediction intervals are an empirical uncertainty band (hit rate ${(arena.calibrationSummary.selectedCoverage * 100).toFixed(1)}%), not a guaranteed range — future observations may fall outside.`);
+  }
 
   const evalStatus = arena.beatsBaseline === false
     ? "EXPERIMENTAL_BELOW_BASELINE"
@@ -410,6 +419,7 @@ function runChronologicalForecast(observations, options = {}) {
     modelVersion: "predictai-ml-v2.0",
     baselineModel: arena.baselineModelName,
     beatsBaseline: arena.beatsBaseline,
+    isBaselineWinner: arena.isBaselineWinner,
     evaluation: {
       trainPoints: Math.max(1, n - (arena.validationWindow?.originsEvaluated || 1)),
       holdoutPoints: arena.validationWindow?.originsEvaluated || 0,
@@ -425,6 +435,7 @@ function runChronologicalForecast(observations, options = {}) {
       smape: selectedMetrics?.smape ?? null,
       mapeNote: selectedMetrics?.mapeNote ?? null,
       calibrationCoverage: selectedMetrics?.calibrationCoverage ?? null,
+      calibrationSummary: arena.calibrationSummary ?? null,
       baselineMae: baselineMetrics?.mae ?? null,
       baselineRmse: baselineMetrics?.rmse ?? null,
       baselineWape: baselineMetrics?.wape ?? null,

@@ -124,7 +124,7 @@ test("ENGINE A (NOWCAST) + ENGINE B (FUTURE): honest refusal on annual data and 
     weeklyObs.map(o => ({ ...o, dateObj: new Date(o.date) })),
     "weekly"
   );
-  assert.equal(arena.evaluatedModels.length, 4);
+  assert.equal(arena.evaluatedModels.length, 5);
   assert.ok(arena.evaluatedModels.some(m => m.key === "RIDGE_SARX"));
   assert.ok(arena.evaluatedModels.some(m => m.key === "GBDT"));
 
@@ -232,7 +232,7 @@ test("DYNAMIC JSON DATASET INGESTION & AUTOMATIC MODEL RETRAINING PERSISTENCE ON
     assert.ok(malariaTrend.currentNowcast, "Trend must expose Engine A currentNowcast");
     assert.equal(malariaTrend.currentNowcast.reliable, true);
     assert.ok(malariaTrend.futurePrediction?.supportedHorizons?.length >= 1);
-    assert.ok(malariaTrend.modelComparison?.evaluatedModels?.length === 4);
+    assert.ok(malariaTrend.modelComparison?.evaluatedModels?.length === 5);
   } finally {
     await prisma.forecastOutput.deleteMany({
       where: { modelRun: { datasetSource: { title: "Unit Test Live Weekly JSON Disease Feed" } } }

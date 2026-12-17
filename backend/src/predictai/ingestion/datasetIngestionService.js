@@ -1082,6 +1082,7 @@ async function evaluateAndPersistDiseaseModels({ datasetSourceId = null, disease
     if (!groups.has(key)) {
       groups.set(key, {
         diseaseCode: r.disease.canonicalCode,
+        category: r.disease.category,
         cityId: r.cityId,
         state: r.state,
         district: r.district,
@@ -1110,7 +1111,7 @@ async function evaluateAndPersistDiseaseModels({ datasetSourceId = null, disease
 
   const runs = [];
   for (const g of groups.values()) {
-    const fc = runChronologicalForecast(g.pts, { cadence: g.cadence });
+    const fc = runChronologicalForecast(g.pts, { cadence: g.cadence, diseaseCategory: g.category });
     const published = fc.status !== "INSUFFICIENT_HISTORY";
     const runRec = await prisma.$transaction(async tx => {
       const created = await tx.forecastModelRun.create({

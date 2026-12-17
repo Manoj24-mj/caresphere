@@ -1487,7 +1487,7 @@
         {id:"dateOfBirth",label:"Date of birth",type:"date",required:true},
         {id:"age",label:"Age",type:"age"},
         {id:"gender",label:"Gender",type:"select",required:true,options:["Female","Male","Non-binary"]},
-        {id:"mobile",label:"Mobile number",type:"tel",required:true,placeholder:"+91 98765 43210",hint:"Enter a phone number you can access."},
+        {id:"mobile",label:"Mobile number",type:"tel",required:true,placeholder:"+91 98765 43210",hint:"Enter a 10-digit mobile number.",maxlength:"10",pattern:"[0-9]{10}"},
         {id:"email",label:"Email address",type:"email",required:true,placeholder:"you@example.com"},
         {id:"language",label:"Preferred language",type:"select",required:true,options:["English","Kannada","Hindi","Other supported language"]}
       ]},
@@ -1526,7 +1526,7 @@
       ],additional:[
         {id:"emergencyName",label:"Emergency contact name",type:"text",required:true},
         {id:"emergencyRelationship",label:"Relationship",type:"select",required:true,options:["Parent","Partner / spouse","Sibling","Child","Friend","Other"]},
-        {id:"emergencyPhone",label:"Emergency contact phone",type:"tel",required:true,placeholder:"+91 98765 43210"},
+        {id:"emergencyPhone",label:"Emergency contact phone",type:"tel",required:true,placeholder:"+91 98765 43210",maxlength:"10",pattern:"[0-9]{10}"},
         {id:"hasInsurance",label:"Do you have health insurance?",type:"select",options:["No","Yes"]},
         {id:"insuranceProvider",label:"Insurance provider",type:"text",conditional:["hasInsurance","Yes"]},
         {id:"policyNumber",label:"Policy number",type:"text",conditional:["hasInsurance","Yes"]},
@@ -1616,7 +1616,7 @@
         {id:"department",label:"Department",type:"text"},
         {id:"bloodBankAddress",label:"Blood bank location",type:"textarea",full:true},
         {id:"operatingHours",label:"Operating hours",type:"text"},
-        {id:"emergencyPhone",label:"Emergency contact",type:"tel"},
+        {id:"emergencyPhone",label:"Emergency contact",type:"tel",maxlength:"10",pattern:"[0-9]{10}"},
         {id:"bloodInventory",label:"Inventory categories to manage (available only after authorization)",type:"checkboxes",options:["A+","A−","B+","B−","AB+","AB−","O+","O−"],full:true},
         ...UNIVERSAL_ACCOUNT_PASSWORD_FIELDS,
         {id:"verificationNote",type:"verification",text:"This registration only requests access. Blood stock updates remain unavailable until staff and facility authorization are verified."}
@@ -3647,8 +3647,7 @@
     }
 
     function renderConsent() {
-      return `<div class="privacy-note"><strong>Information in this prototype</strong><br>CareSphere uses your details to set up one account and personalize its role-specific experience. Contact details support account access; location helps connect you with relevant services; medical details are optional and sensitive; professional and organization details are used to request verification. Production access would depend on role-based authorization and verified permissions.</div>
-        <div class="req-legend" style="margin-top:14px;"><span class="required-star">*</span> Required agreements to activate account</div>
+      return `<div class="req-legend" style="margin-top:14px;"><span class="required-star">*</span> Required agreements to activate account</div>
         <div class="consent-list">
           <label class="consent-item"><input type="checkbox" name="agreeTerms" ${wizard.values.agreeTerms ? "checked" : ""} required><span>I agree to the CareSphere Terms and Conditions. <span class="required-star" aria-hidden="true">*</span> <strong style="color:#DC2626;font-size:11px;">(Required)</strong></span></label>
           <label class="consent-item"><input type="checkbox" name="agreeServices" ${wizard.values.agreeServices ? "checked" : ""} required><span>I consent to the use of my information for the healthcare services associated with my selected role. <span class="required-star" aria-hidden="true">*</span> <strong style="color:#DC2626;font-size:11px;">(Required)</strong></span></label>
@@ -3713,7 +3712,7 @@
       let body;
       if (step === 5) body = renderConsent();
       else if (step === 6) body = reviewMarkup();
-      else body = `${hasRequired ? '<div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>' : ''}<div class="form-grid">${fields.map(renderField).join("")}</div>`;
+      else body = `<div class="form-grid">${fields.map(renderField).join("")}</div>`;
       const isCreated = step === 7;
       const submitLabel = step === 6
         ? (wizard.submitting
@@ -3734,7 +3733,7 @@
         <button class="onboarding-back" type="button" data-onboarding-action="${backAction}" ${wizard.submitting ? "disabled" : ""}>←&nbsp; ${backLabel}</button>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           ${step === 6
-            ? `<button class="onboarding-secondary" type="button" data-onboarding-action="demo-exit" aria-label="Exit demonstration without creating account" ${wizard.submitting ? "disabled" : ""}>Exit Demo</button>`
+            ? ""
             : ""}
           <button class="onboarding-primary" id="wizardSubmitBtn" type="submit" ${wizard.submitting ? "disabled" : ""}>${submitLabel} <span aria-hidden="true">→</span></button>
         </div>
@@ -3772,7 +3771,7 @@
               </label>
               <label class="field full" for="otpMobileInput">
                 <span>Mobile number <span class="required-star" aria-hidden="true">*</span></span>
-                <input class="field-control" id="otpMobileInput" name="mobile" type="tel" required placeholder="+91 98450 12345" value="${escapeHtml(wizard.values.mobile || "")}" autocomplete="tel">
+                <input class="field-control" id="otpMobileInput" name="mobile" type="tel" required placeholder="+91 98450 12345" value="${escapeHtml(wizard.values.mobile || "")}" autocomplete="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}">
               </label>
               <label class="field full" for="otpEmailInput">
                 <span>Email Address <span class="required-star" aria-hidden="true">*</span></span>
@@ -4140,7 +4139,7 @@
       captureWizardValues();
       for (const control of form.querySelectorAll("input,select,textarea")) {
         if (control.type === "file" || control.disabled || control.closest(".conditional-fields[hidden]")) continue;
-        const invalidPhone = control.type === "tel" && control.value.trim() && !/^\+?[0-9() -]{8,18}$/.test(control.value.trim());
+        const invalidPhone = control.type === "tel" && control.value.trim() && !/^[0-9]{10}$/.test(control.value.trim());
         const emailValidation = control.type === "email" ? normalizeAndValidateRegistrationEmail(control.value) : null;
         const pwdValidation = control.name === "password" ? evaluateRegistrationPassword(control.value) : null;
         if (control.type === "email" && emailValidation?.valid) {
@@ -4151,7 +4150,7 @@
           error.textContent = control.validity.valueMissing ? `${control.labels?.[0]?.innerText || "This field"} is required.` :
             control.name === "password" ? (pwdValidation?.message || "Password does not meet complexity requirements.") :
             control.type === "email" ? (emailValidation?.message || "Please enter a valid email address (e.g. name@gmail.com).") :
-            control.type === "tel" ? "Please enter a valid phone number." :
+            control.type === "tel" ? "Please enter a valid 10-digit phone number." :
             control.name.toLowerCase().includes("pin") ? "Please enter a valid 6-digit PIN code." : (control.validationMessage || "Please check this field.");
           control.reportValidity();
           return;
@@ -4445,7 +4444,7 @@
     }
 
     const onboarding = document.getElementById("onboarding");
-    onboarding.addEventListener("click", event => {
+    document.body.addEventListener("click", event => {
       const target = event.target.closest("button");
       if (!target) return;
       if (target.dataset.togglePassword) {
@@ -4453,7 +4452,9 @@
         if (input) {
           const nextShow = input.type === "password";
           input.type = nextShow ? "text" : "password";
-          target.textContent = nextShow ? "Hide" : "Show";
+          const eyeOpen = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+          const eyeClosed = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M17.94 18.34A10 10 0 0 1 12 16c-4 0-5.5-.5-7.7-2s-1-3-1-3 0-3 2-4s3-2 3-2 1 1 2 1c1.4 1.4 3 1 4 1s2.6-.4 4-1c1-1 1-3 1-3 0-1-1-2-2-3s-3-1-3-1 0-1 1-2s1-1 1-1c0-.5.5-1 1-1s1 .5 1 1c0 1 1 2 2 3s3 1 3 1 0 1-1 2-1 2-1 2c0 1 1 3 1 3 0 1 1 2 2 3s2 1 2 1c0 .5-.5 1-1 1s-1-.5-1-1c0-1-1-2-2-3s-3-1-3-1 0-1 1-2s1-1 1-1c0-.5.5-1 1-1s1 .5 1 1z"></path></svg>';
+          target.innerHTML = nextShow ? eyeClosed : eyeOpen;
           target.setAttribute("aria-pressed", nextShow ? "true" : "false");
           target.setAttribute("aria-label", `${nextShow ? "Hide" : "Show"} ${target.dataset.togglePassword === "confirmPassword" ? "Confirm Password" : "Password"}`);
         }
@@ -4706,6 +4707,24 @@
           break;
       }
     });
+
+    // Sanitize tel inputs: digits only, max 10
+    document.addEventListener("input", event => {
+      if (event.target.type === "tel") {
+        const val = String(event.target.value || "").replace(/\D/g, "").slice(0, 10);
+        if (event.target.value !== val) event.target.value = val;
+      }
+    });
+    document.addEventListener("paste", event => {
+      if (event.target.type === "tel") {
+        event.preventDefault();
+        const pasted = (event.clipboardData || window.clipboardData)?.getData("text") || "";
+        const digits = pasted.replace(/\D/g, "").slice(0, 10);
+        event.target.value = digits;
+        event.target.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+
     onboarding.addEventListener("submit", async event => {
       if (event.target.id === "wizardOtpRequestForm") {
         event.preventDefault();
@@ -6169,7 +6188,6 @@
         ${errorNotice}
         <form class="detail-panel" id="ambulanceRequestForm">
           <h2>Request &amp; Triage Details</h2>
-          <div class="req-legend"><span class="required-star">*</span> Indicates required fields for emergency dispatch</div>
           <div class="service-form">
             <label><span>Pickup Location (Street, Landmark, City) <span class="required-star" aria-hidden="true">*</span></span><input class="service-form-control" name="pickup" required value="${escapeHtml(r.pickup)}" placeholder="e.g. Indiranagar 100ft Road, Bengaluru" ${isSubmitting ? "disabled" : ""}></label>
             <label><span>Emergency Type <span class="required-star" aria-hidden="true">*</span></span><select class="service-form-control" name="emergencyType" required ${isSubmitting ? "disabled" : ""}>${["Medical emergency", "Accident / trauma", "Cardiac / chest pain", "Pregnancy / delivery complication", "Patient transfer"].map(x => `<option ${r.emergencyType === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
@@ -7852,7 +7870,6 @@
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <div class="modal-head"><div><div class="modal-eyebrow">HEALTH VAULT UPLOAD</div><h2 id="modalTitle">Upload Medical Document</h2><p>Attach a prescription, lab report, discharge summary or immunization card.</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
           <form id="uploadDocForm">
-            <div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>
             <label class="form-field"><span>Document Title / Description <span class="required-star" aria-hidden="true">*</span></span>
               <input name="docTitle" placeholder="e.g. Echo_Cardiogram_Report.pdf" required>
             </label>
@@ -7926,10 +7943,10 @@
             </div>
           </form>` : mode === "otp" ? (!modalOtp ? `
           <form id="modalOtpRequestForm" novalidate>
-            <div class="req-legend"><span class="required-star">*</span> Existing users only · Verifies via server-side OTP</div>
             <label class="form-field"><span>Registered Mobile Number <span class="required-star" aria-hidden="true">*</span></span>
               <input name="mobile" type="tel" placeholder="+91 98450 12345" required autocomplete="tel">
             </label>
+            <div class="req-legend" style="font-size:12px;color:#64748B;margin-top:4px;">Existing users only · Verifies via server-side OTP</div>
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
@@ -7979,7 +7996,6 @@
             </div>
           </form>`) : `
           <form id="patientLoginForm" novalidate>
-            <div class="req-legend"><span class="required-star">*</span> Indicates required fields</div>
             <label class="form-field"><span>Mobile Number or Email <span class="required-star" aria-hidden="true">*</span></span>
               <input name="identifier" type="text" value="${escapeHtml(prefillIdentifier)}" placeholder="e.g. +91 98450 12345 or patient@caresphere.gov.in" required autocomplete="username">
             </label>
@@ -7989,10 +8005,9 @@
                 <!-- Why Forgot Password is used: allows an existing user who cannot recall their password to recover access cleanly via server-verified mobile OTP (/api/auth/password/reset), immediately revoking older JWT sessions without exposing unregistered accounts. -->
                 <button type="button" id="forgotPasswordLink" class="auth-forgot-link" data-action="switch-auth-mode" data-auth-mode="forgot" title="Recover account access via verified mobile OTP and revoke prior sessions">Forgot password?</button>
               </span>
-              <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
+              <div style="position:relative;display:inline-block;width:100%;"><input id="signinPassword" name="password" type="password" placeholder="Enter your password" required autocomplete="current-password" style="padding-right:44px;"><button type="button" data-toggle-password="signinPassword" aria-pressed="false" aria-label="Show Password" style="position:absolute;right:8px;background:#F1F5F9;border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:11px;color:#334155;cursor:pointer;display:flex;align-items:center;justify-content:center;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg></button></div>
             </label>
             <div id="authFormError" role="alert" style="display:none;color:#B91C1C;background:#FEF2F2;border:1px solid #FECACA;padding:8px 10px;border-radius:8px;font-size:12.5px;margin-bottom:10px;"></div>
-            <p style="font-size:12px;color:#64748B;">🔒 Session tokens stay strictly in this browser tab via <code>sessionStorage</code>. Use <strong>Forgot password?</strong> to recover a locked-out password via OTP and revoke old sessions.</p>
             <div class="modal-actions">
               <button class="button secondary" type="button" data-action="close">Cancel</button>
               <button class="button" type="submit" id="authSubmitBtn">Sign In</button>
@@ -8029,7 +8044,6 @@
         overlays.innerHTML = `<div class="modal-backdrop" data-dismiss="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
           <div class="modal-head"><div><div class="modal-eyebrow">HOSPITAL STAFF PORTAL SIMULATION</div><h2 id="modalTitle">Update Bed Capacity</h2><p>Hospital: ${hospital.name}</p></div><button class="close-button" type="button" aria-label="Close" data-action="close">×</button></div>
           <form id="simBedsForm" data-hospital-id="${hospital.id}">
-            <div class="req-legend"><span class="required-star">*</span> Indicates required capacity inputs</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <label class="form-field"><span>General Beds Available <span class="required-star" aria-hidden="true">*</span></span>
                 <input type="number" name="genAvail" value="${hospital.beds.General[0]}" min="0" max="${hospital.beds.General[1]}" required>

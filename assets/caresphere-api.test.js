@@ -2031,7 +2031,7 @@ describe("CareSphere Frontend API Client", () => {
     const skipMatches = html.match(/data-onboarding-action="demo-skip-step"/g) || [];
     assert.equal(skipMatches.length, 1, "Create Account wizard must expose Skip button ONLY on Step 2 (Mobile OTP Verification)");
     assert.ok(html.includes('aria-label="Skip Create Account step 2: Mobile OTP Verification"'));
-    assert.ok(html.includes('data-onboarding-action="demo-exit"'));
+    assert.ok(!html.includes('data-onboarding-action="demo-exit"'), "Exit Demo button must be removed from Create Account wizard");
     assert.ok(html.includes("Mobile OTP skipped (Unverified mobile · Pending backend registration)"));
 
     // Legacy header "Skip this step" control is removed from manual wizard steps
