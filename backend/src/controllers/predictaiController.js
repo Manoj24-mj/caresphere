@@ -7,6 +7,9 @@ const { recordAudit } = require("../middleware/audit");
 
 const { getMlWorkerStatus } = require("../predictai/forecasting/mlWorkerClient");
 const {
+  KARNATAKA_OFFICIAL_DISTRICTS,
+  KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS,
+  KARNATAKA_SURVEILLANCE_CSV_TEMPLATE,
   ingestDiseaseCsvToDb,
   ingestResourceCsvToDb,
   parseDiseaseSurveillanceJson,
@@ -649,6 +652,7 @@ async function getAdminDiseaseModule(req, res, next) {
       district: req.query?.district,
       category: req.query?.category,
       diseaseCode: req.query?.diseaseCode,
+      scope: req.query?.scope,
       limit: req.query?.limit
     });
     return success(res, report, "Disease Predictor module report retrieved.");
@@ -718,6 +722,26 @@ async function getAdminStaffModule(req, res, next) {
       district: req.query?.district
     });
     return success(res, report, "Staff Requirement Predictor module report retrieved.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getDatasetTemplate(req, res, next) {
+  try {
+    return success(res, {
+      templateType: "karnataka_surveillance",
+      filename: "karnataka_district_surveillance_template.csv",
+      headers: KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS,
+      csvTemplate: KARNATAKA_SURVEILLANCE_CSV_TEMPLATE,
+      allowedFrequencies: ["daily", "weekly", "monthly", "annual"],
+      allowedState: "Karnataka",
+      allowedDistricts: KARNATAKA_OFFICIAL_DISTRICTS,
+      provenanceRequirements: {
+        requiredFields: ["title", "publisher", "sourceUrl", "licenseName", "geographicCoverage", "cadence", "authorizedInstitution"],
+        note: "Passing CSV format validation does not verify clinical live telemetry; institutional authorization (e.g. IHIP / PRISM-H / DSO) is mandatory."
+      }
+    }, "Karnataka district surveillance CSV template retrieved.");
   } catch (err) {
     next(err);
   }
@@ -912,6 +936,7 @@ module.exports = {
   getAdminMedicineModule,
   getAdminHospitalModule,
   getAdminStaffModule,
+  getDatasetTemplate,
   ingestAdminDataset,
   refreshCityWeatherForecast
 };

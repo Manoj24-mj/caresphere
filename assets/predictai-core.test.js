@@ -157,7 +157,7 @@ test("renders modern Patient Disease Predictor overview cards, 7-step guided wiz
   const html = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
   for (const marker of [
     "Disease Prediction Trends",
-    "See how diseases have changed over time and what may happen next.",
+    "See estimated current disease activity (NOW) and predicted future trends.",
     'aria-label="AI Disease Intelligence Overview"',
     "Your Health Check",
     "Diseases in Your Area",
@@ -254,22 +254,43 @@ test("renders Engine A Nowcast + Engine B Future Horizon controls, Pulse Risk Sc
   const code = fs.readFileSync(path.join(__dirname, "predictai.js"), "utf8");
   vm.runInNewContext(code, sandbox);
 
-  // Dual-engine SVG rendering: verifies Engine A Now marker + pulse halo + Horizon UI cards
-  const dualSvg = predictAI.buildSvgTrendChart({
-    historical: [{ date: "2026-10-01", cases: 60 }, { date: "2026-11-01", cases: 85 }],
+  // Main Graph Redesign: buildSvgCurrentFutureChart starts at NOW and plots ONLY Current + Future (no historical lines)
+  const cfReliableSvg = predictAI.buildSvgCurrentFutureChart({
     currentEstimate: {
       reliable: true,
       estimatedCurrentCases: 92,
       estimatedAtDate: "2026-12-16",
-      lower80: 74,
+      lower80: -10,
       upper80: 112
     },
-    forecasts: [{ date: "2027-01-01", predictedCases: 104, lower80: 78, upper80: 132 }],
-    title: "Dual Engine Nowcast + Forecast"
+    forecasts: [
+      { date: "2026-12-23", predictedCases: 104, lower80: 78, upper80: 132 },
+      { date: "2026-12-30", predictedCases: 118, lower80: 84, upper80: 155 }
+    ],
+    horizonLabel: "Next 14 days",
+    title: "Current Disease Detection (NOW) to Future Prediction"
   });
-  assert.match(dualSvg, /is-nowcast-line/);
-  assert.match(dualSvg, /class="predictai-chart-pt is-nowcast"/);
-  assert.match(dualSvg, /Current Estimate: 92 Cases/);
+  assert.match(cfReliableSvg, />NOW</);
+  assert.match(cfReliableSvg, /NOW · 2026-12-16/);
+  assert.match(cfReliableSvg, /FUTURE \(Next 14 days\)/);
+  assert.match(cfReliableSvg, /Current Estimated Activity: 92 Cases \(Possible Range: 0–112\)/);
+  assert.match(cfReliableSvg, /FUTURE \(2026-12-23\) · Predicted Activity: 104 Cases/);
+  assert.doesNotMatch(cfReliableSvg, /Past Record:/);
+
+  const cfStaleSvg = predictAI.buildSvgCurrentFutureChart({
+    currentEstimate: { reliable: false, estimatedAtDate: "2026-12-16", message: "Stale" },
+    forecasts: [{ date: "2027-01-01", predictedCases: 430, lower80: 360, upper80: 500 }],
+    horizonLabel: "Next 2 years (Annual)"
+  });
+  assert.match(cfStaleSvg, /NOW unavailable/);
+  assert.match(cfStaleSvg, /FUTURE \(2027-01-01\) · Predicted Activity: 430 Cases/);
+  assert.doesNotMatch(cfStaleSvg, /Current Estimated Activity:/);
+
+  const cfMissingHtml = predictAI.buildSvgCurrentFutureChart({
+    currentEstimate: { reliable: false },
+    forecasts: []
+  });
+  assert.ok(cfMissingHtml.includes("Current detection unavailable — recent data is insufficient."));
 
   sandbox.CareSphereAPI = {
     getToken: () => "fake.jwt.tok",
@@ -327,7 +348,7 @@ test("renders Engine A Nowcast + Engine B Future Horizon controls, Pulse Risk Sc
   const dualHtml = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
   for (const expectedMarker of [
     "Current Disease Situation",
-    "Current disease activity cannot be reliably estimated because recent data is insufficient.",
+    "Current detection unavailable — recent data is insufficient.",
     "Future Disease Prediction",
     "Simple Risk Summary",
     "Why the Prediction Is Changing",
@@ -337,6 +358,64 @@ test("renders Engine A Nowcast + Engine B Future Horizon controls, Pulse Risk Sc
   ]) {
     assert.ok(dualHtml.includes(expectedMarker), `Missing dual-engine UI section/text: ${expectedMarker}`);
   }
+  // Verify Main Graph excludes historical legend & historical series dropdowns
+  const mainSection = dualHtml.slice(dualHtml.indexOf('aria-label="Disease Prediction Trends"'), dualHtml.indexOf('aria-label="Current and Future Disease Predictions"'));
+  assert.ok(!mainSection.includes("Past Records"), "Main graph must NOT render Past Records legend or dropdown");
+  assert.ok(!mainSection.includes("analytics-range"), "Main graph must remove historical range dropdown");
+  assert.ok(!mainSection.includes("analytics-series"), "Main graph must remove Past/Future comparison dropdown");
+  assert.ok(!mainSection.includes("Past Record:"), "Main graph SVG must not contain plotted historical data points");
+
+  // Also test reliable recent current data + unlocked multi-horizon view inside Main Graph
+  sandbox.CareSphereAPI.getPredictMySummary = async () => ({
+    success: true,
+    data: {
+      recommendations: [],
+      regionalDiseaseTrends: [{
+        diseaseName: "Influenza",
+        diseaseCode: "influenza_ili",
+        district: "Bengaluru Urban",
+        state: "Karnataka",
+        cadence: "weekly",
+        observationsCount: 60,
+        latestPeriod: "2026-12-09",
+        latestObservedCases: 88,
+        modelName: "Gradient Boosted Trees (GBDT)",
+        historicalSeries: [{ date: "2026-12-02", cases: 80 }, { date: "2026-12-09", cases: 88 }],
+        forecastPoints: [{ date: "2026-12-23", predictedCases: 102, lower80: 84, upper80: 120 }],
+        currentNowcast: {
+          reliable: true,
+          estimatedCurrentCases: 95,
+          estimatedAtDate: "2026-12-16",
+          lower80: 80,
+          upper80: 112,
+          activityTrend: "increasing",
+          riskLevel: "HIGH",
+          explanationPlain: "Rising seasonal influenza activity estimated from recent weekly surveillance.",
+          influencingFactors: ["Recent weekly surveillance rose to 88 cases."]
+        },
+        futurePrediction: {
+          defaultHorizonKey: "14d",
+          expectedTrend: "increasing",
+          supportedHorizons: [
+            { key: "7d", label: "Next 7 days", supported: true, forecastPoints: [{ date: "2026-12-23", predictedCases: 102, lower80: 84, upper80: 120 }] },
+            { key: "14d", label: "Next 14 days", supported: true, forecastPoints: [{ date: "2026-12-23", predictedCases: 102, lower80: 84, upper80: 120 }, { date: "2026-12-30", predictedCases: 110, lower80: 88, upper80: 134 }] }
+          ]
+        },
+        completeness: { totalPoints: 60, cadence: "weekly", hasWeatherFeatures: true }
+      }]
+    }
+  });
+  sandbox.CareSpherePredictAI.resetSessionState();
+  sandbox.CareSpherePredictAI.render("patient");
+  await new Promise(r => setTimeout(r, 20));
+  const reliableHtml = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
+  const reliableMain = reliableHtml.slice(reliableHtml.indexOf('aria-label="Disease Prediction Trends"'), reliableHtml.indexOf('aria-label="Current and Future Disease Predictions"'));
+  assert.ok(reliableMain.includes("NOW: ~95 cases"));
+  assert.ok(reliableMain.includes("Current Estimated Activity (NOW)"));
+  assert.ok(reliableMain.includes("Future Predicted Activity"));
+  assert.ok(reliableMain.includes("Next 14 days"));
+  assert.ok(!reliableMain.includes("Past Records"));
+  assert.ok(!reliableMain.includes("Current detection unavailable"));
   const s1Graph = dualHtml.indexOf('aria-label="Disease Prediction Trends"');
   const s2Current = dualHtml.indexOf(">Current Disease Situation</h2>");
   const s3Future = dualHtml.indexOf(">Future Disease Prediction</h2>");
@@ -349,4 +428,71 @@ test("renders Engine A Nowcast + Engine B Future Horizon controls, Pulse Risk Sc
     s1Graph > -1 && s1Graph < s2Current && s2Current < s3Future && s3Future < s4Pulse && s4Pulse < s5Drivers && s5Drivers < s6Regional && s6Regional < s7Guidance && s7Guidance < s8About,
     "Full 8-step PredictAI Section 9 order violated"
   );
+
+  // Verify Karnataka Admin CSV Template Validator (strict district, scope, integer, duplicates)
+  assert.ok(predictAI.KARNATAKA_SURVEILLANCE_CSV_TEMPLATE.includes("observation_date,reporting_frequency,state,district,disease,cases,deaths,population,source_reference"));
+  const badKa = predictAI.validateKarnatakaSurveillanceCsv([
+    "observation_date,reporting_frequency,state,district,disease,cases,deaths,population,source_reference",
+    "2026-11-30,weekly,India,India,Dengue,5,0,1000,REF-1",
+    "2026-11-30,weekly,Karnataka,BBMP,Dengue,5.5,0,1000,REF-2"
+  ].join("\n"), { authorizedInstitution: "IHIP Karnataka" });
+  assert.equal(badKa.records.length, 0);
+  assert.ok(badKa.errors.length >= 2);
+
+  const okKa = predictAI.validateKarnatakaSurveillanceCsv([
+    "observation_date,reporting_frequency,state,district,disease,cases,deaths,population,source_reference",
+    "2026-11-30,weekly,Karnataka,Mysuru,Dengue,14,0,3000000,IHIP-KA-W49"
+  ].join("\n"), { authorizedInstitution: "IHIP Karnataka" });
+  assert.equal(okKa.errors.length, 0);
+  assert.equal(okKa.records.length, 1);
+
+  // Verify National vs District Scope Switching keeps Bengaluru District NOW unavailable while India Weekly National renders NOW -> FUTURE
+  sandbox.CareSphereAPI.getPredictMySummary = async () => ({
+    success: true,
+    data: {
+      recommendations: [],
+      regionalDiseaseTrends: [{
+        diseaseName: "Dengue",
+        diseaseCode: "dengue",
+        district: "Bengaluru Urban",
+        state: "Karnataka",
+        geographicScope: "DISTRICT",
+        cadence: "annual",
+        observationsCount: 5,
+        latestPeriod: "2025-01-01",
+        latestObservedCases: 410,
+        modelName: "Ridge-SARX",
+        historicalSeries: [{ date: "2025-01-01", cases: 410 }],
+        forecastPoints: [{ date: "2027-01-01", predictedCases: 430, lower80: 360, upper80: 500 }],
+        currentNowcast: { reliable: false, latestObservedDate: "2025-01-01", riskLevel: "MODERATE", message: "Current detection unavailable — recent data is insufficient." },
+        futurePrediction: { defaultHorizonKey: "2y", supportedHorizons: [{ key: "2y", label: "Next 2 years (Annual)", supported: true, forecastPoints: [{ date: "2027-01-01", predictedCases: 430, lower80: 360, upper80: 500 }] }] }
+      }],
+      nationalDiseaseTrends: [{
+        diseaseName: "Influenza / Respiratory Illness (ILI)",
+        diseaseCode: "influenza_ili",
+        district: "India (National)",
+        state: "India",
+        cityId: null,
+        geographicScope: "NATIONAL",
+        adminLevel: "Admin0",
+        cadence: "weekly",
+        observationsCount: 60,
+        latestPeriod: "2026-11-30",
+        latestObservedCases: 30,
+        modelName: "Holt-Winters Seasonal",
+        historicalSeries: [{ date: "2026-11-30", cases: 30 }],
+        forecastPoints: [{ date: "2026-12-21", predictedCases: 34, lower80: 25, upper80: 44 }],
+        currentNowcast: { reliable: true, estimatedCurrentCases: 32, estimatedAtDate: "2026-12-17", lower80: 24, upper80: 41, activityTrend: "stable", riskLevel: "LOW", explanationPlain: "Estimated India-level weekly respiratory activity." },
+        futurePrediction: { defaultHorizonKey: "30d", expectedTrend: "stable", supportedHorizons: [{ key: "30d", label: "Next 30 days", supported: true, forecastPoints: [{ date: "2026-12-21", predictedCases: 34, lower80: 25, upper80: 44 }] }] },
+        completeness: { totalPoints: 60, cadence: "weekly", hasWeatherFeatures: false }
+      }]
+    }
+  });
+  sandbox.CareSpherePredictAI.resetSessionState();
+  sandbox.CareSpherePredictAI.render("patient");
+  await new Promise(r => setTimeout(r, 20));
+  const distScopeHtml = sandbox.CareSpherePredictAI.render("patient", { skipFetchIfSame: true });
+  assert.ok(distScopeHtml.includes("Karnataka District"));
+  assert.ok(distScopeHtml.includes("India National (Weekly)"));
+  assert.ok(distScopeHtml.includes("Current detection unavailable — recent data is insufficient."));
 });

@@ -125,7 +125,7 @@ function resolveDiseaseSpec(rawDiseaseName, { category = "", transmissionRoute =
   let aliasKey = code;
   if (code === "chik" || code === "chikungunya_fever") aliasKey = "chikungunya";
   else if (code === "add" || code === "acute_diarrheal_disease" || code === "diarrhea" || code === "diarrhoea") aliasKey = "acute_diarrhoeal_disease";
-  else if (code === "flu" || code === "ili" || code === "influenza") aliasKey = "influenza_ili";
+  else if (code === "flu" || code === "ili" || code === "influenza" || code === "influenza_respiratory_illness_ili") aliasKey = "influenza_ili";
   else if (code === "tb" || code === "pulmonary_tuberculosis") aliasKey = "tuberculosis";
   else if (code === "typhoid_fever" || code === "enteric_fever") aliasKey = "typhoid";
 
@@ -143,22 +143,82 @@ function resolveDiseaseSpec(rawDiseaseName, { category = "", transmissionRoute =
   };
 }
 
-// Normalizes Karnataka districts and CareSphere baseline cities cleanly
-const DISTRICT_CITY_ALIASES = {
+// Official Karnataka districts (31 districts + BBMP civic zone) for strict Admin2 surveillance normalization
+const KARNATAKA_DISTRICT_ALIASES = {
+  "bagalkot": { cityId: null, state: "Karnataka", district: "Bagalkote" },
+  "bagalkote": { cityId: null, state: "Karnataka", district: "Bagalkote" },
+  "ballari": { cityId: null, state: "Karnataka", district: "Ballari" },
+  "bellary": { cityId: null, state: "Karnataka", district: "Ballari" },
+  "belagavi": { cityId: null, state: "Karnataka", district: "Belagavi" },
+  "belgaum": { cityId: null, state: "Karnataka", district: "Belagavi" },
   "bangaluru urban": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban" },
   "bengaluru urban": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban" },
   "bengaluru": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban" },
   "bangalore": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban" },
+  "bangalore urban": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban" },
   "bbmp": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban (BBMP)" },
+  "bengaluru urban (bbmp)": { cityId: "bengaluru", state: "Karnataka", district: "Bengaluru Urban (BBMP)" },
   "bengaluru rural": { cityId: null, state: "Karnataka", district: "Bengaluru Rural" },
   "bangaluru rural": { cityId: null, state: "Karnataka", district: "Bengaluru Rural" },
-  "ramanagar": { cityId: null, state: "Karnataka", district: "Ramanagara" },
-  "ramanagara": { cityId: null, state: "Karnataka", district: "Ramanagara" },
+  "bangalore rural": { cityId: null, state: "Karnataka", district: "Bengaluru Rural" },
+  "bidar": { cityId: null, state: "Karnataka", district: "Bidar" },
+  "chamarajanagar": { cityId: null, state: "Karnataka", district: "Chamarajanagar" },
+  "chamarajnagar": { cityId: null, state: "Karnataka", district: "Chamarajanagar" },
+  "chikkaballapura": { cityId: null, state: "Karnataka", district: "Chikkaballapura" },
+  "chikballapur": { cityId: null, state: "Karnataka", district: "Chikkaballapura" },
+  "chikkamagaluru": { cityId: null, state: "Karnataka", district: "Chikkamagaluru" },
+  "chikmagalur": { cityId: null, state: "Karnataka", district: "Chikkamagaluru" },
+  "chickmagalur": { cityId: null, state: "Karnataka", district: "Chikkamagaluru" },
+  "chitradurga": { cityId: null, state: "Karnataka", district: "Chitradurga" },
+  "dakshina kannada": { cityId: null, state: "Karnataka", district: "Dakshina Kannada" },
+  "davanagere": { cityId: null, state: "Karnataka", district: "Davanagere" },
+  "davangere": { cityId: null, state: "Karnataka", district: "Davanagere" },
+  "dharwad": { cityId: null, state: "Karnataka", district: "Dharwad" },
+  "gadag": { cityId: null, state: "Karnataka", district: "Gadag" },
+  "hassan": { cityId: null, state: "Karnataka", district: "Hassan" },
+  "haveri": { cityId: null, state: "Karnataka", district: "Haveri" },
+  "kalaburagi": { cityId: null, state: "Karnataka", district: "Kalaburagi" },
+  "gulbarga": { cityId: null, state: "Karnataka", district: "Kalaburagi" },
+  "kodagu": { cityId: null, state: "Karnataka", district: "Kodagu" },
+  "kolar": { cityId: null, state: "Karnataka", district: "Kolar" },
+  "koppal": { cityId: null, state: "Karnataka", district: "Koppal" },
+  "koppala": { cityId: null, state: "Karnataka", district: "Koppal" },
+  "mandya": { cityId: null, state: "Karnataka", district: "Mandya" },
   "mysuru": { cityId: "mysuru", state: "Karnataka", district: "Mysuru" },
   "mysore": { cityId: "mysuru", state: "Karnataka", district: "Mysuru" },
+  "raichur": { cityId: null, state: "Karnataka", district: "Raichur" },
+  "ramanagar": { cityId: null, state: "Karnataka", district: "Ramanagara" },
+  "ramanagara": { cityId: null, state: "Karnataka", district: "Ramanagara" },
+  "shivamogga": { cityId: null, state: "Karnataka", district: "Shivamogga" },
+  "shimoga": { cityId: null, state: "Karnataka", district: "Shivamogga" },
+  "tumakuru": { cityId: null, state: "Karnataka", district: "Tumakuru" },
+  "tumkur": { cityId: null, state: "Karnataka", district: "Tumakuru" },
+  "udupi": { cityId: null, state: "Karnataka", district: "Udupi" },
   "uttara kannada": { cityId: null, state: "Karnataka", district: "Uttara Kannada" },
-  "dakshina kannada": { cityId: null, state: "Karnataka", district: "Dakshina Kannada" },
-  "koppala": { cityId: null, state: "Karnataka", district: "Koppal" },
+  "vijayanagara": { cityId: null, state: "Karnataka", district: "Vijayanagara" },
+  "vijayapura": { cityId: null, state: "Karnataka", district: "Vijayapura" },
+  "bijapur": { cityId: null, state: "Karnataka", district: "Vijayapura" },
+  "yadgir": { cityId: null, state: "Karnataka", district: "Yadgir" }
+};
+
+const KARNATAKA_OFFICIAL_DISTRICTS = Object.freeze(
+  Array.from(new Set(Object.values(KARNATAKA_DISTRICT_ALIASES).map(v => v.district))).sort()
+);
+
+const NATIONAL_INDIA_ALIASES = new Set([
+  "india",
+  "india (national)",
+  "india national",
+  "national",
+  "national (ind)",
+  "all india",
+  "ind",
+  "admin0"
+]);
+
+// Normalizes Karnataka districts and CareSphere baseline cities cleanly
+const DISTRICT_CITY_ALIASES = {
+  ...KARNATAKA_DISTRICT_ALIASES,
   "mumbai": { cityId: "mumbai", state: "Maharashtra", district: "Mumbai City" },
   "mumbai city": { cityId: "mumbai", state: "Maharashtra", district: "Mumbai City" },
   "delhi": { cityId: "delhi", state: "Delhi", district: "Central Delhi" },
@@ -167,7 +227,44 @@ const DISTRICT_CITY_ALIASES = {
   "hyderabad": { cityId: "hyderabad", state: "Telangana", district: "Hyderabad" }
 };
 
-function normalizeGeography({ area = "", state = "", district = "", cityId = null }) {
+function isNationalIndiaScope({ area = "", state = "", district = "", scope = "" } = {}) {
+  const sScope = String(scope || "").trim().toUpperCase();
+  if (sScope === "NATIONAL" || sScope === "ADMIN0") return true;
+  const sState = String(state || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const sArea = String(area || district || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return NATIONAL_INDIA_ALIASES.has(sState) || NATIONAL_INDIA_ALIASES.has(sArea);
+}
+
+function resolveKarnatakaDistrict(rawDistrict = "") {
+  const key = String(rawDistrict || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return KARNATAKA_DISTRICT_ALIASES[key] || null;
+}
+
+function resolveGeographicScopeMeta({ state = "", district = "", cityId = null } = {}) {
+  if (!cityId && isNationalIndiaScope({ state, district })) {
+    return {
+      geographicScope: "NATIONAL",
+      adminLevel: "Admin0",
+      scopeLabel: "India National (Admin0 — not city/district-specific)"
+    };
+  }
+  return {
+    geographicScope: "DISTRICT",
+    adminLevel: "Admin2",
+    scopeLabel: `${district || "District"}, ${state || "Karnataka"} (District · Admin2)`
+  };
+}
+
+function normalizeGeography({ area = "", state = "", district = "", cityId = null, scope = "" }) {
+  if (isNationalIndiaScope({ area, state, district, scope })) {
+    return {
+      cityId: null,
+      state: "India",
+      district: "India (National)",
+      geographicScope: "NATIONAL",
+      adminLevel: "Admin0"
+    };
+  }
   const areaClean = String(area || district || "").trim();
   const key = areaClean.toLowerCase().replace(/\s+/g, " ");
   if (DISTRICT_CITY_ALIASES[key]) {
@@ -175,13 +272,17 @@ function normalizeGeography({ area = "", state = "", district = "", cityId = nul
     return {
       cityId: cityId || match.cityId,
       state: String(state || match.state).trim(),
-      district: match.district
+      district: match.district,
+      geographicScope: "DISTRICT",
+      adminLevel: "Admin2"
     };
   }
   return {
     cityId: cityId || null,
     state: String(state || "Karnataka").trim() || "India",
-    district: String(district || areaClean || "Unspecified District").trim()
+    district: String(district || areaClean || "Unspecified District").trim(),
+    geographicScope: "DISTRICT",
+    adminLevel: "Admin2"
   };
 }
 
@@ -200,8 +301,12 @@ function getIndianSeasonLabel(date = new Date()) {
 }
 
 module.exports = {
+  KARNATAKA_OFFICIAL_DISTRICTS,
   resolveDiseaseSpec,
   inferDiseaseCategory,
   normalizeGeography,
+  isNationalIndiaScope,
+  resolveKarnatakaDistrict,
+  resolveGeographicScopeMeta,
   getIndianSeasonLabel
 };

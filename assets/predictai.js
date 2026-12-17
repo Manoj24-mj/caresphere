@@ -58,6 +58,7 @@
       assessmentPopulationGroup: "",
       assessmentDraft: createDefaultAssessmentDraft(),
       analyticsTab: "trend",
+      analyticsScope: "district",
       analyticsSeriesView: "both",
       analyticsDateRange: "all",
       analyticsDistrict: "ALL",
@@ -119,6 +120,7 @@
       assessmentPopulationGroup: "",
       assessmentDraft: createDefaultAssessmentDraft(),
       analyticsTab: "trend",
+      analyticsScope: "district",
       analyticsSeriesView: "both",
       analyticsDateRange: "all",
       analyticsDistrict: "ALL",
@@ -828,9 +830,13 @@
   }
 
   function filterPatientDiseaseSeries(outlook, regionalTrends) {
-    const allTrends = (regionalTrends && regionalTrends.length)
+    const nationalList = state.patient.summary?.nationalDiseaseTrends || outlook?.nationalDiseaseTrends || [];
+    const regionalList = (regionalTrends && regionalTrends.length)
       ? regionalTrends
       : (outlook?.regionalDiseaseTrends || []);
+    const activeScope = state.patient.analyticsScope === "national" && nationalList.length > 0 ? "national" : "district";
+    const allTrends = activeScope === "national" ? nationalList : regionalList;
+
     const districts = Array.from(new Set(allTrends.map(t => t.district).filter(Boolean)));
     const diseases = Array.from(new Set(allTrends.map(t => t.diseaseName).filter(Boolean)));
     const selectedDistrict = state.patient.analyticsDistrict !== "ALL" && districts.includes(state.patient.analyticsDistrict)
@@ -861,6 +867,8 @@
 
     return {
       allTrends,
+      hasNationalTrends: nationalList.length > 0,
+      activeScope,
       districts,
       diseases,
       selectedDistrict,
@@ -937,51 +945,59 @@
 
   function renderPrimaryPredictionTrendSection(outlook, regionalTrends) {
     const {
+      hasNationalTrends,
+      activeScope,
       districts,
       diseases,
       selectedDistrict,
       selectedDisease,
-      sliceHist,
       primary,
       horizons,
       selectedHorizonObj,
       activeHorizonKey,
       activeForecastPoints
     } = filterPatientDiseaseSeries(outlook, regionalTrends);
-    const seriesView = state.patient.analyticsSeriesView || "both";
-    const histToPlot = seriesView === "future" ? (primary?.historicalSeries || []).slice(-1) : sliceHist(primary?.historicalSeries);
-    const fcToPlot = seriesView === "past" ? [] : activeForecastPoints;
+    const fcToPlot = activeForecastPoints || [];
     const nowcast = primary?.currentNowcast || null;
     const firstFc = fcToPlot?.[0] || null;
     const hasReliableNowcast = Boolean(nowcast?.reliable && Number.isFinite(Number(nowcast?.estimatedCurrentCases)));
+    const isNational = primary?.geographicScope === "NATIONAL" || activeScope === "national";
+    const scopeText = isNational
+      ? "India National (Admin0)"
+      : `${primary?.district || "District"}, ${primary?.state || "Karnataka"}`;
 
     return `
       <section class="predictai-panel predictai-hero-graph predictai-animate-in" aria-label="Disease Prediction Trends">
         <div class="predictai-rec-head">
           <div>
             <h1 class="predictai-main-heading">Disease Prediction Trends</h1>
-            <p class="predictai-muted" style="font-size:14px;">See how diseases have changed over time and what may happen next.</p>
+            <p class="predictai-muted" style="font-size:14px;">See estimated current disease activity (NOW) and predicted future trends.</p>
           </div>
           <div class="predictai-badge-row">
+            ${hasNationalTrends ? `
+              <div class="predictai-horizon-bar" role="group" aria-label="Geographic surveillance scope" style="margin:0;">
+                <button type="button" class="predictai-horizon-pill ${activeScope === "district" ? "is-active" : ""}" data-predictai-scope="district">Karnataka District</button>
+                <button type="button" class="predictai-horizon-pill ${activeScope === "national" ? "is-active" : ""}" data-predictai-scope="national">India National (Weekly)</button>
+              </div>
+            ` : ""}
             <select class="predictai-mini-select" aria-label="Choose disease" data-predictai-action="analytics-disease">
               <option value="ALL" ${selectedDisease === "ALL" ? "selected" : ""}>All Diseases</option>
               ${diseases.map(dn => `<option value="${escapeHtml(dn)}" ${selectedDisease === dn ? "selected" : ""}>${escapeHtml(dn)}</option>`).join("")}
             </select>
-            <select class="predictai-mini-select" aria-label="Choose region" data-predictai-action="analytics-district">
-              <option value="ALL" ${selectedDistrict === "ALL" ? "selected" : ""}>All Areas (${districts.length})</option>
-              ${districts.map(dist => `<option value="${escapeHtml(dist)}" ${selectedDistrict === dist ? "selected" : ""}>${escapeHtml(dist)}</option>`).join("")}
-            </select>
-            <select class="predictai-mini-select" aria-label="Choose time period" data-predictai-action="analytics-range">
-              <option value="all" ${state.patient.analyticsDateRange === "all" ? "selected" : ""}>All Past Records</option>
-              <option value="recent3" ${state.patient.analyticsDateRange === "recent3" ? "selected" : ""}>Last 3 Periods</option>
-            </select>
-            <select class="predictai-mini-select" aria-label="Compare past and future" data-predictai-action="analytics-series">
-              <option value="both" ${seriesView === "both" ? "selected" : ""}>Past + Future</option>
-              <option value="past" ${seriesView === "past" ? "selected" : ""}>Past Records Only</option>
-              <option value="future" ${seriesView === "future" ? "selected" : ""}>Future Prediction Focus</option>
-            </select>
+            ${isNational ? "" : `
+              <select class="predictai-mini-select" aria-label="Choose region" data-predictai-action="analytics-district">
+                <option value="ALL" ${selectedDistrict === "ALL" ? "selected" : ""}>All Areas (${districts.length})</option>
+                ${districts.map(dist => `<option value="${escapeHtml(dist)}" ${selectedDistrict === dist ? "selected" : ""}>${escapeHtml(dist)}</option>`).join("")}
+              </select>
+            `}
           </div>
         </div>
+
+        ${isNational ? `
+          <div class="predictai-state" role="note" style="margin-bottom:8px;">
+            <strong>Geographic Scope — India National (Admin0):</strong> Showing national weekly WHO FluNet respiratory surveillance (latest week: ${escapeHtml(primary?.latestPeriod || "N/A")}). These are <strong>India-wide</strong> sentinel counts — never specific to Bengaluru or Mysuru districts.
+          </div>
+        ` : ""}
 
         ${horizons.length ? `
           <div class="predictai-horizon-bar" role="group" aria-label="Choose future prediction window">
@@ -1002,34 +1018,43 @@
           : (primary ? `
             <div class="predictai-chart-card is-primary-chart">
               <div class="predictai-rec-head">
-                <strong>${escapeHtml(primary.diseaseName)} · ${escapeHtml(primary.district)}, ${escapeHtml(primary.state)} (${escapeHtml(primary.cadence === "annual" ? "Yearly records" : `${primary.cadence} records`)})</strong>
+                <strong>${escapeHtml(primary.diseaseName)} · ${escapeHtml(primary.district)}, ${escapeHtml(primary.state)} (${escapeHtml(primary.cadence === "annual" ? "Yearly dataset" : `${primary.cadence} dataset`)})</strong>
                 <div class="predictai-badge-row">
-                  <span class="predictai-tag is-historical">Last record: ${escapeHtml(primary.latestPeriod)}</span>
-                  ${hasReliableNowcast ? `<span class="predictai-tag is-live">Nowcast: ~${escapeHtml(Math.round(nowcast.estimatedCurrentCases))} cases</span>` : ""}
-                  ${firstFc ? `<span class="predictai-tag is-forecast">${escapeHtml(selectedHorizonObj?.label || "Future")}: ${escapeHtml(firstFc.date)}</span>` : ""}
+                  <span class="predictai-tag ${isNational ? "is-public" : "is-historical"}">${escapeHtml(isNational ? "Scope: India National (Admin0)" : "Scope: Karnataka District")}</span>
+                  <span class="predictai-tag is-public">Latest obs: ${escapeHtml(primary.latestPeriod || "N/A")}</span>
+                  ${hasReliableNowcast
+                    ? `<span class="predictai-tag is-live">NOW: ~${escapeHtml(Math.round(nowcast.estimatedCurrentCases))} cases</span>`
+                    : `<span class="predictai-tag is-public">NOW: Unavailable</span>`}
+                  ${firstFc ? `<span class="predictai-tag is-forecast">Future (${escapeHtml(selectedHorizonObj?.label || "Horizon")}): starts ${escapeHtml(firstFc.date)}</span>` : ""}
                 </div>
               </div>
-              ${core.buildSvgTrendChart({
-                historical: histToPlot,
-                currentEstimate: seriesView === "past" ? null : nowcast,
+              ${!hasReliableNowcast ? `
+                <div class="predictai-state is-warning" role="status" style="margin-bottom:6px;">
+                  <strong>Current detection unavailable — recent data is insufficient.</strong>
+                  <span>${escapeHtml(nowcast?.confidenceNote || "Historical data is retained for model training and validation, not substituted as current disease activity.")}</span>
+                </div>
+              ` : ""}
+              ${core.buildSvgCurrentFutureChart({
+                currentEstimate: nowcast,
                 forecasts: fcToPlot,
-                title: "Disease Prediction Trends: Past Records, Present Estimate & Future Prediction",
-                yUnit: "Cases"
+                horizonLabel: selectedHorizonObj?.label || "Future",
+                title: "Current Disease Detection (NOW) to Future Prediction",
+                yUnit: isNational ? "Detections" : "Cases",
+                scopeText
               })}
               <div class="predictai-legend">
-                <span><i class="predictai-dot is-obs"></i> Past Records</span>
-                ${hasReliableNowcast ? `<span><i class="predictai-dot is-nowcast"></i> Current Estimated Activity</span>` : ""}
-                <span><i class="predictai-dot is-fc"></i> Future Prediction</span>
-                <span><i class="predictai-dot is-ci"></i> Possible Range</span>
+                ${hasReliableNowcast ? `<span><i class="predictai-dot is-nowcast"></i> Current Estimated Activity (NOW)</span>` : ""}
+                <span><i class="predictai-dot is-fc"></i> Future Predicted Activity</span>
+                <span><i class="predictai-dot is-ci"></i> Possible Range (80% Uncertainty)</span>
               </div>
               <p class="predictai-muted" style="margin:0;color:var(--cs-midnight,#101B35);font-weight:500;">
                 ${hasReliableNowcast
-                  ? "Solid blue shows recorded history, the amber pulse marks today's model estimate, and dashed teal shows what may happen next."
-                  : "Past records show what happened in earlier years. Sub-annual windows stay locked unless recent weekly or monthly records are uploaded."}
+                  ? "Amber pulse shows current estimated activity at NOW; dashed teal continues into the future with its uncertainty range."
+                  : "Historical records stay in the training & validation pipeline below. Sub-annual windows stay locked unless recent weekly or monthly records are uploaded."}
               </p>
-              <div id="predictaiChartTooltip" class="predictai-tooltip-bar" role="status" aria-live="polite">Move over or tap any dot on the chart to see exact past, current, or predicted numbers.</div>
+              <div id="predictaiChartTooltip" class="predictai-tooltip-bar" role="status" aria-live="polite">Move over or tap any NOW or FUTURE dot on the chart to see exact predicted numbers.</div>
             </div>
-          ` : `<div class="predictai-chart-empty">No regional disease records loaded yet for this area.</div>`)}
+          ` : `<div class="predictai-chart-empty">No regional disease trends loaded yet for this area.</div>`)}
       </section>
     `;
   }
@@ -1069,8 +1094,8 @@
             <p class="predictai-muted" style="margin:0;">${escapeHtml(nowcast.explanationPlain || "")}</p>
           ` : `
             <div class="predictai-state is-warning" role="status">
-              <strong>${escapeHtml(nowcast.message || "Current disease activity cannot be reliably estimated because recent data is insufficient.")}</strong>
-              <span>Last verified public total: <strong>${escapeHtml(primary.latestObservedCases ?? "N/A")}</strong> cases recorded on ${escapeHtml(nowcast.latestObservedDate || primary.latestPeriod || "N/A")} (${escapeHtml(primary.cadence)} reporting).</span>
+              <strong>Current detection unavailable — recent data is insufficient.</strong>
+              <span>Last verified public record: <strong>${escapeHtml(primary.latestObservedCases ?? "N/A")}</strong> cases dated ${escapeHtml(nowcast.latestObservedDate || primary.latestPeriod || "N/A")} (${escapeHtml(primary.cadence)} reporting — kept for model training, not substituted as current activity).</span>
             </div>
             <p class="predictai-muted" style="margin:0;">${escapeHtml(nowcast.confidenceNote || "Weekly or monthly health updates are needed before current today activity can be estimated reliably.")}</p>
           `}
@@ -1819,7 +1844,39 @@
     if (!data) return "";
     if (data.module === "DISEASE") {
       const trends = data.trends || [];
+      const nationalTrends = data.nationalTrends || [];
       const mon = data.monitoringSummary || {};
+      const renderDiseaseCard = t => {
+        const isNat = t.geographicScope === "NATIONAL";
+        return `
+          <article class="predictai-chart-card">
+            <div class="predictai-rec-head">
+              <div>
+                <strong>${escapeHtml(t.diseaseName)} · ${escapeHtml(t.district)}, ${escapeHtml(t.state)}</strong>
+                <div class="predictai-muted">${escapeHtml(t.category)} · Cadence: ${escapeHtml(t.cadence)} (${t.observationsCount} pts) · Latest: ${escapeHtml(t.latestPeriod || "N/A")}</div>
+              </div>
+              <div class="predictai-badge-row">
+                <span class="predictai-tag ${isNat ? "is-public" : "is-historical"}">${escapeHtml(isNat ? "India National (Admin0)" : "Karnataka District")}</span>
+                ${renderDataTag(t.dataTag)}
+                ${t.forecastStatus === "EXPERIMENTAL_BELOW_BASELINE" ? `<span class="predictai-tag is-demo">Experimental (Below Baseline)</span>` : ""}
+              </div>
+            </div>
+            ${core.buildSvgCurrentFutureChart({
+              currentEstimate: t.currentNowcast,
+              forecasts: t.forecastPoints,
+              horizonLabel: t.futurePrediction?.defaultHorizonKey || (t.cadence === "annual" ? "2y" : "30d"),
+              title: `${t.diseaseName} ${t.district}`,
+              yUnit: isNat ? "Detections" : "Cases",
+              scopeText: isNat ? "India National (Admin0)" : `${t.district}`
+            })}
+            <div class="predictai-muted" style="margin-top:6px;">
+              Latest observed (${escapeHtml(t.latestPeriod)}): <strong>${escapeHtml(t.latestObservedCases)}</strong> · Nowcast: <strong>${t.currentNowcast?.reliable ? `~${escapeHtml(Math.round(t.currentNowcast.estimatedCurrentCases))} (${escapeHtml(t.currentNowcast.riskLevel)})` : escapeHtml(t.currentNowcast?.message || "Insufficient recent data")}</strong> · Winner Model: <strong>${escapeHtml(t.modelName)}</strong> (${escapeHtml(t.forecastStatus)})
+              ${t.evaluation ? `<br>Walk-forward backtest vs ${escapeHtml(t.baselineModel)}: MAE=${t.evaluation.mae} (Baseline=${t.evaluation.baselineMae}), RMSE=${t.evaluation.rmse}${t.evaluation.wape !== null && t.evaluation.wape !== undefined ? `, WAPE=${t.evaluation.wape}%` : ""}${t.evaluation.mase !== null && t.evaluation.mase !== undefined ? `, MASE=${t.evaluation.mase}` : ""}${t.evaluation.calibrationCoverage !== null && t.evaluation.calibrationCoverage !== undefined ? `, 80% Cov=${Math.round(t.evaluation.calibrationCoverage * 100)}%` : ""}` : ""}
+            </div>
+            ${t.limitations?.length ? `<p class="predictai-muted" style="margin-top:4px;">Limitations: ${escapeHtml(t.limitations.join(" "))}</p>` : ""}
+          </article>
+        `;
+      };
       return `
         <div class="predictai-badge-row">
           ${renderDataTag("PUBLIC_DATA")}
@@ -1827,30 +1884,25 @@
           <span class="predictai-tag is-blocked">IHIP Live Feed: ${escapeHtml(data.liveSurveillanceStatus?.ihipLivePortal || "BLOCKED_EXTERNAL_ACCESS")}</span>
           <span class="predictai-muted">Discovered diseases: <strong>${escapeHtml(data.discoveredDiseasesCount || 0)}</strong> across categories: ${(data.discoveredCategories || []).map(c => escapeHtml(c)).join(", ") || "None"}</span>
         </div>
-        ${mon.totalSeriesEvaluated !== undefined ? `<p class="predictai-muted">Monitoring: ${mon.totalSeriesEvaluated} series (${mon.fullSeasonalModels} full seasonal, ${mon.limitedHistoryModels} limited history, ${mon.experimentalBelowBaselineModels || 0} experimental below baseline, ${mon.insufficientHistorySeries} insufficient) · Latest observation: ${escapeHtml(mon.latestObservationDate || "N/A")}${data.weatherOutlook?.historicalClimateSummary ? ` · Climate avg: ${escapeHtml(data.weatherOutlook.historicalClimateSummary.meanTempC ?? "N/A")}°C / ${escapeHtml(data.weatherOutlook.historicalClimateSummary.meanHumidityPct ?? "N/A")}% RH` : ""}</p>` : ""}
-        ${trends.length === 0 ? `<div class="predictai-state is-warning">No disease surveillance series matched your filters yet.</div>` : ""}
+        ${mon.totalSeriesEvaluated !== undefined ? `<p class="predictai-muted">Regional Monitoring: ${mon.totalSeriesEvaluated} series (${mon.fullSeasonalModels} full seasonal, ${mon.limitedHistoryModels} limited history, ${mon.experimentalBelowBaselineModels || 0} experimental below baseline, ${mon.insufficientHistorySeries} insufficient) · Latest regional obs: ${escapeHtml(mon.latestObservationDate || "N/A")}${data.weatherOutlook?.historicalClimateSummary ? ` · Climate avg: ${escapeHtml(data.weatherOutlook.historicalClimateSummary.meanTempC ?? "N/A")}°C / ${escapeHtml(data.weatherOutlook.historicalClimateSummary.meanHumidityPct ?? "N/A")}% RH (${data.weatherOutlook.historicalClimateSummary.observedWeeks || 0} wks / ${data.weatherOutlook.historicalClimateSummary.observedMonths || 0} mos)` : ""}</p>` : ""}
+        ${trends.length === 0 ? `<div class="predictai-state is-warning">No regional disease surveillance series matched your filters yet.</div>` : ""}
         <div class="predictai-section-grid">
-          ${trends.slice(0, 6).map(t => `
-            <article class="predictai-chart-card">
-              <div class="predictai-rec-head">
-                <div>
-                  <strong>${escapeHtml(t.diseaseName)} · ${escapeHtml(t.district)}, ${escapeHtml(t.state)}</strong>
-                  <div class="predictai-muted">${escapeHtml(t.category)} · Cadence: ${escapeHtml(t.cadence)} (${t.observationsCount} pts)</div>
-                </div>
-                <div class="predictai-badge-row">
-                  ${renderDataTag(t.dataTag)}
-                  ${t.forecastStatus === "EXPERIMENTAL_BELOW_BASELINE" ? `<span class="predictai-tag is-demo">Experimental (Below Baseline)</span>` : ""}
-                </div>
-              </div>
-              ${core.buildSvgTrendChart({ historical: t.historicalSeries, currentEstimate: t.currentNowcast, forecasts: t.forecastPoints, title: `${t.diseaseName} ${t.district}` })}
-              <div class="predictai-muted" style="margin-top:6px;">
-                Latest observed (${escapeHtml(t.latestPeriod)}): <strong>${escapeHtml(t.latestObservedCases)}</strong> · Nowcast: <strong>${t.currentNowcast?.reliable ? `~${escapeHtml(Math.round(t.currentNowcast.estimatedCurrentCases))} (${escapeHtml(t.currentNowcast.riskLevel)})` : escapeHtml(t.currentNowcast?.message || "Insufficient recent data")}</strong> · Winner Model: <strong>${escapeHtml(t.modelName)}</strong> (${escapeHtml(t.forecastStatus)})
-                ${t.evaluation ? `<br>Walk-forward backtest vs ${escapeHtml(t.baselineModel)}: MAE=${t.evaluation.mae} (Baseline=${t.evaluation.baselineMae}), RMSE=${t.evaluation.rmse}${t.evaluation.wape !== null && t.evaluation.wape !== undefined ? `, WAPE=${t.evaluation.wape}%` : ""}${t.evaluation.mase !== null && t.evaluation.mase !== undefined ? `, MASE=${t.evaluation.mase}` : ""}${t.evaluation.calibrationCoverage !== null && t.evaluation.calibrationCoverage !== undefined ? `, 80% Cov=${Math.round(t.evaluation.calibrationCoverage * 100)}%` : ""}` : ""}
-              </div>
-              ${t.limitations?.length ? `<p class="predictai-muted" style="margin-top:4px;">Limitations: ${escapeHtml(t.limitations.join(" "))}</p>` : ""}
-            </article>
-          `).join("")}
+          ${trends.slice(0, 6).map(renderDiseaseCard).join("")}
         </div>
+        ${nationalTrends.length > 0 ? `
+          <div style="margin-top:16px;">
+            <div class="predictai-rec-head">
+              <div>
+                <h3 style="margin:0;">India National Surveillance Context (Admin0 · WHO FluNet Weekly)</h3>
+                <p class="predictai-muted" style="margin:2px 0 8px;">Isolated strictly from Bengaluru/Mysuru district models; tracks India national weekly respiratory surveillance.</p>
+              </div>
+              <span class="predictai-tag is-public">${nationalTrends.length} national series</span>
+            </div>
+            <div class="predictai-section-grid">
+              ${nationalTrends.slice(0, 4).map(renderDiseaseCard).join("")}
+            </div>
+          </div>
+        ` : ""}
       `;
     }
 
@@ -1959,8 +2011,16 @@
 
         ${mod === "ingest" ? `
           <section class="predictai-panel">
-            <h3>Dataset Provenance Registry & Validated CSV Ingestion</h3>
-            <p class="predictai-muted">All ingested datasets require publisher provenance, license class, geographic coverage, and strict column validation. Do not upload identifiable patient data.</p>
+            <div class="predictai-rec-head">
+              <div>
+                <h3>Dataset Provenance Registry &amp; Validated CSV Ingestion</h3>
+                <p class="predictai-muted">All ingested datasets require publisher provenance, license class, geographic coverage, institutional authorization, and strict column validation. Passing CSV syntax checks does not claim live external telemetry.</p>
+              </div>
+              <button class="button ghost small" type="button" data-predictai-action="download-ka-template">⬇ Karnataka IHIP / PRISM-H CSV Template</button>
+            </div>
+            <div class="predictai-state" style="margin-bottom:10px;">
+              <strong>Karnataka District CSV Columns:</strong> <code>observation_date, reporting_frequency, state, district, disease, cases, deaths, population, source_reference</code> — strictly validates recognized Karnataka districts, whole-integer counts, single cadence, and non-duplicate rows.
+            </div>
             <form class="predictai-form" data-predictai-form="admin-ingest">
               <div class="predictai-form-grid">
                 <label>Module<select name="module"><option value="DISEASE">Disease Surveillance</option><option value="BED">Bed Availability</option><option value="BLOOD">Blood Demand</option><option value="MEDICINE">Medicine Demand</option><option value="HOSPITAL">Hospital Demand</option><option value="STAFF">Staff Requirement</option></select></label>
@@ -1971,9 +2031,10 @@
                 <label>License<input name="licenseName" required placeholder="e.g. GODL-India / MIT / CC BY 4.0"></label>
                 <label>Geographic Coverage<input name="geographicCoverage" required placeholder="e.g. Bengaluru Urban, Karnataka"></label>
                 <label>Cadence<select name="cadence"><option value="monthly">monthly</option><option value="weekly">weekly</option><option value="daily">daily</option><option value="annual">annual</option></select></label>
+                <label>Authorized Institution / Verification Ref *<input name="authorizedInstitution" required placeholder="e.g. Karnataka HFW / DSO / PRISM-H Ref"></label>
               </div>
               <label>CSV File (UTF-8)<input type="file" name="csvFile" accept=".csv,text/csv" required></label>
-              <button class="button small" type="submit" style="margin-top:8px;">Validate & Ingest Provenance Dataset</button>
+              <button class="button small" type="submit" style="margin-top:8px;">Validate &amp; Ingest Provenance Dataset</button>
             </form>
             ${state.admin.sources.length ? `
               <h4>Ingested Verified Datasets (${state.admin.sources.length})</h4>
@@ -2082,6 +2143,17 @@
       return;
     }
 
+    const scopeBtn = event.target.closest("[data-predictai-scope]");
+    if (scopeBtn) {
+      const nextScope = scopeBtn.getAttribute("data-predictai-scope") === "national" ? "national" : "district";
+      state.patient.analyticsScope = nextScope;
+      state.patient.analyticsDisease = "ALL";
+      state.patient.analyticsDistrict = "ALL";
+      state.patient.analyticsHorizon = "auto";
+      refreshView();
+      return;
+    }
+
     const hospTabBtn = event.target.closest("[data-predictai-hospital-tab]");
     if (hospTabBtn) {
       state.hospital.activeTab = hospTabBtn.getAttribute("data-predictai-hospital-tab");
@@ -2093,6 +2165,19 @@
     const actionEl = event.target.closest("[data-predictai-action]");
     if (!actionEl) return;
     const action = actionEl.getAttribute("data-predictai-action");
+
+    if (action === "download-ka-template") {
+      const blob = new Blob([core.KARNATAKA_SURVEILLANCE_CSV_TEMPLATE || "observation_date,reporting_frequency,state,district,disease,cases,deaths,population,source_reference\n"], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "karnataka_district_surveillance_template.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+      return;
+    }
 
     if (action === "refresh-patient") {
       state.patient.loadedKey = "";
@@ -2332,21 +2417,35 @@
       if (!file) return;
       const csvText = await file.text();
       const mod = String(fd.get("module"));
+      const provenance = {
+        module: mod,
+        dataTag: fd.get("dataTag"),
+        title: fd.get("title"),
+        publisher: fd.get("publisher"),
+        sourceUrl: fd.get("sourceUrl"),
+        licenseName: fd.get("licenseName"),
+        geographicCoverage: fd.get("geographicCoverage"),
+        cadence: fd.get("cadence"),
+        authorizedInstitution: fd.get("authorizedInstitution")
+      };
+      if (mod === "DISEASE" && /observation_date|source_reference|reporting_frequency/i.test(csvText.split(/\r?\n/, 1)[0] || "")) {
+        provenance.templateMode = "karnataka_surveillance";
+        const preCheck = core.validateKarnatakaSurveillanceCsv(csvText, provenance);
+        if (preCheck.errors && preCheck.errors.length > 0) {
+          state.admin.statusMsg = "";
+          state.admin.error = preCheck.errors.slice(0, 4).join(" | ");
+          refreshView();
+          return;
+        }
+      }
       const res = await client.ingestPredictDataset({
         moduleType: mod,
         csvText,
-        provenance: {
-          module: mod,
-          dataTag: fd.get("dataTag"),
-          title: fd.get("title"),
-          publisher: fd.get("publisher"),
-          sourceUrl: fd.get("sourceUrl"),
-          licenseName: fd.get("licenseName"),
-          geographicCoverage: fd.get("geographicCoverage"),
-          cadence: fd.get("cadence")
-        }
+        provenance
       });
-      state.admin.statusMsg = res.success ? `Ingested ${res.data?.inserted ?? 0} validated observation(s).` : "";
+      state.admin.statusMsg = res.success
+        ? (res.data?.idempotentSkipped ? "Dataset already matches existing verified checksum (0 duplicates added)." : `Ingested ${res.data?.inserted ?? 0} validated observation(s).`)
+        : "";
       state.admin.error = res.success ? "" : (res.error || "Dataset ingestion rejected.");
       state.admin.loadedKey = "";
       loadAdminData();

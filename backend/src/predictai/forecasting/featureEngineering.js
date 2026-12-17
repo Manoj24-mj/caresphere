@@ -205,6 +205,7 @@ function analyzeSeriesCompleteness(sortedObs, cadence, referenceNow = new Date()
 module.exports = {
   seasonPeriodForCadence,
   normalizeDistrictKey,
+  getIsoWeekOfYear,
   loadVerifiedDistrictCovariates,
   buildFeatureVector,
   analyzeSeriesCompleteness

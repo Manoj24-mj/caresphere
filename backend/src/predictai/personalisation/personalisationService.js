@@ -184,6 +184,7 @@ async function getEnvironmentalOutlook(cityId = "bengaluru") {
     },
     regionalDiseases: Array.from(byDisease.values()),
     regionalDiseaseTrends: (stateTrendReport?.trends || []).slice(0, 40),
+    nationalDiseaseTrends: (stateTrendReport?.nationalTrends || []).slice(0, 12),
     discoveredDiseases: stateTrendReport?.discoveredDiseases || [],
     dataCompletenessNote: byDisease.size === 0
       ? `No historical disease surveillance series is yet available for ${city?.name || normalizedCityId}. Guidance uses verified seasonal & weather context without inventing surveillance numbers.`
@@ -768,6 +769,7 @@ async function generatePersonalHealthIntelligence({
     urgentEscalations: adultEscalation,
     environmentalOutlook: outlook,
     regionalDiseaseTrends: diseaseForecastReport.trends,
+    nationalDiseaseTrends: diseaseForecastReport.nationalTrends || outlook.nationalDiseaseTrends || [],
     recommendations,
     disclaimer: DISCLAIMER_TEXT[lang] || DISCLAIMER_TEXT.en
   };

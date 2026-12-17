@@ -97,6 +97,12 @@ router.get(
   authorizeRoles("ADMINISTRATOR", "GOVERNMENT", "HOSPITAL_STAFF", "NURSE"),
   predictaiController.getAdminStaffModule
 );
+router.get(
+  "/admin/datasets/template",
+  authenticate,
+  authorizeRoles("ADMINISTRATOR", "GOVERNMENT"),
+  predictaiController.getDatasetTemplate
+);
 router.post(
   "/admin/datasets/ingest",
   authenticate,

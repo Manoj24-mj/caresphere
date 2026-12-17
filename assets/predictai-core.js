@@ -7,6 +7,143 @@
 
   const diseaseHeaders = ["date", "area", "cases"];
   const resourceHeaders = ["date", "area", "item", "daily_demand", "usable_stock", "lead_time_days"];
+  const KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS = [
+    "observation_date",
+    "reporting_frequency",
+    "state",
+    "district",
+    "disease",
+    "cases",
+    "deaths",
+    "population",
+    "source_reference"
+  ];
+  const KARNATAKA_SURVEILLANCE_CSV_TEMPLATE = `${KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS.join(",")}\n`;
+  const KARNATAKA_DISTRICT_ALLOWLIST = new Set([
+    "bagalkot", "bagalkote", "ballari", "bellary", "belagavi", "belgaum",
+    "bangaluru urban", "bengaluru urban", "bengaluru", "bangalore", "bangalore urban",
+    "bbmp", "bengaluru urban (bbmp)", "bengaluru rural", "bangaluru rural", "bangalore rural",
+    "bidar", "chamarajanagar", "chamarajnagar", "chikkaballapura", "chikballapur",
+    "chikkamagaluru", "chikmagalur", "chickmagalur", "chitradurga", "dakshina kannada",
+    "davanagere", "davangere", "dharwad", "gadag", "hassan", "haveri",
+    "kalaburagi", "gulbarga", "kodagu", "kolar", "koppal", "koppala",
+    "mandya", "mysuru", "mysore", "raichur", "ramanagar", "ramanagara",
+    "shivamogga", "shimoga", "tumakuru", "tumkur", "udupi", "uttara kannada",
+    "vijayanagara", "vijayapura", "bijapur", "yadgir"
+  ]);
+
+  function validateKarnatakaSurveillanceCsv(text, provenance = {}) {
+    let rows;
+    try {
+      rows = parseCsv(text);
+    } catch (err) {
+      return { records: [], errors: [err.message || "Malformed CSV file."], warnings: [], missingValues: 0, duplicates: 0, rowCount: 0 };
+    }
+    const headers = Object.keys(rows[0].values);
+    const required = ["observation_date", "reporting_frequency", "state", "district", "disease", "cases", "source_reference"];
+    const missingHeaders = required.filter(h => !headers.includes(h));
+    if (missingHeaders.length) {
+      return {
+        records: [],
+        errors: [`Missing required Karnataka CSV columns: ${missingHeaders.join(", ")}.`],
+        warnings: [],
+        missingValues: missingHeaders.length,
+        duplicates: 0,
+        rowCount: rows.length
+      };
+    }
+
+    const errors = [];
+    const records = [];
+    const seen = new Set();
+    const freqs = new Set();
+    let missingValues = 0;
+    let duplicates = 0;
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    const authInst = String(provenance.authorizedInstitution || provenance.authorizationReference || "").trim();
+    if (authInst && authInst.length < 3) {
+      errors.push("Authorized Institution / Source Verification Reference must be at least 3 characters.");
+    }
+
+    rows.forEach(({ line, values, extraCells }) => {
+      if (extraCells.length) {
+        errors.push(`Row ${line}: unexpected extra cells beyond column headers.`);
+        return;
+      }
+      const empty = required.filter(f => !String(values[f] || "").trim());
+      if (empty.length) {
+        missingValues += empty.length;
+        errors.push(`Row ${line}: missing mandatory field(s): ${empty.join(", ")}.`);
+        return;
+      }
+      const dt = String(values.observation_date || "").trim();
+      if (!isValidDate(dt) || dt < "1990-01-01" || dt > todayIso) {
+        errors.push(`Row ${line}: observation_date '${dt}' must be a valid date between 1990-01-01 and ${todayIso}.`);
+        return;
+      }
+      const freq = String(values.reporting_frequency || "").trim().toLowerCase();
+      if (!["daily", "weekly", "monthly", "annual"].includes(freq)) {
+        errors.push(`Row ${line}: reporting_frequency '${freq}' must be daily, weekly, monthly, or annual.`);
+        return;
+      }
+      freqs.add(freq);
+      if (freqs.size > 1) {
+        errors.push(`Row ${line}: mixed reporting frequencies are not permitted in a single Karnataka CSV upload.`);
+        return;
+      }
+      const st = String(values.state || "").trim();
+      if (st.toLowerCase() !== "karnataka") {
+        errors.push(`Row ${line}: geographic scope error — state must be 'Karnataka' (got '${st}').`);
+        return;
+      }
+      const dist = String(values.district || "").trim();
+      if (!KARNATAKA_DISTRICT_ALLOWLIST.has(dist.toLowerCase().replace(/\s+/g, " "))) {
+        errors.push(`Row ${line}: unrecognized Karnataka district '${dist}'.`);
+        return;
+      }
+      const dis = String(values.disease || "").trim();
+      if (!/[a-zA-Z]{2,}/.test(dis) || /^(n\/a|na|null|none|unknown|test)$/i.test(dis)) {
+        errors.push(`Row ${line}: invalid disease identifier '${dis}'.`);
+        return;
+      }
+      const casesRaw = String(values.cases || "").trim();
+      if (!/^\d+$/.test(casesRaw)) {
+        errors.push(`Row ${line}: cases '${casesRaw}' must be a non-negative integer.`);
+        return;
+      }
+      const ref = String(values.source_reference || "").trim();
+      if (ref.length < 4 || /^(n\/a|na|none|null|unknown)$/i.test(ref)) {
+        errors.push(`Row ${line}: source_reference '${ref}' must clearly identify an official report.`);
+        return;
+      }
+      const dedupeKey = `${dis}|${dist}|${dt}|${freq}`.toLowerCase();
+      if (seen.has(dedupeKey)) {
+        duplicates += 1;
+        errors.push(`Row ${line}: duplicate entry for ${dis} in ${dist} on ${dt} (${freq}).`);
+        return;
+      }
+      seen.add(dedupeKey);
+      records.push({
+        observation_date: dt,
+        reporting_frequency: freq,
+        state: "Karnataka",
+        district: dist,
+        disease: dis,
+        cases: Number(casesRaw),
+        source_reference: ref
+      });
+    });
+
+    return {
+      records: errors.length ? [] : records,
+      errors,
+      warnings: [],
+      missingValues,
+      duplicates,
+      rowCount: rows.length
+    };
+  }
 
   function parseCsv(text) {
     const rows = [];
@@ -449,10 +586,156 @@
       <div class="predictai-table-wrap"><table class="predictai-heatmap-table"><thead><tr><th>Disease / District (Annual)</th>${years.map(y => `<th>${escapeSvgText(y)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  /**
+   * Renders the Main PredictAI Current Detection (NOW) -> Future Prediction SVG chart.
+   * Deliberately omits historical observations from the plotted series so X starts at NOW.
+   */
+  function buildSvgCurrentFutureChart({
+    currentEstimate = null,
+    forecasts = [],
+    horizonLabel = "Future",
+    title = "Current Disease Detection & Future Prediction",
+    yUnit = "Cases",
+    scopeText = "",
+    unavailableMessage = "Current detection unavailable — recent data is insufficient."
+  } = {}) {
+    const isCurrentReliable = Boolean(
+      currentEstimate
+      && currentEstimate.reliable
+      && Number.isFinite(Number(currentEstimate.estimatedCurrentCases ?? currentEstimate.value))
+    );
+
+    const nowDate = currentEstimate?.estimatedAtDate || currentEstimate?.date || new Date().toISOString().slice(0, 10);
+    const curPt = isCurrentReliable
+      ? {
+          date: String(nowDate).slice(0, 10),
+          val: Math.max(0, Number(currentEstimate.estimatedCurrentCases ?? currentEstimate.value)),
+          low: Math.max(0, Number(currentEstimate.lower80 ?? currentEstimate.estimatedCurrentCases ?? 0)),
+          high: Math.max(0, Number(currentEstimate.upper80 ?? currentEstimate.estimatedCurrentCases ?? 0))
+        }
+      : null;
+
+    const fcPts = (forecasts || []).map(p => ({
+      date: String(p.date || "").slice(0, 10),
+      val: Math.max(0, Number(p.predictedCases ?? p.predictedValue ?? 0)),
+      low: Math.max(0, Number(p.lower80 ?? p.predictedCases ?? p.predictedValue ?? 0)),
+      high: Math.max(0, Number(p.upper80 ?? p.predictedCases ?? p.predictedValue ?? 0))
+    })).filter(p => Number.isFinite(p.val));
+
+    if (!curPt && fcPts.length === 0) {
+      return `<div class="predictai-chart-empty" role="status">${escapeSvgText(unavailableMessage)}</div>`;
+    }
+
+    const w = 540;
+    const h = 204;
+    const padL = 52;
+    const padR = 20;
+    const padT = 30;
+    const padB = 38;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    const maxVal = Math.max(
+      1,
+      curPt ? Math.max(curPt.val, curPt.high) : 0,
+      ...fcPts.map(p => Math.max(p.val, p.high))
+    );
+    const midVal = Math.round(maxVal / 2);
+
+    // X starts at index 0 = NOW. If forecasts exist, step evenly across [NOW, f1, ..., fn].
+    const totalSlots = Math.max(1, 1 + fcPts.length);
+    const xAt = idx => (totalSlots === 1 ? padL + plotW * 0.25 : padL + (idx / (totalSlots - 1)) * plotW);
+    const yAt = val => padT + plotH - (Math.max(0, val) / maxVal) * plotH;
+
+    // Confidence band: starts from NOW when reliable, otherwise only covers Future points
+    const bandNodes = [];
+    if (curPt && fcPts.length > 0) {
+      bandNodes.push({ x: xAt(0), yLow: yAt(curPt.low), yHigh: yAt(curPt.high) });
+    }
+    fcPts.forEach((p, idx) => {
+      bandNodes.push({ x: xAt(idx + 1), yLow: yAt(p.low), yHigh: yAt(p.high) });
+    });
+
+    const bandPath = bandNodes.length >= 2
+      ? `M ${bandNodes.map(c => `${c.x.toFixed(1)},${c.yHigh.toFixed(1)}`).join(" L ")} L ${bandNodes.slice().reverse().map(c => `${c.x.toFixed(1)},${c.yLow.toFixed(1)}`).join(" L ")} Z`
+      : "";
+
+    // Future forecast line: connects smoothly from NOW estimate when reliable, or starts at first Future step
+    const fcLineCoords = [];
+    if (curPt && fcPts.length > 0) {
+      fcLineCoords.push(`${xAt(0).toFixed(1)},${yAt(curPt.val).toFixed(1)}`);
+    }
+    fcPts.forEach((p, idx) => {
+      fcLineCoords.push(`${xAt(idx + 1).toFixed(1)},${yAt(p.val).toFixed(1)}`);
+    });
+
+    const nowX = xAt(0).toFixed(1);
+    const firstFutureX = fcPts.length > 0 ? xAt(1) : xAt(0);
+    const lastFutureDate = fcPts.length > 0 ? fcPts[fcPts.length - 1].date : "";
+    const midFcIdx = fcPts.length >= 3 ? Math.floor(fcPts.length / 2) : -1;
+
+    return `<svg class="predictai-chart-svg predictai-cf-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeSvgText(title)}">
+      <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#CBD5E1" stroke-dasharray="2,3" stroke-width="1" opacity="0.55" />
+      <line x1="${padL}" y1="${(padT + plotH / 2).toFixed(1)}" x2="${w - padR}" y2="${(padT + plotH / 2).toFixed(1)}" stroke="#CBD5E1" stroke-dasharray="2,3" stroke-width="1" opacity="0.55" />
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94A3B8" stroke-width="1.1" />
+      <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#94A3B8" stroke-width="1.1" />
+      <text x="${padL - 7}" y="${padT + 8}" font-size="10" text-anchor="end" fill="#64748B">${Math.round(maxVal)}</text>
+      <text x="${padL - 7}" y="${(padT + plotH / 2 + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="#64748B">${midVal}</text>
+      <text x="${padL - 7}" y="${padT + plotH}" font-size="10" text-anchor="end" fill="#64748B">0</text>
+      <text x="${padL - 7}" y="16" font-size="9.5" font-weight="700" text-anchor="end" fill="#64748B">${escapeSvgText(yUnit)}</text>
+      ${scopeText ? `<text x="${(Number(nowX) + 46).toFixed(1)}" y="16" font-size="9" font-weight="700" fill="#64748B">${escapeSvgText(scopeText)}</text>` : ""}
+
+      <!-- NOW Anchor Marker & Vertical Guide -->
+      <line class="predictai-now-axis-line" x1="${nowX}" y1="${padT - 2}" x2="${nowX}" y2="${padT + plotH}" stroke="${curPt ? "#F59E0B" : "#94A3B8"}" stroke-width="1.5" stroke-dasharray="3,3" />
+      <rect x="${(Number(nowX) + 4).toFixed(1)}" y="5" width="38" height="16" rx="8" fill="${curPt ? "#D97706" : "#475569"}" />
+      <text x="${(Number(nowX) + 23).toFixed(1)}" y="16" font-size="9.5" font-weight="800" text-anchor="middle" fill="#FFFFFF">NOW</text>
+      <text x="${nowX}" y="${h - 20}" font-size="10" font-weight="700" text-anchor="start" fill="${curPt ? "#F59E0B" : "#64748B"}">NOW · ${escapeSvgText(nowDate)}</text>
+
+      ${fcPts.length > 0 ? `
+        <rect x="${(firstFutureX - 4).toFixed(1)}" y="${padT}" width="${(w - padR - firstFutureX + 4).toFixed(1)}" height="${plotH}" fill="rgba(13, 148, 136, 0.045)" />
+        <text x="${w - padR}" y="17" font-size="10" font-weight="800" text-anchor="end" fill="#14B8A6">FUTURE (${escapeSvgText(horizonLabel)}) →</text>
+        ${midFcIdx > 0 ? `<text x="${xAt(midFcIdx + 1).toFixed(1)}" y="${h - 20}" font-size="10" text-anchor="middle" fill="#64748B">${escapeSvgText(fcPts[midFcIdx].date)}</text>` : ""}
+        <text x="${w - padR}" y="${h - 20}" font-size="10" font-weight="600" text-anchor="end" fill="#14B8A6">${escapeSvgText(lastFutureDate)}</text>
+      ` : ""}
+
+      ${bandPath ? `<path d="${bandPath}" fill="rgba(20, 184, 166, 0.16)" />` : ""}
+      ${fcLineCoords.length >= 2 ? `<polyline class="predictai-line-anim is-forecast-line" fill="none" stroke="#0D9488" stroke-width="2.8" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" points="${fcLineCoords.join(" ")}" />` : ""}
+
+      ${curPt ? (() => {
+        const cx = xAt(0).toFixed(1);
+        const cy = yAt(curPt.val).toFixed(1);
+        const yLow = yAt(curPt.low).toFixed(1);
+        const yHigh = yAt(curPt.high).toFixed(1);
+        const tip = `NOW (${curPt.date}) · Current Estimated Activity: ${Math.round(curPt.val)} ${yUnit} (Possible Range: ${Math.round(curPt.low)}–${Math.round(curPt.high)})`;
+        return `
+          <line x1="${cx}" y1="${yHigh}" x2="${cx}" y2="${yLow}" stroke="#F59E0B" stroke-width="2.2" opacity="0.55" />
+          <circle class="predictai-nowcast-pulse" cx="${cx}" cy="${cy}" r="11" fill="rgba(245, 158, 11, 0.25)" />
+          <circle cx="${cx}" cy="${cy}" r="8" fill="rgba(245, 158, 11, 0.3)" />
+          <circle class="predictai-chart-pt is-nowcast" cx="${cx}" cy="${cy}" r="5.8" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>
+        `;
+      })() : `
+        <g aria-label="Current detection unavailable">
+          <circle cx="${nowX}" cy="${(padT + plotH * 0.55).toFixed(1)}" r="5" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="2,2" />
+          <text x="${(Number(nowX) + 10).toFixed(1)}" y="${(padT + plotH * 0.58).toFixed(1)}" font-size="10" font-weight="600" fill="#94A3B8">NOW unavailable</text>
+        </g>
+      `}
+
+      ${fcPts.map((p, idx) => {
+        const cx = xAt(idx + 1).toFixed(1);
+        const cy = yAt(p.val).toFixed(1);
+        const tip = `FUTURE (${p.date}) · Predicted Activity: ${Math.round(p.val)} ${yUnit} (Possible Range: ${Math.round(p.low)}–${Math.round(p.high)})`;
+        return `<circle class="predictai-chart-pt is-forecast" cx="${cx}" cy="${cy}" r="4.8" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.6" tabindex="0" data-predictai-tooltip="${escapeSvgText(tip)}"><title>${escapeSvgText(tip)}</title></circle>`;
+      }).join("")}
+    </svg>`;
+  }
+
   return {
     parseCsv,
     validateDataset,
+    KARNATAKA_SURVEILLANCE_CSV_TEMPLATE,
+    validateKarnatakaSurveillanceCsv,
     buildSvgTrendChart,
+    buildSvgCurrentFutureChart,
     buildSvgComparisonChart,
     buildSvgWeatherClimateChart,
     buildSeasonalHeatmapHtml

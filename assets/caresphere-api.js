@@ -1243,6 +1243,10 @@
       return this.request(`/predictai/admin/modules/${key}${suffix}`);
     }
 
+    async getPredictDatasetTemplate() {
+      return this.request("/predictai/admin/datasets/template");
+    }
+
     async ingestPredictDataset(payload) {
       return this.request("/predictai/admin/datasets/ingest", {
         method: "POST",

@@ -4,10 +4,236 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { getPrisma } = require("../../config/database");
 const { parseCsvObjects, isValidIsoDate, validateProvenanceMetadata } = require("./csvParser");
-const { resolveDiseaseSpec, normalizeGeography } = require("./catalogMapper");
+const {
+  KARNATAKA_OFFICIAL_DISTRICTS,
+  resolveDiseaseSpec,
+  normalizeGeography,
+  resolveKarnatakaDistrict,
+  isNationalIndiaScope
+} = require("./catalogMapper");
 
 const VALID_DATA_TAGS = new Set(["LIVE_DATA", "HISTORICAL_DATA", "PUBLIC_DATA", "FORECAST", "DEMONSTRATION_DATA"]);
 const VALID_MODULES = new Set(["DISEASE", "BED", "BLOOD", "MEDICINE", "HOSPITAL", "STAFF"]);
+const VALID_CADENCES = new Set(["daily", "weekly", "monthly", "annual"]);
+
+const KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS = Object.freeze([
+  "observation_date",
+  "reporting_frequency",
+  "state",
+  "district",
+  "disease",
+  "cases",
+  "deaths",
+  "population",
+  "source_reference"
+]);
+
+const KARNATAKA_SURVEILLANCE_CSV_TEMPLATE =
+  `${KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS.join(",")}\n`;
+
+/**
+ * Strict Administrator CSV parser & validator for authorized Karnataka IHIP / PRISM-H district exports.
+ * Fails closed on any invalid date, unrecognized Karnataka district, non-integer count, duplicate row,
+ * missing field, out-of-scope geography, or missing source authorization/provenance.
+ */
+function validateAndParseKarnatakaDistrictCsv(csvText, provenance = {}, { referenceNow = new Date() } = {}) {
+  let parsed;
+  try {
+    parsed = parseCsvObjects(csvText);
+  } catch (err) {
+    return {
+      strictMode: true,
+      records: [],
+      errors: [err.message || "Malformed CSV file."],
+      warnings: [],
+      rowCount: 0,
+      missingValues: 0,
+      duplicates: 0
+    };
+  }
+
+  const requiredCols = ["observation_date", "reporting_frequency", "state", "district", "disease", "cases", "source_reference"];
+  const missingCols = requiredCols.filter(c => !parsed.normalizedHeaders.includes(c));
+  if (missingCols.length > 0) {
+    return {
+      strictMode: true,
+      records: [],
+      errors: [`Missing required Karnataka surveillance CSV columns: ${missingCols.join(", ")}. Expected headers: ${KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS.join(", ")}.`],
+      warnings: [],
+      rowCount: parsed.rows.length,
+      missingValues: missingCols.length,
+      duplicates: 0
+    };
+  }
+
+  const errors = [];
+  const warnings = [];
+  const records = [];
+  const seen = new Set();
+  const frequenciesSeen = new Set();
+  const sourceRefs = new Set();
+  let missingValues = 0;
+  let duplicates = 0;
+  const todayIso = new Date(referenceNow).toISOString().slice(0, 10);
+
+  // Require explicit institutional authorization provenance (CSV syntax validation alone is NOT verification)
+  const authInst = String(provenance.authorizedInstitution || provenance.authorizationReference || "").trim();
+  if (!authInst || authInst.length < 3) {
+    errors.push("Institutional authorization provenance is required (provenance.authorizedInstitution or authorizationReference confirming IHIP / PRISM-H / DSO source authorization).");
+  }
+  if (provenance.geographicCoverage && isNationalIndiaScope({ state: provenance.geographicCoverage, district: provenance.geographicCoverage })) {
+    errors.push("Geographic scope mismatch: Karnataka district template cannot declare India National (Admin0) coverage.");
+  }
+
+  const requestedCadence = provenance.cadence ? String(provenance.cadence).trim().toLowerCase() : null;
+  if (requestedCadence && !VALID_CADENCES.has(requestedCadence)) {
+    errors.push(`Unsupported provenance cadence '${requestedCadence}'. Expected daily, weekly, monthly, or annual.`);
+  }
+
+  for (const row of parsed.rows) {
+    if (row.extraCells.length > 0) {
+      errors.push(`Row ${row.line}: unexpected extra cell values beyond column headers.`);
+      continue;
+    }
+    const v = row.values;
+    const rawDate = String(v.observation_date || "").trim();
+    const rawFreq = String(v.reporting_frequency || "").trim().toLowerCase();
+    const rawState = String(v.state || "").trim();
+    const rawDistrict = String(v.district || "").trim();
+    const rawDisease = String(v.disease || "").trim();
+    const rawCases = String(v.cases ?? "").trim();
+    const rawDeaths = v.deaths !== undefined ? String(v.deaths).trim() : "";
+    const rawPop = v.population !== undefined ? String(v.population).trim() : "";
+    const rawSourceRef = String(v.source_reference || "").trim();
+
+    const rowMissing = [];
+    if (!rawDate) rowMissing.push("observation_date");
+    if (!rawFreq) rowMissing.push("reporting_frequency");
+    if (!rawState) rowMissing.push("state");
+    if (!rawDistrict) rowMissing.push("district");
+    if (!rawDisease) rowMissing.push("disease");
+    if (rawCases === "") rowMissing.push("cases");
+    if (!rawSourceRef) rowMissing.push("source_reference");
+    if (rowMissing.length > 0) {
+      missingValues += rowMissing.length;
+      errors.push(`Row ${row.line}: missing mandatory field(s): ${rowMissing.join(", ")}.`);
+      continue;
+    }
+
+    if (!isValidIsoDate(rawDate)) {
+      errors.push(`Row ${row.line}: invalid observation_date '${rawDate}' (expected valid YYYY-MM-DD calendar date).`);
+      continue;
+    }
+    if (rawDate < "1990-01-01" || rawDate > todayIso) {
+      errors.push(`Row ${row.line}: observation_date '${rawDate}' must be between 1990-01-01 and today (${todayIso}).`);
+      continue;
+    }
+
+    if (!VALID_CADENCES.has(rawFreq)) {
+      errors.push(`Row ${row.line}: reporting_frequency '${rawFreq}' must be one of daily, weekly, monthly, or annual.`);
+      continue;
+    }
+    if (requestedCadence && rawFreq !== requestedCadence) {
+      errors.push(`Row ${row.line}: reporting_frequency '${rawFreq}' does not match selected provenance cadence '${requestedCadence}'.`);
+      continue;
+    }
+    frequenciesSeen.add(rawFreq);
+    if (frequenciesSeen.size > 1) {
+      errors.push(`Row ${row.line}: mixed reporting frequencies in a single upload are rejected to prevent cadence corruption.`);
+      continue;
+    }
+
+    if (rawState.toLowerCase() !== "karnataka") {
+      errors.push(`Row ${row.line}: geographic scope error — state '${rawState}' rejected; Karnataka template accepts 'Karnataka' only.`);
+      continue;
+    }
+
+    const districtMatch = resolveKarnatakaDistrict(rawDistrict);
+    if (!districtMatch) {
+      errors.push(`Row ${row.line}: unrecognized Karnataka district '${rawDistrict}'. Allowed districts include Bengaluru Urban, Bengaluru Urban (BBMP), Mysuru, and the 31 official Karnataka districts.`);
+      continue;
+    }
+
+    if (!/[a-zA-Z]{2,}/.test(rawDisease) || /^(n\/a|na|null|none|unknown|test)$/i.test(rawDisease)) {
+      errors.push(`Row ${row.line}: invalid disease identifier '${rawDisease}'.`);
+      continue;
+    }
+
+    if (!/^\d+$/.test(rawCases)) {
+      errors.push(`Row ${row.line}: cases '${rawCases}' must be a non-negative whole integer.`);
+      continue;
+    }
+    const cases = Number(rawCases);
+    if (!Number.isSafeInteger(cases) || cases < 0) {
+      errors.push(`Row ${row.line}: cases must be a non-negative safe integer.`);
+      continue;
+    }
+
+    let deaths = null;
+    if (rawDeaths !== "") {
+      if (!/^\d+$/.test(rawDeaths)) {
+        errors.push(`Row ${row.line}: deaths '${rawDeaths}' must be a non-negative integer when provided.`);
+        continue;
+      }
+      deaths = Number(rawDeaths);
+    }
+
+    let population = null;
+    let incidencePer100k = null;
+    if (rawPop !== "") {
+      if (!/^\d+$/.test(rawPop) || Number(rawPop) <= 0) {
+        errors.push(`Row ${row.line}: population '${rawPop}' must be a positive integer when provided.`);
+        continue;
+      }
+      population = Number(rawPop);
+      incidencePer100k = Number(((cases / population) * 100000).toFixed(2));
+    }
+
+    if (rawSourceRef.length < 4 || /^(n\/a|na|none|null|unknown)$/i.test(rawSourceRef)) {
+      errors.push(`Row ${row.line}: source_reference '${rawSourceRef}' must identify the authorizing surveillance document/report (min 4 characters).`);
+      continue;
+    }
+    sourceRefs.add(rawSourceRef);
+
+    const diseaseSpec = resolveDiseaseSpec(rawDisease);
+    const dedupeKey = `${diseaseSpec.canonicalCode}|${districtMatch.state}|${districtMatch.district}|${rawDate}|${rawFreq}`.toLowerCase();
+    if (seen.has(dedupeKey)) {
+      duplicates += 1;
+      errors.push(`Row ${row.line}: duplicate entry for ${diseaseSpec.displayName} in ${districtMatch.district} on ${rawDate} (${rawFreq}).`);
+      continue;
+    }
+    seen.add(dedupeKey);
+
+    const periodStart = new Date(`${rawDate}T00:00:00.000Z`);
+    records.push({
+      diseaseSpec,
+      cityId: districtMatch.cityId,
+      state: districtMatch.state,
+      district: districtMatch.district,
+      periodStart,
+      periodEnd: periodEndForCadence(periodStart, rawFreq),
+      cadence: rawFreq,
+      cases,
+      deaths,
+      population,
+      incidencePer100k,
+      sourceReference: rawSourceRef
+    });
+  }
+
+  return {
+    strictMode: true,
+    records: errors.length > 0 ? [] : records,
+    errors,
+    warnings,
+    rowCount: parsed.rows.length,
+    missingValues,
+    duplicates,
+    sourceReferences: Array.from(sourceRefs),
+    resolvedCadence: Array.from(frequenciesSeen)[0] || requestedCadence || null,
+    authorizedInstitution: authInst || null
+  };
+}
 
 function periodEndForCadence(startDate, cadence) {
   const end = new Date(startDate.getTime());
@@ -481,8 +707,17 @@ function parseDiseaseSurveillanceJson(jsonInput, defaults = {}) {
   };
 }
 
+function isKarnatakaTemplateCsv(csvText) {
+  try {
+    const firstLine = String(csvText || "").replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0].toLowerCase();
+    return firstLine.includes("observation_date") || firstLine.includes("source_reference") || firstLine.includes("reporting_frequency");
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Persists validated disease observations + dynamic DiseaseCatalog entries into PostgreSQL.
+ * Persists validated disease observations + dynamic DiseaseCatalog entries into PostgreSQL inside a safe transaction.
  */
 async function ingestDiseaseCsvToDb({ csvText, provenance, uploadedByUserId = null, preParsed = null }) {
   const prisma = getPrisma();
@@ -491,16 +726,35 @@ async function ingestDiseaseCsvToDb({ csvText, provenance, uploadedByUserId = nu
     return { ok: false, errors: [provCheck.error], warnings: [], inserted: 0 };
   }
 
-  const dataTag = VALID_DATA_TAGS.has(String(provenance.dataTag || "").toUpperCase())
-    ? String(provenance.dataTag).toUpperCase()
-    : "PUBLIC_DATA";
+  const requestedTag = String(provenance.dataTag || "").trim().toUpperCase();
+  const useStrictKarnatakaTemplate =
+    provenance?.templateMode === "karnataka_surveillance" || (!preParsed && isKarnatakaTemplateCsv(csvText));
 
-  const parsed = preParsed || parseDiseaseSurveillanceCsv(csvText, {
-    cadence: provenance.cadence || "monthly",
-    state: provenance.state || "",
-    defaultDiseaseName: provenance.defaultDiseaseName || "",
-    defaultCategory: provenance.defaultCategory || ""
-  });
+  // Passing CSV validation NEVER turns static/uploaded records into "LIVE_DATA" live telemetry
+  let dataTag = VALID_DATA_TAGS.has(requestedTag) ? requestedTag : "PUBLIC_DATA";
+  if (dataTag === "LIVE_DATA" && (useStrictKarnatakaTemplate || !preParsed)) {
+    dataTag = "PUBLIC_DATA";
+  }
+
+  const parsed = preParsed || (useStrictKarnatakaTemplate
+    ? validateAndParseKarnatakaDistrictCsv(csvText, provenance)
+    : parseDiseaseSurveillanceCsv(csvText, {
+        cadence: provenance.cadence || "monthly",
+        state: provenance.state || "",
+        defaultDiseaseName: provenance.defaultDiseaseName || "",
+        defaultCategory: provenance.defaultCategory || ""
+      }));
+
+  if (parsed.strictMode && parsed.errors?.length > 0) {
+    return {
+      ok: false,
+      errors: parsed.errors,
+      warnings: parsed.warnings || [],
+      duplicates: parsed.duplicates || 0,
+      missingValues: parsed.missingValues || 0,
+      inserted: 0
+    };
+  }
 
   if (parsed.records.length === 0) {
     return {
@@ -511,87 +765,114 @@ async function ingestDiseaseCsvToDb({ csvText, provenance, uploadedByUserId = nu
     };
   }
 
+  const resolvedCadence = String(parsed.resolvedCadence || provenance.cadence || "monthly").trim().slice(0, 50);
   const sha256 = crypto.createHash("sha256").update(String(csvText || "")).digest("hex");
   const sortedDates = parsed.records.map(r => r.periodStart.getTime()).sort((a, b) => a - b);
 
-  const sourceRecord = await prisma.predictDatasetSource.create({
-    data: {
-      title: String(provenance.title).trim().slice(0, 200),
-      module: "DISEASE",
-      publisher: String(provenance.publisher).trim().slice(0, 180),
-      sourceUrl: String(provenance.sourceUrl).trim().slice(0, 500),
-      licenseName: String(provenance.licenseName).trim().slice(0, 150),
-      geographicCoverage: String(provenance.geographicCoverage).trim().slice(0, 200),
-      cadence: String(provenance.cadence || "monthly").trim().slice(0, 50),
+  const txResult = await prisma.$transaction(async tx => {
+    const existingSource = await tx.predictDatasetSource.findFirst({
+      where: {
+        module: "DISEASE",
+        title: String(provenance.title).trim().slice(0, 200),
+        sha256
+      }
+    });
+
+    const diseaseIdMap = new Map();
+    for (const row of parsed.records) {
+      const spec = row.diseaseSpec;
+      if (!diseaseIdMap.has(spec.canonicalCode)) {
+        const catalog = await tx.diseaseCatalog.upsert({
+          where: { canonicalCode: spec.canonicalCode },
+          update: {
+            displayName: spec.displayName,
+            category: spec.category
+          },
+          create: {
+            canonicalCode: spec.canonicalCode,
+            displayName: spec.displayName,
+            category: spec.category,
+            transmissionRoute: spec.transmissionRoute,
+            climateDriversJson: JSON.stringify(spec.climateDrivers || []),
+            warningSignsJson: JSON.stringify(spec.warningSigns || [])
+          }
+        });
+        diseaseIdMap.set(spec.canonicalCode, catalog.id);
+      }
+    }
+
+    if (existingSource) {
+      return {
+        idempotentSkipped: true,
+        datasetSourceId: existingSource.id,
+        discoveredDiseases: Array.from(diseaseIdMap.keys()),
+        inserted: 0
+      };
+    }
+
+    const sourceRecord = await tx.predictDatasetSource.create({
+      data: {
+        title: String(provenance.title).trim().slice(0, 200),
+        module: "DISEASE",
+        publisher: String(provenance.publisher).trim().slice(0, 180),
+        sourceUrl: String(provenance.sourceUrl).trim().slice(0, 500),
+        licenseName: String(provenance.licenseName).trim().slice(0, 150),
+        geographicCoverage: String(provenance.geographicCoverage).trim().slice(0, 200),
+        cadence: resolvedCadence,
+        dataTag,
+        startDate: new Date(sortedDates[0]),
+        endDate: new Date(sortedDates[sortedDates.length - 1]),
+        rowCount: parsed.records.length,
+        sha256,
+        qualityReportJson: JSON.stringify({
+          totalRowsReceived: parsed.rowCount,
+          validRows: parsed.records.length,
+          missingValues: parsed.missingValues || 0,
+          duplicates: parsed.duplicates || 0,
+          errorCount: (parsed.errors || []).length,
+          warnings: (parsed.warnings || []).slice(0, 15),
+          strictKarnatakaTemplate: Boolean(useStrictKarnatakaTemplate),
+          authorizedInstitution: parsed.authorizedInstitution || provenance.authorizedInstitution || null,
+          sourceReferences: parsed.sourceReferences || []
+        }),
+        limitationsNote: provenance.limitationsNote ? String(provenance.limitationsNote).slice(0, 1000) : null,
+        uploadedByUserId
+      }
+    });
+
+    const dbRows = parsed.records.map(r => ({
+      diseaseId: diseaseIdMap.get(r.diseaseSpec.canonicalCode),
+      cityId: r.cityId,
+      state: r.state,
+      district: r.district,
+      periodStart: r.periodStart,
+      periodEnd: r.periodEnd,
+      cadence: r.cadence,
+      cases: r.cases,
+      deaths: r.deaths,
+      incidencePer100k: r.incidencePer100k ?? null,
       dataTag,
-      startDate: new Date(sortedDates[0]),
-      endDate: new Date(sortedDates[sortedDates.length - 1]),
-      rowCount: parsed.records.length,
-      sha256,
-      qualityReportJson: JSON.stringify({
-        totalRowsReceived: parsed.rowCount,
-        validRows: parsed.records.length,
-        missingValues: parsed.missingValues || 0,
-        duplicates: parsed.duplicates || 0,
-        errorCount: (parsed.errors || []).length,
-        warnings: (parsed.warnings || []).slice(0, 15)
-      }),
-      limitationsNote: provenance.limitationsNote ? String(provenance.limitationsNote).slice(0, 1000) : null,
-      uploadedByUserId
-    }
-  });
+      datasetSourceId: sourceRecord.id
+    }));
 
-  // Upsert DiseaseCatalog entries dynamically
-  const diseaseIdMap = new Map();
-  for (const row of parsed.records) {
-    const spec = row.diseaseSpec;
-    if (!diseaseIdMap.has(spec.canonicalCode)) {
-      const catalog = await prisma.diseaseCatalog.upsert({
-        where: { canonicalCode: spec.canonicalCode },
-        update: {
-          displayName: spec.displayName,
-          category: spec.category
-        },
-        create: {
-          canonicalCode: spec.canonicalCode,
-          displayName: spec.displayName,
-          category: spec.category,
-          transmissionRoute: spec.transmissionRoute,
-          climateDriversJson: JSON.stringify(spec.climateDrivers || []),
-          warningSignsJson: JSON.stringify(spec.warningSigns || [])
-        }
-      });
-      diseaseIdMap.set(spec.canonicalCode, catalog.id);
-    }
-  }
+    const insertResult = await tx.diseaseSurveillanceSeries.createMany({
+      data: dbRows,
+      skipDuplicates: true
+    });
 
-  const dbRows = parsed.records.map(r => ({
-    diseaseId: diseaseIdMap.get(r.diseaseSpec.canonicalCode),
-    cityId: r.cityId,
-    state: r.state,
-    district: r.district,
-    periodStart: r.periodStart,
-    periodEnd: r.periodEnd,
-    cadence: r.cadence,
-    cases: r.cases,
-    deaths: r.deaths,
-    incidencePer100k: r.incidencePer100k ?? null,
-    dataTag,
-    datasetSourceId: sourceRecord.id
-  }));
-
-  const insertResult = await prisma.diseaseSurveillanceSeries.createMany({
-    data: dbRows,
-    skipDuplicates: true
+    return {
+      idempotentSkipped: false,
+      datasetSourceId: sourceRecord.id,
+      discoveredDiseases: Array.from(diseaseIdMap.keys()),
+      inserted: insertResult.count
+    };
   });
 
   return {
     ok: true,
-    datasetSourceId: sourceRecord.id,
+    ...txResult,
     dataTag,
-    discoveredDiseases: Array.from(diseaseIdMap.keys()),
-    inserted: insertResult.count,
-    validRows: dbRows.length,
+    validRows: parsed.records.length,
     errors: parsed.errors || [],
     warnings: parsed.warnings || []
   };
@@ -629,49 +910,71 @@ async function ingestResourceCsvToDb({ csvText, provenance, uploadedByUserId = n
   const sha256 = crypto.createHash("sha256").update(String(csvText || "")).digest("hex");
   const sortedDates = parsed.records.map(r => r.periodStart.getTime()).sort((a, b) => a - b);
 
-  const sourceRecord = await prisma.predictDatasetSource.create({
-    data: {
-      title: String(provenance.title).trim().slice(0, 200),
-      module: moduleType,
-      publisher: String(provenance.publisher).trim().slice(0, 180),
-      sourceUrl: String(provenance.sourceUrl).trim().slice(0, 500),
-      licenseName: String(provenance.licenseName).trim().slice(0, 150),
-      geographicCoverage: String(provenance.geographicCoverage).trim().slice(0, 200),
-      cadence: String(provenance.cadence || "daily").trim().slice(0, 50),
-      dataTag,
-      startDate: new Date(sortedDates[0]),
-      endDate: new Date(sortedDates[sortedDates.length - 1]),
-      rowCount: parsed.records.length,
-      sha256,
-      qualityReportJson: JSON.stringify({
-        totalRowsReceived: parsed.rowCount,
-        validRows: parsed.records.length,
-        missingValues: parsed.missingValues,
-        duplicates: parsed.duplicates
-      }),
-      limitationsNote: provenance.limitationsNote ? String(provenance.limitationsNote).slice(0, 1000) : null,
-      uploadedByUserId
+  const txResult = await prisma.$transaction(async tx => {
+    const existingSource = await tx.predictDatasetSource.findFirst({
+      where: {
+        module: moduleType,
+        title: String(provenance.title).trim().slice(0, 200),
+        sha256
+      }
+    });
+    if (existingSource) {
+      return {
+        idempotentSkipped: true,
+        datasetSourceId: existingSource.id,
+        inserted: 0
+      };
     }
-  });
 
-  const dbRows = parsed.records.map(r => ({
-    ...r,
-    dataTag,
-    datasetSourceId: sourceRecord.id
-  }));
+    const sourceRecord = await tx.predictDatasetSource.create({
+      data: {
+        title: String(provenance.title).trim().slice(0, 200),
+        module: moduleType,
+        publisher: String(provenance.publisher).trim().slice(0, 180),
+        sourceUrl: String(provenance.sourceUrl).trim().slice(0, 500),
+        licenseName: String(provenance.licenseName).trim().slice(0, 150),
+        geographicCoverage: String(provenance.geographicCoverage).trim().slice(0, 200),
+        cadence: String(provenance.cadence || "daily").trim().slice(0, 50),
+        dataTag,
+        startDate: new Date(sortedDates[0]),
+        endDate: new Date(sortedDates[sortedDates.length - 1]),
+        rowCount: parsed.records.length,
+        sha256,
+        qualityReportJson: JSON.stringify({
+          totalRowsReceived: parsed.rowCount,
+          validRows: parsed.records.length,
+          missingValues: parsed.missingValues,
+          duplicates: parsed.duplicates
+        }),
+        limitationsNote: provenance.limitationsNote ? String(provenance.limitationsNote).slice(0, 1000) : null,
+        uploadedByUserId
+      }
+    });
 
-  const insertResult = await prisma.resourceDemandSeries.createMany({
-    data: dbRows,
-    skipDuplicates: true
+    const dbRows = parsed.records.map(r => ({
+      ...r,
+      dataTag,
+      datasetSourceId: sourceRecord.id
+    }));
+
+    const insertResult = await tx.resourceDemandSeries.createMany({
+      data: dbRows,
+      skipDuplicates: true
+    });
+
+    return {
+      idempotentSkipped: false,
+      datasetSourceId: sourceRecord.id,
+      inserted: insertResult.count
+    };
   });
 
   return {
     ok: true,
-    datasetSourceId: sourceRecord.id,
+    ...txResult,
     module: moduleType,
     dataTag,
-    inserted: insertResult.count,
-    validRows: dbRows.length,
+    validRows: parsed.records.length,
     errors: parsed.errors,
     warnings: parsed.warnings
   };
@@ -737,36 +1040,71 @@ async function ingestWhoGhoResourceJson({ filePath, moduleType, itemKey, title, 
 /**
  * Retrains/re-evaluates disease models after a verified dataset update and persists
  * validated ForecastModelRun + ForecastOutput version history records.
+ * Strictly separates India national series from district series & weather features.
  */
 async function evaluateAndPersistDiseaseModels({ datasetSourceId = null, diseaseCodes = [] } = {}) {
   const prisma = getPrisma();
   const { runChronologicalForecast } = require("../forecasting/timeSeriesEngine");
   const { loadVerifiedDistrictCovariates, normalizeDistrictKey } = require("../forecasting/featureEngineering");
+  const { buildObservedWeatherBuckets, resolvePeriodWeather } = require("../modules/diseasePredictor");
 
   const where = Array.isArray(diseaseCodes) && diseaseCodes.length > 0
     ? { disease: { canonicalCode: { in: diseaseCodes } } }
     : {};
 
-  const rows = await prisma.diseaseSurveillanceSeries.findMany({
-    where,
-    include: { disease: true },
-    orderBy: { periodStart: "asc" }
-  });
+  const [rows, allObsWeather] = await Promise.all([
+    prisma.diseaseSurveillanceSeries.findMany({
+      where,
+      include: { disease: true },
+      orderBy: { periodStart: "asc" }
+    }),
+    prisma.weatherObservation.findMany({
+      where: { dataTag: { not: "FORECAST" } },
+      orderBy: { observedDate: "asc" }
+    })
+  ]);
+
+  // Index observed historical weather per cityId cleanly (never mix forecast or national series)
+  const weatherByCity = new Map();
+  for (const w of allObsWeather) {
+    if (!weatherByCity.has(w.cityId)) weatherByCity.set(w.cityId, []);
+    weatherByCity.get(w.cityId).push(w);
+  }
+  const weatherBucketsByCity = new Map();
+  for (const [cid, list] of weatherByCity.entries()) {
+    weatherBucketsByCity.set(cid, buildObservedWeatherBuckets(list).buckets);
+  }
 
   const covariates = loadVerifiedDistrictCovariates();
   const groups = new Map();
   for (const r of rows) {
     const key = `${r.disease.canonicalCode}|${r.state}|${r.district}|${r.cadence}`;
     if (!groups.has(key)) {
-      groups.set(key, { diseaseCode: r.disease.canonicalCode, state: r.state, district: r.district, cadence: r.cadence, pts: [] });
+      groups.set(key, {
+        diseaseCode: r.disease.canonicalCode,
+        cityId: r.cityId,
+        state: r.state,
+        district: r.district,
+        cadence: r.cadence,
+        isNational: !r.cityId && isNationalIndiaScope({ state: r.state, district: r.district }),
+        pts: []
+      });
     }
+    const g = groups.get(key);
     const yr = String(r.periodStart.getUTCFullYear());
-    const cov = covariates.get(`${normalizeDistrictKey(r.district)}|${yr}`) || null;
-    groups.get(key).pts.push({
+    const cov = !g.isNational ? (covariates.get(`${normalizeDistrictKey(r.district)}|${yr}`) || null) : null;
+    const cityBuckets = !g.isNational && r.cityId ? weatherBucketsByCity.get(r.cityId) : null;
+    const wx = cityBuckets
+      ? resolvePeriodWeather(cityBuckets, r.cadence, r.periodStart, cov)
+      : { precipMm: cov?.rainMm ?? undefined, tempMeanC: undefined, rhMeanPct: undefined };
+
+    g.pts.push({
       date: r.periodStart.toISOString(),
       periodEnd: r.periodEnd.toISOString().slice(0, 10),
       value: r.cases,
-      precipMm: cov?.rainMm ?? undefined
+      precipMm: wx.precipMm,
+      tempMeanC: wx.tempMeanC,
+      rhMeanPct: wx.rhMeanPct
     });
   }
 
@@ -774,56 +1112,76 @@ async function evaluateAndPersistDiseaseModels({ datasetSourceId = null, disease
   for (const g of groups.values()) {
     const fc = runChronologicalForecast(g.pts, { cadence: g.cadence });
     const published = fc.status !== "INSUFFICIENT_HISTORY";
-    const runRec = await prisma.forecastModelRun.create({
-      data: {
-        module: "DISEASE",
-        regionKey: `${g.state}|${g.district}`,
-        targetKey: g.diseaseCode,
-        modelName: String(fc.modelName || "None").slice(0, 100),
-        baselineModel: String(fc.baselineModel || "Seasonal-Naive").slice(0, 100),
-        cadence: g.cadence,
-        status: fc.status,
-        trainPoints: fc.evaluation?.trainPoints ?? g.pts.length,
-        holdoutPoints: fc.evaluation?.holdoutPoints ?? 0,
-        trainStart: fc.evaluation?.trainStart ?? null,
-        trainEnd: fc.evaluation?.trainEnd ?? null,
-        testStart: fc.evaluation?.testStart ?? null,
-        testEnd: fc.evaluation?.testEnd ?? null,
-        mae: fc.evaluation?.mae ?? null,
-        rmse: fc.evaluation?.rmse ?? null,
-        mape: fc.evaluation?.mape ?? null,
-        mapeNote: fc.evaluation?.mapeNote ? String(fc.evaluation.mapeNote).slice(0, 180) : null,
-        baselineMae: fc.evaluation?.baselineMae ?? null,
-        baselineRmse: fc.evaluation?.baselineRmse ?? null,
-        calibrationCoverage: fc.evaluation?.calibrationCoverage ?? null,
-        limitationsJson: JSON.stringify(fc.limitations || []),
-        datasetSourceId
+    const runRec = await prisma.$transaction(async tx => {
+      const created = await tx.forecastModelRun.create({
+        data: {
+          module: "DISEASE",
+          regionKey: `${g.state}|${g.district}`,
+          targetKey: g.diseaseCode,
+          modelName: String(fc.modelName || "None").slice(0, 100),
+          baselineModel: String(fc.baselineModel || "Seasonal-Naive").slice(0, 100),
+          cadence: g.cadence,
+          status: fc.status,
+          trainPoints: fc.evaluation?.trainPoints ?? g.pts.length,
+          holdoutPoints: fc.evaluation?.holdoutPoints ?? 0,
+          trainStart: fc.evaluation?.trainStart ?? null,
+          trainEnd: fc.evaluation?.trainEnd ?? null,
+          testStart: fc.evaluation?.testStart ?? null,
+          testEnd: fc.evaluation?.testEnd ?? null,
+          mae: fc.evaluation?.mae ?? null,
+          rmse: fc.evaluation?.rmse ?? null,
+          mape: fc.evaluation?.mape ?? null,
+          mapeNote: fc.evaluation?.mapeNote ? String(fc.evaluation.mapeNote).slice(0, 180) : null,
+          baselineMae: fc.evaluation?.baselineMae ?? null,
+          baselineRmse: fc.evaluation?.baselineRmse ?? null,
+          calibrationCoverage: fc.evaluation?.calibrationCoverage ?? null,
+          limitationsJson: JSON.stringify(fc.limitations || []),
+          datasetSourceId
+        }
+      });
+
+      if (published && Array.isArray(fc.forecasts) && fc.forecasts.length > 0) {
+        await tx.forecastOutput.createMany({
+          data: fc.forecasts.map(f => ({
+            modelRunId: created.id,
+            targetDate: f.targetDate,
+            horizonStep: f.horizonStep,
+            predictedValue: f.predictedValue,
+            lower80: f.lower80,
+            upper80: f.upper80,
+            baselineValue: f.baselineValue ?? null
+          })),
+          skipDuplicates: true
+        });
       }
+      return created;
     });
 
-    if (published && Array.isArray(fc.forecasts) && fc.forecasts.length > 0) {
-      await prisma.forecastOutput.createMany({
-        data: fc.forecasts.map(f => ({
-          modelRunId: runRec.id,
-          targetDate: f.targetDate,
-          horizonStep: f.horizonStep,
-          predictedValue: f.predictedValue,
-          lower80: f.lower80,
-          upper80: f.upper80,
-          baselineValue: f.baselineValue ?? null
-        })),
-        skipDuplicates: true
-      });
-    }
-    runs.push({ id: runRec.id, targetKey: g.diseaseCode, regionKey: `${g.state}|${g.district}`, modelName: fc.modelName, status: fc.status, published });
+    runs.push({
+      id: runRec.id,
+      targetKey: g.diseaseCode,
+      regionKey: `${g.state}|${g.district}`,
+      cadence: g.cadence,
+      modelName: fc.modelName,
+      status: fc.status,
+      mae: fc.evaluation?.mae ?? null,
+      baselineMae: fc.evaluation?.baselineMae ?? null,
+      wape: fc.evaluation?.wape ?? null,
+      mase: fc.evaluation?.mase ?? null,
+      published
+    });
   }
   return { evaluatedSeriesCount: runs.length, runs };
 }
 
 module.exports = {
+  KARNATAKA_OFFICIAL_DISTRICTS,
+  KARNATAKA_SURVEILLANCE_TEMPLATE_HEADERS,
+  KARNATAKA_SURVEILLANCE_CSV_TEMPLATE,
   parseDiseaseSurveillanceCsv,
   parseDiseaseSurveillanceJson,
   parseKarnatakaVectorAnnualCsv,
+  validateAndParseKarnatakaDistrictCsv,
   parseResourceDemandCsv,
   ingestDiseaseCsvToDb,
   ingestResourceCsvToDb,
