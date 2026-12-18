@@ -11,9 +11,11 @@ const { createEmailOtpService } = require("../services/emailOtpService");
 const { createEmailService } = require("../services/emailService");
 const { defaultRegistry } = require("../integrations/registry");
 const { NotificationChannel } = require("../integrations/notificationAdapter");
+const { createSmsProviderAdapter } = require("../integrations/smsProviderAdapter");
 
 const defaultEmailOtpService = createEmailOtpService();
 const defaultEmailService = createEmailService();
+const defaultSmsProvider = createSmsProviderAdapter();
 
 function resolveEmailAuthServices(req) {
   return {
@@ -422,26 +424,62 @@ async function requestMobileOtp(req, res, next) {
     const notifCfg = notifications?.validateConfig?.() || { configured: false };
     const smsConfigured = Boolean(notifCfg.configured && notifCfg.sms?.configured);
     const isProduction = String(process.env.NODE_ENV || "").toLowerCase() === "production";
+    const isTest = String(process.env.NODE_ENV || "").toLowerCase() === "test";
 
-    if (isProduction && !smsConfigured) {
-      return error(
-        res,
-        "SMS gateway is not configured for live OTP delivery.",
-        503,
-        { code: "BLOCKED_EXTERNAL_ACCESS" }
-      );
+    const smsProvider = req.app?.locals?.smsProvider || defaultSmsProvider;
+    const smsOtpEnabled = smsProvider.isEnabled();
+    const smsMockMode = smsProvider.isMockMode();
+
+    // Production fail-closed: if SMS OTP is enabled but not configured, block delivery.
+    if (isProduction && smsOtpEnabled && !smsMockMode) {
+      const cfg = smsProvider.validateConfig();
+      if (!cfg.configured || !cfg.sms?.configured) {
+        return error(
+          res,
+          "SMS gateway is not configured for live OTP delivery.",
+          503,
+          { code: "BLOCKED_EXTERNAL_ACCESS" }
+        );
+      }
     }
 
     // Internal check only for audit telemetry; never exposed before server-side OTP verification
     await userRepository.findByMobileCandidates(challenge.canonicalMobile);
 
     let deliveryChannel = "LOCAL_DEV_PREVIEW";
-    if (smsConfigured && String(process.env.NODE_ENV || "").toLowerCase() !== "test") {
+    if (smsOtpEnabled && (!isTest || smsMockMode)) {
+      try {
+        await smsProvider.sendOtpSms({
+          mobile: challenge.canonicalMobile,
+          otp: challenge.otp,
+          expiryMinutes: "5",
+          dlTTemplateId: process.env.DLT_OTP_TEMPLATE_ID || "DLT_OTP"
+        });
+        deliveryChannel = smsMockMode ? "MSG91_SMS_MOCK" : "SMS";
+      } catch (smsErr) {
+        if (isProduction) {
+          return error(
+            res,
+            "SMS OTP delivery failed. Please try again later.",
+            503,
+            { code: "SMS_DELIVERY_FAILED" }
+          );
+        }
+        deliveryChannel = "LOCAL_DEV_PREVIEW";
+      }
+    } else if (isProduction && !smsConfigured) {
+      return error(
+        res,
+        "SMS gateway is not configured for live OTP delivery.",
+        503,
+        { code: "BLOCKED_EXTERNAL_ACCESS" }
+      );
+    } else if (smsConfigured && !isTest) {
       await notifications.sendNotification({
         channel: NotificationChannel.SMS,
         recipient: challenge.canonicalMobile,
-        templateKey: "APPOINTMENT_UPDATE",
-        variables: { referenceCode: "OTP", hospitalName: "CareSphere", status: "VERIFICATION" },
+        templateKey: "OTP_LOGIN",
+        variables: { otpCode: challenge.otp, expiryMinutes: "5" },
         dltTemplateId: process.env.DLT_OTP_TEMPLATE_ID || "DLT_OTP"
       });
       deliveryChannel = "SMS";
@@ -453,7 +491,7 @@ async function requestMobileOtp(req, res, next) {
       "AUTH_OTP",
       challenge.challengeId,
       req,
-      { maskedMobile: challenge.maskedMobile, deliveryChannel }
+      { maskedMobile: challenge.maskedMobile, deliveryChannel, smsOtpEnabled, smsMockMode }
     );
 
     const payload = {
@@ -461,7 +499,10 @@ async function requestMobileOtp(req, res, next) {
       maskedMobile: challenge.maskedMobile,
       expiresInSeconds: challenge.expiresInSeconds,
       deliveryChannel,
-      ...(!isProduction && deliveryChannel === "LOCAL_DEV_PREVIEW" ? { devOtpPreview: challenge.otp } : {})
+      ...((!isProduction && deliveryChannel === "LOCAL_DEV_PREVIEW") ||
+        (smsOtpEnabled && smsMockMode && !isProduction)
+        ? { devOtpPreview: challenge.otp }
+        : {})
     };
 
     return success(

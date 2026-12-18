@@ -11,7 +11,11 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || "caresphere-predictai-test-jw
 
 const app = require("../src/app");
 const { getPrisma, connectDatabase, disconnectDatabase } = require("../src/config/database");
-const { buildFeatureVector, analyzeSeriesCompleteness } = require("../src/predictai/forecasting/featureEngineering");
+const {
+  buildFeatureVector,
+  analyzeSeriesCompleteness,
+  generateDistrictDataQualityReport
+} = require("../src/predictai/forecasting/featureEngineering");
 const { evaluateAndSelectBestModel } = require("../src/predictai/forecasting/modelArena");
 const { runChronologicalForecast } = require("../src/predictai/forecasting/timeSeriesEngine");
 const { INSUFFICIENT_CURRENT_MESSAGE } = require("../src/predictai/forecasting/nowcastEngine");
@@ -124,7 +128,7 @@ test("ENGINE A (NOWCAST) + ENGINE B (FUTURE): honest refusal on annual data and 
     weeklyObs.map(o => ({ ...o, dateObj: new Date(o.date) })),
     "weekly"
   );
-  assert.equal(arena.evaluatedModels.length, 5);
+  assert.equal(arena.evaluatedModels.length, 6);
   assert.ok(arena.evaluatedModels.some(m => m.key === "RIDGE_SARX"));
   assert.ok(arena.evaluatedModels.some(m => m.key === "GBDT"));
 
@@ -232,7 +236,7 @@ test("DYNAMIC JSON DATASET INGESTION & AUTOMATIC MODEL RETRAINING PERSISTENCE ON
     assert.ok(malariaTrend.currentNowcast, "Trend must expose Engine A currentNowcast");
     assert.equal(malariaTrend.currentNowcast.reliable, true);
     assert.ok(malariaTrend.futurePrediction?.supportedHorizons?.length >= 1);
-    assert.ok(malariaTrend.modelComparison?.evaluatedModels?.length === 5);
+    assert.ok(malariaTrend.modelComparison?.evaluatedModels?.length === 6);
   } finally {
     await prisma.forecastOutput.deleteMany({
       where: { modelRun: { datasetSource: { title: "Unit Test Live Weekly JSON Disease Feed" } } }
@@ -248,5 +252,349 @@ test("DYNAMIC JSON DATASET INGESTION & AUTOMATIC MODEL RETRAINING PERSISTENCE ON
     });
     await new Promise(r => server.close(r));
     await disconnectDatabase();
+  }
+});
+
+test("MODEL EXPLAINABILITY: feature importance exposed for Ridge-SARX and GBDT in walk-forward evaluations", () => {
+  const monthlySeries = [];
+  for (let i = 0; i < 36; i += 1) {
+    const m = i % 12;
+    const monsoonBoost = (m >= 6 && m <= 9) ? 80 : 10;
+    monthlySeries.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)),
+      value: 20 + monsoonBoost + (i * 0.5),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10,
+      tempMeanC: 25 + (m >= 6 && m <= 9 ? 5 : 0)
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(monthlySeries, "monthly");
+  assert.ok(arena.evaluatedModels.length >= 3);
+
+  for (const ev of arena.evaluatedModels) {
+    if (ev.key === "SEASONAL_NAIVE") {
+      assert.ok(ev.featureImportance, "Seasonal-Naive must expose featureImportance");
+      assert.ok(Array.isArray(ev.featureImportance), "featureImportance must be an array");
+      if (ev.featureImportance.length > 0) {
+        for (const fi of ev.featureImportance) {
+          assert.equal(fi.method, "seasonal-lag-heuristic", `Feature ${fi.feature} must use seasonal-lag-heuristic method`);
+          assert.ok(Number.isFinite(fi.relativeImportancePct), `Feature ${fi.feature} must have relativeImportancePct`);
+        }
+      }
+    }
+    if (ev.key === "HOLT_WINTERS") {
+      assert.ok(ev.featureImportance, "Holt-Winters must expose featureImportance");
+      assert.ok(Array.isArray(ev.featureImportance), "featureImportance must be an array");
+      if (ev.featureImportance.length > 0) {
+        for (const fi of ev.featureImportance) {
+          assert.equal(fi.method, "component-weight-heuristic", `Feature ${fi.feature} must use component-weight-heuristic method`);
+          assert.ok(Number.isFinite(fi.relativeImportancePct), `Feature ${fi.feature} must have relativeImportancePct`);
+        }
+      }
+    }
+    if (ev.key === "RIDGE_SARX") {
+      assert.ok(ev.featureImportance, "Ridge-SARX must expose featureImportance");
+      assert.ok(Array.isArray(ev.featureImportance), "featureImportance must be an array");
+      if (ev.featureImportance.length > 0) {
+        const first = ev.featureImportance[0];
+        assert.ok(first.feature, "Feature must have a name");
+        assert.ok(Number.isFinite(first.relativeImportancePct), "Must have relativeImportancePct");
+        assert.ok(first.relativeImportancePct >= 0 && first.relativeImportancePct <= 100, "Percentage must be 0-100");
+      }
+    }
+    if (ev.key === "GBDT") {
+      assert.ok(ev.featureImportance, "GBDT must expose featureImportance");
+      assert.ok(Array.isArray(ev.featureImportance), "featureImportance must be an array");
+      if (ev.featureImportance.length > 0) {
+        const first = ev.featureImportance[0];
+        assert.ok(first.feature, "Feature must have a name");
+        assert.ok(Number.isFinite(first.relativeImportancePct), "Must have relativeImportancePct");
+      }
+    }
+    if (ev.key === "ENSEMBLE_WEIGHTED") {
+      assert.ok(ev.ensembleWeights, "Weighted ensemble must expose ensembleWeights");
+      assert.ok(Array.isArray(ev.ensembleWeights), "ensembleWeights must be an array");
+      if (ev.ensembleWeights.length > 0) {
+        const w = ev.ensembleWeights[0];
+        assert.ok(w.key, "Weight entry must have model key");
+        assert.ok(Number.isFinite(w.normalizedWeight), "Must have normalizedWeight");
+        assert.ok(w.normalizedWeight >= 0 && w.normalizedWeight <= 1, "Normalized weight must be 0-1");
+      }
+    }
+  }
+
+  // Full trained model also carries feature importance
+  assert.ok(arena.fullTrainedModel, "Full trained model must exist");
+  if (arena.fullTrainedModel.featureImportance) {
+    assert.ok(Array.isArray(arena.fullTrainedModel.featureImportance));
+  }
+});
+
+test("ENSEMBLE DIVERSITY: model disagreement quantified across walk-forward origins", () => {
+  const seasonalSeries = [];
+  for (let i = 0; i < 24; i += 1) {
+    const m = i % 12;
+    seasonalSeries.push({
+      date: new Date(Date.UTC(2024 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2024 + Math.floor(i / 12), m, 1)),
+      value: m >= 6 && m <= 9 ? 100 : 20,
+      precipMm: m >= 6 && m <= 9 ? 200 : 5
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(seasonalSeries, "monthly");
+  assert.ok(arena.ensembleDiversity, "ensembleDiversity must be present");
+  assert.ok(Array.isArray(arena.ensembleDiversity.perOrigin), "perOrigin diversity array required");
+  assert.ok(Number.isFinite(arena.ensembleDiversity.meanDiversity), "meanDiversity must be finite");
+  assert.ok(arena.ensembleDiversity.meanDiversity >= 0, "meanDiversity must be non-negative");
+  assert.ok(typeof arena.ensembleDiversity.interpretation === "string", "interpretation must be a string");
+});
+
+test("DISTRICT DATA QUALITY REPORT: coverage, completeness, missing district identification", () => {
+  const series = [
+    {
+      district: "Bengaluru Urban",
+      state: "Karnataka",
+      cadence: "monthly",
+      points: Array.from({ length: 12 }, (_, i) => ({ date: `2025-${String(i + 1).padStart(2, "0")}-01`, value: 10 + i })),
+      latestPeriod: "2025-12-01",
+      minDate: "2025-01-01",
+      maxDate: "2025-12-01",
+      hasWeatherFeatures: true
+    },
+    {
+      district: "Bengaluru Rural",
+      state: "Karnataka",
+      cadence: "monthly",
+      points: Array.from({ length: 6 }, (_, i) => ({ date: `2025-${String(i + 1).padStart(2, "0")}-01`, value: 5 + i })),
+      latestPeriod: "2025-06-01",
+      minDate: "2025-01-01",
+      maxDate: "2025-06-01",
+      hasWeatherFeatures: false
+    },
+    {
+      district: "BBMP",
+      state: "Karnataka",
+      cadence: "annual",
+      points: Array.from({ length: 4 }, (_, i) => ({ date: `2022-${i}-01-01`, value: 50 + i * 10 })),
+      latestPeriod: "2025-01-01",
+      minDate: "2022-01-01",
+      maxDate: "2025-01-01",
+      hasWeatherFeatures: true
+    }
+  ];
+
+  const report = generateDistrictDataQualityReport(series, ["Bengaluru Urban", "Bengaluru Rural", "BBMP", "Mysuru", "Mangaluru"]);
+
+  assert.ok(report.generatedAt, "Must have generatedAt timestamp");
+  assert.ok(report.summary, "Must have summary");
+  assert.equal(report.summary.totalExpectedDistricts, 5, "5 expected districts");
+  assert.equal(report.summary.coveredDistricts, 3, "3 covered districts");
+  assert.equal(report.summary.missingDistricts, 2, "2 missing districts (Mysuru, Mangaluru)");
+  assert.ok(report.summary.coveragePct > 0, "Coverage percentage must be positive");
+
+  assert.ok(report.districts, "Must have districts array");
+  assert.equal(report.districts.length, 3, "3 district entries");
+
+  // Bengaluru Urban: 12 points = ADEQUATE
+  const bengaluruUrban = report.districts.find(d => d.normalizedKey === "bangaluruurban");
+  assert.ok(bengaluruUrban, "Bengaluru Urban must be in report");
+  assert.equal(bengaluruUrban.adequacy, "ADEQUATE", "12 points = ADEQUATE");
+  assert.equal(bengaluruUrban.observationCount, 12);
+
+  // Bengaluru Rural: 6 points = LIMITED
+  const bengaluruRural = report.districts.find(d => d.normalizedKey === "bangalururural");
+  assert.ok(bengaluruRural, "Bengaluru Rural must be in report");
+  assert.equal(bengaluruRural.adequacy, "LIMITED", "6 points = LIMITED");
+
+  // BBMP: 4 points = LIMITED
+  const bbmp = report.districts.find(d => d.normalizedKey === "bbmp");
+  assert.ok(bbmp, "BBMP must be in report");
+  assert.equal(bbmp.adequacy, "LIMITED", "4 points = LIMITED");
+
+  // Missing districts
+  assert.equal(report.missingDistricts.length, 2, "Mysuru and Mangaluru missing");
+  const missingNames = report.missingDistricts.map(d => d.district);
+  assert.ok(missingNames.includes("Mysuru"), "Mysuru must be missing");
+  assert.ok(missingNames.includes("Mangaluru"), "Mangaluru must be missing");
+
+  // Recommendations present
+  assert.ok(Array.isArray(report.recommendations), "Recommendations must be an array");
+  assert.ok(report.recommendations.length >= 1, "At least one recommendation");
+  assert.ok(report.recommendations.some(r => r.includes("missing")), "Must mention missing districts");
+});
+
+test("DISTRICT DATA QUALITY REPORT: empty input handled gracefully", () => {
+  const report = generateDistrictDataQualityReport([], []);
+  assert.equal(report.summary.totalExpectedDistricts, 0);
+  assert.equal(report.summary.coveredDistricts, 0);
+  assert.equal(report.districts.length, 0);
+  assert.equal(report.missingDistricts.length, 0);
+  assert.ok(Array.isArray(report.recommendations));
+});
+
+test("DISTRICT DATA QUALITY REPORT: normalizeDistrictKey produces distinct keys for distinct districts", () => {
+  const { normalizeDistrictKey } = require("../src/predictai/forecasting/featureEngineering");
+  assert.notEqual(normalizeDistrictKey("Bengaluru Urban"), normalizeDistrictKey("Bengaluru Rural"));
+  assert.notEqual(normalizeDistrictKey("Bengaluru Urban"), normalizeDistrictKey("BBMP"));
+  assert.notEqual(normalizeDistrictKey("Bengaluru Rural"), normalizeDistrictKey("BBMP"));
+  // BBMP alone ≠ Bengaluru
+  assert.notEqual(normalizeDistrictKey("BBMP"), normalizeDistrictKey("Bengaluru"));
+  // FIXED: "Bengaluru (BBMP)" now preserves BBMP as distinguishing suffix → distinct from "Bengaluru"
+  assert.notEqual(normalizeDistrictKey("Bengaluru (BBMP)"), normalizeDistrictKey("Bengaluru"));
+  assert.equal(normalizeDistrictKey("Bengaluru (BBMP)"), "bangalurubbmp");
+  assert.equal(normalizeDistrictKey("Bengaluru"), "bangaluru");
+  assert.equal(normalizeDistrictKey("BBMP"), "bbmp");
+  assert.equal(normalizeDistrictKey("Bengaluru Urban"), "bangaluruurban");
+  assert.equal(normalizeDistrictKey("Bengaluru Rural"), "bangalururural");
+});
+
+test("DISTRICT DATA QUALITY REPORT: Bengaluru (BBMP) expected district does not collide with Bengaluru", () => {
+  const series = [
+    {
+      district: "Bengaluru",
+      state: "Karnataka",
+      cadence: "monthly",
+      points: Array.from({ length: 10 }, (_, i) => ({ date: `2025-${String(i + 1).padStart(2, "0")}-01`, value: 10 + i })),
+      latestPeriod: "2025-10-01",
+      minDate: "2025-01-01",
+      maxDate: "2025-10-01",
+      hasWeatherFeatures: true
+    }
+  ];
+
+  // Expected districts include both Bengaluru and Bengaluru (BBMP) — must not collide
+  const report = generateDistrictDataQualityReport(series, ["Bengaluru", "Bengaluru (BBMP)", "BBMP"]);
+
+  assert.equal(report.summary.totalExpectedDistricts, 3, "3 expected districts");
+  assert.equal(report.summary.coveredDistricts, 1, "Only Bengaluru covered");
+  assert.equal(report.summary.missingDistricts, 2, "Bengaluru (BBMP) and BBMP both missing");
+
+  // Bengaluru (BBMP) should be listed as missing — not falsely covered by Bengaluru data
+  const bbmpMissing = report.missingDistricts.find(d => d.district === "Bengaluru (BBMP)");
+  assert.ok(bbmpMissing, "Bengaluru (BBMP) must be listed as missing");
+  assert.equal(bbmpMissing.normalizedKey, "bangalurubbmp");
+
+  const bengaluruCovered = report.districts.find(d => d.normalizedKey === "bangaluru");
+  assert.ok(bengaluruCovered, "Bengaluru must be listed as covered");
+});
+
+test("MODEL EXPLAINABILITY: Ridge-SARX feature importance uses ridge-coefficient-magnitude method", () => {
+  const monthlySeries = [];
+  for (let i = 0; i < 36; i += 1) {
+    const m = i % 12;
+    const monsoonBoost = (m >= 6 && m <= 9) ? 80 : 10;
+    monthlySeries.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)),
+      value: 20 + monsoonBoost + (i * 0.5),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10,
+      tempMeanC: 25 + (m >= 6 && m <= 9 ? 5 : 0)
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(monthlySeries, "monthly");
+  const ridgeEval = arena.evaluatedModels.find(e => e.key === "RIDGE_SARX");
+  assert.ok(ridgeEval, "RIDGE_SARX evaluation must exist");
+
+  if (ridgeEval.featureImportance && ridgeEval.featureImportance.length > 0) {
+    for (const fi of ridgeEval.featureImportance) {
+      assert.equal(fi.method, "ridge-coefficient-magnitude", `Feature ${fi.feature} must use ridge-coefficient-magnitude method`);
+      assert.ok(Number.isFinite(fi.coefficient), `Feature ${fi.feature} must have coefficient`);
+      assert.ok(Number.isFinite(fi.absContribution), `Feature ${fi.feature} must have absContribution`);
+    }
+  }
+});
+
+test("MODEL EXPLAINABILITY: GBDT feature importance uses split-frequency-heuristic method", () => {
+  const monthlySeries = [];
+  for (let i = 0; i < 36; i += 1) {
+    const m = i % 12;
+    const monsoonBoost = (m >= 6 && m <= 9) ? 80 : 10;
+    monthlySeries.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)),
+      value: 20 + monsoonBoost + (i * 0.5),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10,
+      tempMeanC: 25 + (m >= 6 && m <= 9 ? 5 : 0)
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(monthlySeries, "monthly");
+  const gbdtEval = arena.evaluatedModels.find(e => e.key === "GBDT");
+  assert.ok(gbdtEval, "GBDT evaluation must exist");
+
+  if (gbdtEval.featureImportance && gbdtEval.featureImportance.length > 0) {
+    for (const fi of gbdtEval.featureImportance) {
+      assert.equal(fi.method, "split-frequency-heuristic", `Feature ${fi.feature} must use split-frequency-heuristic method`);
+      assert.ok(Number.isFinite(fi.splitCount), `Feature ${fi.feature} must have splitCount`);
+      assert.ok(Number.isFinite(fi.relativeImportancePct), `Feature ${fi.feature} must have relativeImportancePct`);
+    }
+  }
+});
+
+test("ENSEMBLE SAFEGUARD: ENSEMBLE and ENSEMBLE_WEIGHTED excluded from production model selection", () => {
+  const monthlySeries = [];
+  for (let i = 0; i < 36; i += 1) {
+    const m = i % 12;
+    const monsoonBoost = (m >= 6 && m <= 9) ? 80 : 10;
+    monthlySeries.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)),
+      value: 20 + monsoonBoost + (i * 0.5),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10,
+      tempMeanC: 25 + (m >= 6 && m <= 9 ? 5 : 0)
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(monthlySeries, "monthly");
+
+  // Winner must be an individual model, never an ensemble
+  assert.notEqual(arena.winnerKey, "ENSEMBLE", "ENSEMBLE must not be production winner");
+  assert.notEqual(arena.winnerKey, "ENSEMBLE_WEIGHTED", "ENSEMBLE_WEIGHTED must not be production winner");
+  assert.ok(["SEASONAL_NAIVE", "HOLT_WINTERS", "RIDGE_SARX", "GBDT"].includes(arena.winnerKey),
+    `Winner ${arena.winnerKey} must be an individual model`);
+
+  // Both ensembles must appear in evaluatedModels but not in validRanked
+  const ensembleKeys = arena.evaluatedModels.map(e => e.key);
+  assert.ok(ensembleKeys.includes("ENSEMBLE"), "ENSEMBLE must appear in evaluatedModels");
+  assert.ok(ensembleKeys.includes("ENSEMBLE_WEIGHTED"), "ENSEMBLE_WEIGHTED must appear in evaluatedModels");
+
+  // Ensemble entries must be flagged
+  const ensEntry = arena.evaluatedModels.find(e => e.key === "ENSEMBLE");
+  const weightedEnsEntry = arena.evaluatedModels.find(e => e.key === "ENSEMBLE_WEIGHTED");
+  assert.equal(ensEntry.isEnsemble, true, "ENSEMBLE must have isEnsemble flag");
+  assert.equal(weightedEnsEntry.isEnsemble, true, "ENSEMBLE_WEIGHTED must have isEnsemble flag");
+});
+
+test("ENSEMBLE SAFEGUARD: Inverse-RMSE weights are finite, normalized, and handle zero RMSE", () => {
+  const monthlySeries = [];
+  for (let i = 0; i < 36; i += 1) {
+    const m = i % 12;
+    const monsoonBoost = (m >= 6 && m <= 9) ? 80 : 10;
+    monthlySeries.push({
+      date: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)).toISOString(),
+      dateObj: new Date(Date.UTC(2023 + Math.floor(i / 12), m, 1)),
+      value: 20 + monsoonBoost + (i * 0.5),
+      precipMm: (m >= 6 && m <= 9) ? 180 : 10,
+      tempMeanC: 25 + (m >= 6 && m <= 9 ? 5 : 0)
+    });
+  }
+
+  const arena = evaluateAndSelectBestModel(monthlySeries, "monthly");
+  const weightedEval = arena.evaluatedModels.find(e => e.key === "ENSEMBLE_WEIGHTED");
+  assert.ok(weightedEval, "ENSEMBLE_WEIGHTED must exist");
+
+  if (weightedEval.ensembleWeights && weightedEval.ensembleWeights.length > 0) {
+    let weightSum = 0;
+    for (const w of weightedEval.ensembleWeights) {
+      assert.ok(Number.isFinite(w.weight), `Weight for ${w.key} must be finite`);
+      assert.ok(Number.isFinite(w.normalizedWeight), `Normalized weight for ${w.key} must be finite`);
+      assert.ok(w.normalizedWeight >= 0 && w.normalizedWeight <= 1, `Normalized weight for ${w.key} must be 0-1`);
+      weightSum += w.normalizedWeight;
+    }
+    // Weights should sum to approximately 1
+    assert.ok(Math.abs(weightSum - 1) < 0.01, `Weights must sum to 1, got ${weightSum}`);
   }
 });

@@ -24,11 +24,13 @@ function seasonPeriodForCadence(cadence) {
 }
 
 function normalizeDistrictKey(name = "") {
-  return String(name || "")
-    .toLowerCase()
+  const raw = String(name || "").toLowerCase().trim();
+  const hasBbmp = /\(bbmp\)/.test(raw);
+  const stripped = raw
     .replace(/\(bbmp\)/g, "")
     .replace(/bengaluru/g, "bangaluru")
     .replace(/[^a-z0-9]/g, "");
+  return hasBbmp ? `${stripped}bbmp` : stripped;
 }
 
 /**
@@ -218,6 +220,111 @@ function getDiseaseSeasonalPeriod(diseaseCategory, cadence) {
   return diseasePeriod && diseasePeriod > basePeriod ? diseasePeriod : basePeriod;
 }
 
+/**
+ * Generates a district-level data quality report from ingested disease surveillance series.
+ * Identifies covered districts, observation completeness, cadence distribution, data freshness,
+ * and districts with insufficient coverage for reliable forecasting.
+ *
+ * @param {Array} series - Array of surveillance series objects with district, cadence, points, latestPeriod
+ * @param {Array} expectedDistricts - Optional list of district names expected to have coverage
+ * @returns {Object} District data quality report
+ */
+function generateDistrictDataQualityReport(series = [], expectedDistricts = []) {
+  const districtMap = new Map();
+  const now = new Date();
+
+  for (const s of series) {
+    const district = String(s.district || "UNKNOWN").trim();
+    const key = normalizeDistrictKey(district);
+    if (!districtMap.has(key)) {
+      districtMap.set(key, {
+        district,
+        normalizedKey: key,
+        state: s.state || null,
+        cadences: new Set(),
+        observationCount: 0,
+        latestPeriod: null,
+        seriesCount: 0,
+        diseases: new Set(),
+        hasWeatherFeatures: false,
+        minDate: null,
+        maxDate: null
+      });
+    }
+    const entry = districtMap.get(key);
+    entry.seriesCount += 1;
+    entry.observationCount += (s.points && s.points.length) || 0;
+    entry.cadences.add(s.cadence || "unknown");
+    if (s.disease) entry.diseases.add(s.disease);
+    if (s.latestPeriod) {
+      const lp = new Date(s.latestPeriod);
+      if (!entry.latestPeriod || lp > new Date(entry.latestPeriod)) entry.latestPeriod = lp.toISOString().slice(0, 10);
+    }
+    if (s.minDate) {
+      const md = new Date(s.minDate);
+      if (!entry.minDate || md < new Date(entry.minDate)) entry.minDate = md.toISOString().slice(0, 10);
+    }
+    if (s.maxDate) {
+      const md = new Date(s.maxDate);
+      if (!entry.maxDate || md > new Date(entry.maxDate)) entry.maxDate = md.toISOString().slice(0, 10);
+    }
+    if (s.hasWeatherFeatures !== undefined) entry.hasWeatherFeatures = entry.hasWeatherFeatures || s.hasWeatherFeatures;
+  }
+
+  const districts = Array.from(districtMap.values()).map(entry => ({
+    ...entry,
+    cadences: Array.from(entry.cadences),
+    diseases: Array.from(entry.diseases),
+    daysSinceLatest: entry.latestPeriod
+      ? Math.max(0, Math.round((now.getTime() - new Date(entry.latestPeriod).getTime()) / 86400000))
+      : null,
+    adequacy: entry.observationCount >= 8
+      ? "ADEQUATE"
+      : entry.observationCount >= 4
+        ? "LIMITED"
+        : "INSUFFICIENT"
+  }));
+
+  const coveredDistrictKeys = new Set(districts.map(d => d.normalizedKey));
+  const missingDistricts = expectedDistricts
+    .filter(d => !coveredDistrictKeys.has(normalizeDistrictKey(d)))
+    .map(d => ({ district: d, normalizedKey: normalizeDistrictKey(d), observationCount: 0, adequacy: "MISSING" }));
+
+  const totalDistricts = districts.length + missingDistricts.length;
+  const adequateDistricts = districts.filter(d => d.adequacy === "ADEQUATE").length;
+  const limitedDistricts = districts.filter(d => d.adequacy === "LIMITED").length;
+  const insufficientDistricts = districts.filter(d => d.adequacy === "INSUFFICIENT").length;
+
+  return {
+    generatedAt: now.toISOString(),
+    summary: {
+      totalExpectedDistricts: totalDistricts,
+      coveredDistricts: districts.length,
+      missingDistricts: missingDistricts.length,
+      adequateCoverage: adequateDistricts,
+      limitedCoverage: limitedDistricts,
+      insufficientCoverage: insufficientDistricts,
+      coveragePct: totalDistricts > 0 ? Number(((districts.length / totalDistricts) * 100).toFixed(1)) : 0
+    },
+    districts: districts.sort((a, b) => b.observationCount - a.observationCount),
+    missingDistricts,
+    recommendations: [
+      missingDistricts.length > 0
+        ? `Ingest surveillance data for ${missingDistricts.length} missing district(s): ${missingDistricts.map(d => d.district).join(", ")}.`
+        : "All expected districts have at least some surveillance coverage.",
+      insufficientDistricts > 0
+        ? `${insufficientDistricts} district(s) have fewer than 4 observations — insufficient for reliable forecasting.`
+        : "All covered districts have at least minimal observation depth.",
+      limitedDistricts > 0
+        ? `${limitedDistricts} district(s) have 4–7 observations — consider augmenting before production forecasts.`
+        : "No districts in limited coverage range.",
+      districts.some(d => !d.hasWeatherFeatures)
+        ? "Some districts lack weather covariates; forecasts rely on temporal patterns only."
+        : "Weather covariates available across all covered districts."
+    ]
+  };
+}
+
 module.exports = {
   seasonPeriodForCadence,
   normalizeDistrictKey,
@@ -225,6 +332,7 @@ module.exports = {
   loadVerifiedDistrictCovariates,
   buildFeatureVector,
   analyzeSeriesCompleteness,
+  generateDistrictDataQualityReport,
   DISEASE_SEASONAL_PERIODS,
   getDiseaseSeasonalPeriod
 };

@@ -117,6 +117,24 @@
   color: #991B1B;
 }
 
+.predictai-tag.is-calibrated {
+  background: var(--cs-success-bg, #ECFDF5);
+  border-color: var(--cs-success-border, rgba(16, 185, 129, 0.35));
+  color: #065F46;
+}
+
+.predictai-tag.is-wide {
+  background: var(--cs-warning-bg, #FFFBEB);
+  border-color: var(--cs-warning-border, rgba(245, 158, 11, 0.35));
+  color: #92400E;
+}
+
+.predictai-tag.is-uncertain {
+  background: var(--cs-danger-bg, #FEF2F2);
+  border-color: var(--cs-danger-border, rgba(239, 68, 68, 0.35));
+  color: #991B1B;
+}
+
 .predictai-disclaimer {
   padding: 14px 16px;
   border: 1px solid var(--cs-warning-border, rgba(245, 158, 11, 0.35));
@@ -432,6 +450,21 @@ html[data-theme="dark"] .predictai-tag.is-public {
 html[data-theme="dark"] .predictai-tag.is-forecast {
   background: rgba(139, 92, 246, 0.16);
   color: #DDD6FE;
+}
+
+html[data-theme="dark"] .predictai-tag.is-calibrated {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6EE7B7;
+}
+
+html[data-theme="dark"] .predictai-tag.is-wide {
+  background: rgba(245, 158, 11, 0.14);
+  color: #FDE68A;
+}
+
+html[data-theme="dark"] .predictai-tag.is-uncertain {
+  background: rgba(239, 68, 68, 0.16);
+  color: #FCA5A5;
 }
 
 .predictai-tab-btn:focus-visible,

@@ -95,6 +95,10 @@ function fitPredictSeasonalNaive(trainObs, cadence) {
   return {
     modelName: seasonLen > 1 && vals.length >= seasonLen ? "Seasonal-Naive" : "Persistence-Naive",
     family: "BASELINE",
+    featureImportance: [
+      { feature: "lagSeason", splitCount: 1, relativeImportancePct: 100.0, method: "seasonal-lag-heuristic" },
+      { feature: "level_trend", splitCount: 0, relativeImportancePct: 0.0, method: "seasonal-lag-heuristic" }
+    ],
     predictHorizon(horizonSteps) {
       const out = [];
       for (let h = 1; h <= horizonSteps; h += 1) {
@@ -151,6 +155,11 @@ function fitPredictHoltWinters(trainObs, cadence) {
   return {
     modelName: useSeason ? "Holt-Winters Additive Damped" : "Damped Exponential Smoothing",
     family: "EXPONENTIAL_SMOOTHING",
+    featureImportance: [
+      { feature: "level", splitCount: 1, relativeImportancePct: useSeason ? 50.0 : 70.0, method: "component-weight-heuristic" },
+      { feature: "trend", splitCount: 1, relativeImportancePct: useSeason ? 30.0 : 30.0, method: "component-weight-heuristic" },
+      { feature: "seasonal", splitCount: useSeason ? 1 : 0, relativeImportancePct: useSeason ? 20.0 : 0.0, method: "component-weight-heuristic" }
+    ],
     predictHorizon(horizonSteps) {
       const out = [];
       let dampedAccum = 0;
@@ -260,13 +269,28 @@ function fitPredictRidgeSarx(trainObs, cadence, diseaseCategory = null) {
     }
   }
   for (let j = 1; j < pDim; j += 1) XtX[j][j] += lambda;
-  const weights = rawRows.length >= 2 ? solveLinearSystem(XtX, Xty) : [0.5, 0.5];
+      const weights = rawRows.length >= 2 ? solveLinearSystem(XtX, Xty) : [0.5, 0.5];
+
+  // Build feature importance from absolute normalized ridge coefficients
+  const featureNames = buildRidgeFeatureNames(n, useWeather);
+  const coefficientImportance = weights.map((w, idx) => ({
+    feature: featureNames[idx] || `coef_${idx}`,
+    coefficient: Number(w.toFixed(4)),
+    absContribution: Math.abs(w),
+    method: "ridge-coefficient-magnitude"
+  })).sort((a, b) => b.absContribution - a.absContribution);
+
+  const totalAbs = coefficientImportance.reduce((s, c) => s + c.absContribution, 0) || 1;
+  coefficientImportance.forEach(c => {
+    c.relativeImportancePct = Number(((c.absContribution / totalAbs) * 100).toFixed(1));
+  });
 
   return {
     modelName: useWeather ? "Ridge-SARX (AR+Seasonal+Weather)" : "Ridge-ARX Autoregressive",
     family: "AUTOREGRESSIVE_ML",
     weights,
     useWeather,
+    featureImportance: coefficientImportance,
     predictHorizon(horizonSteps, futureCovariates = []) {
       const sim = trainObs.map(o => ({ ...o }));
       const out = [];
@@ -383,10 +407,27 @@ function fitPredictGbdt(trainObs, cadence, diseaseCategory = null) {
     return Math.max(0, Number(val.toFixed(2)));
   }
 
+  // GBDT feature importance: frequency of each feature as a split key across all trees
+  const gbdtFeatureCounts = {};
+  GBDT_KEYS.forEach(k => { gbdtFeatureCounts[k] = 0; });
+  for (const tr of trees) {
+    if (gbdtFeatureCounts[tr.key] !== undefined) gbdtFeatureCounts[tr.key] += 1;
+  }
+  const gbdtTotalSplits = trees.length || 1;
+  const gbdtFeatureImportance = Object.entries(gbdtFeatureCounts)
+    .map(([feature, count]) => ({
+      feature,
+      splitCount: count,
+      method: "split-frequency-heuristic",
+      relativeImportancePct: Number(((count / gbdtTotalSplits) * 100).toFixed(1))
+    }))
+    .sort((a, b) => b.splitCount - a.splitCount);
+
   return {
     modelName: "Gradient Boosted Trees (GBDT)",
     family: "TREE_ENSEMBLE_ML",
     treesCount: trees.length,
+    featureImportance: gbdtFeatureImportance,
     predictHorizon(horizonSteps, futureCovariates = []) {
       const sim = trainObs.map(o => ({ ...o }));
       const out = [];
@@ -407,6 +448,22 @@ function fitPredictGbdt(trainObs, cadence, diseaseCategory = null) {
       return out;
     }
   };
+}
+
+/**
+ * Builds human-readable feature names for the Ridge-SARX design matrix,
+ * matching the column order produced by `vectorForFeat()` in fitPredictRidgeSarx.
+ */
+function buildRidgeFeatureNames(n, useWeather) {
+  const minLagStart = n >= 8 ? 3 : 1;
+  const names = ["intercept", "lag1", "rollingMean3"];
+  if (n >= 8) {
+    names.push("lag2", "lagSeason", "sinSeason", "cosSeason");
+  }
+  if (useWeather) {
+    names.push("precipMm_norm", "tempMeanC_norm");
+  }
+  return names;
 }
 
 function advanceSimpleDate(dateObj, cadence, steps = 1) {
@@ -482,6 +539,9 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
       perOriginPreds[oi][ci] = pVal;
     }
 
+    // Capture feature importance from the last walk-forward origin's trained model
+    const lastModel = cand.fit(sortedObs.slice(0, sampledOrigins[sampledOrigins.length - 1] || sortedObs.length), cadence, diseaseCategory);
+
     // Empirical 80% error quantile from walk-forward residuals
     const sortedAbs = absErrs.slice().sort((a, b) => a - b);
     const q80 = sortedAbs.length ? sortedAbs[Math.min(sortedAbs.length - 1, Math.floor(sortedAbs.length * 0.8))] : 0;
@@ -500,14 +560,15 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
       modelName: cand.label,
       walkForwardOrigins: sampledOrigins.length,
       residualQuantile80: Number(q80.toFixed(2)),
+      featureImportance: lastModel.featureImportance || null,
       ...metrics
     });
   }
 
   // =====================================================================
-  // Ensemble: inverse-RMSE weighted combination of walk-forward predictions
+  // Ensemble: simple arithmetic mean of walk-forward predictions across non-baseline models
   // Validated on the same chronological holdout origins — never random-split.
-  // Simple average used when fewer than 2 non-baseline models have finite RMSE.
+  // Used as benchmark comparison only; excluded from production model selection.
   // =====================================================================
   const ensemblePreds = perOriginPreds.map(preds => {
     const valid = preds.filter(p => Number.isFinite(p) && p >= 0);
@@ -536,10 +597,71 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
     isEnsemble: true
   });
 
+  // =====================================================================
+  // Weighted Ensemble (Inverse-RMSE): benchmark comparison only — excluded from production selection
+  // Weights derived from each non-baseline model's walk-forward RMSE; lower RMSE = higher weight.
+  // Diversity = standard deviation of model predictions at each origin (disagreement measure).
+  // =====================================================================
+  const nonEnsembleEvals = evaluations.filter(e => e.key !== "ENSEMBLE" && e.rmse !== null);
+  const invRmseWeights = nonEnsembleEvals.length > 0
+    ? nonEnsembleEvals.map(e => ({ key: e.key, weight: e.rmse > 0 ? 1 / e.rmse : 1 }))
+    : [];
+  const weightSum = invRmseWeights.reduce((s, w) => s + w.weight, 0) || 1;
+  invRmseWeights.forEach(w => { w.normalizedWeight = Number((w.weight / weightSum).toFixed(4)); });
+
+  const weightedEnsemblePreds = perOriginPreds.map(preds => {
+    const validIdx = preds.map((p, i) => ({ p, i })).filter(({ p }) => Number.isFinite(p) && p >= 0);
+    if (validIdx.length === 0) return 0;
+    let weightedSum = 0;
+    let weightUsed = 0;
+    for (const { p, i } of validIdx) {
+      const wEntry = invRmseWeights.find(w => candidates[i]?.key === w.key);
+      const w = wEntry ? wEntry.normalizedWeight : 1 / validIdx.length;
+      weightedSum += p * w;
+      weightUsed += w;
+    }
+    return weightUsed > 0 ? Number((weightedSum / weightUsed).toFixed(2)) : 0;
+  });
+
+  const weightedAbsErrs = perOriginActuals.map((a, i) => Math.abs(a - weightedEnsemblePreds[i]));
+  const sortedWeightedAbs = weightedAbsErrs.slice().sort((a, b) => a - b);
+  const weightedQ80 = sortedWeightedAbs.length ? sortedWeightedAbs[Math.min(sortedWeightedAbs.length - 1, Math.floor(sortedWeightedAbs.length * 0.8))] : 0;
+  const weightedLowers = weightedEnsemblePreds.map(p => Math.max(0, Number((p - weightedQ80).toFixed(2))));
+  const weightedUppers = weightedEnsemblePreds.map(p => Number((p + weightedQ80).toFixed(2)));
+  const weightedEnsMetrics = computeMetrics(
+    perOriginActuals,
+    weightedEnsemblePreds,
+    weightedLowers,
+    weightedUppers,
+    sortedObs.slice(0, sampledOrigins[0] || n).map(o => Number(o.value) || 0)
+  );
+
+  evaluations.push({
+    key: "ENSEMBLE_WEIGHTED",
+    modelName: "Walk-Forward Ensemble (Inverse-RMSE Weighted)",
+    walkForwardOrigins: sampledOrigins.length,
+    residualQuantile80: Number(weightedQ80.toFixed(2)),
+    ensembleWeights: invRmseWeights,
+    ...weightedEnsMetrics,
+    isEnsemble: true
+  });
+
+  // Ensemble diversity: std dev of model predictions at each origin (disagreement measure)
+  const ensembleDiversity = perOriginPreds.map(preds => {
+    const valid = preds.filter(p => Number.isFinite(p) && p >= 0);
+    if (valid.length < 2) return 0;
+    const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
+    const variance = valid.reduce((s, v) => s + (v - mean) ** 2, 0) / valid.length;
+    return Number(Math.sqrt(variance).toFixed(3));
+  });
+  const meanDiversity = ensembleDiversity.length
+    ? Number((ensembleDiversity.reduce((a, b) => a + b, 0) / ensembleDiversity.length).toFixed(3))
+    : 0;
+
   const baselineEval = evaluations.find(e => e.key === "SEASONAL_NAIVE") || evaluations[0];
   // Select lowest walk-forward RMSE among individual models only (ensemble is a benchmark comparison)
   const validRanked = evaluations
-    .filter(e => e.rmse !== null && e.key !== "ENSEMBLE")
+    .filter(e => e.rmse !== null && e.key !== "ENSEMBLE" && e.key !== "ENSEMBLE_WEIGHTED")
     .slice()
     .sort((a, b) => {
       if (Math.abs(a.rmse - b.rmse) > 1e-6) return a.rmse - b.rmse;
@@ -547,7 +669,7 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
     });
   const winnerEval = validRanked[0] || baselineEval;
   const winnerDef = candidates.find(c => c.key === winnerEval.key) || candidates[0];
-  const fullTrainedModel = winnerDef.fit(sortedObs, cadence);
+  const fullTrainedModel = winnerDef.fit(sortedObs, cadence, diseaseCategory);
 
   const beatsBaseline = baselineEval?.rmse !== null && winnerEval?.rmse !== null
     ? winnerEval.rmse <= baselineEval.rmse && winnerEval.key !== "SEASONAL_NAIVE"
@@ -580,8 +702,46 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
       coverage: e.calibrationCoverage,
       assessment: assessCalibration(e.calibrationCoverage).status
     })),
-    intervalNotGuarantee: "The 80% prediction interval is an empirical uncertainty band from walk-forward residuals, not a guaranteed range. Future observations may fall outside it."
+    intervalNotGuarantee: "The 80% prediction interval is an empirical uncertainty band from walk-forward residuals, not a guaranteed range. Future observations may fall outside it.",
+    intervalWidthStats: null,
+    calibrationDeviation: winnerEval?.calibrationCoverage !== null
+      ? Number(Math.abs(winnerEval.calibrationCoverage - 0.80).toFixed(3))
+      : null,
+    sharpnessAssessment: null
   };
+
+  // Interval width statistics from the winner's walk-forward intervals
+  if (winnerEval && winnerEval.calibrationCoverage !== null) {
+    const q = winnerEval.residualQuantile80 || 0;
+    const meanPred = perOriginActuals.length > 0
+      ? perOriginActuals.reduce((a, b) => a + b, 0) / perOriginActuals.length
+      : 0;
+    const widthRelToVal = meanPred > 0 ? Number(((2 * q) / meanPred) * 100).toFixed(1) : null;
+    calibrationSummary.intervalWidthStats = {
+      meanHalfWidth: Number(q.toFixed(2)),
+      meanFullWidth: Number((2 * q).toFixed(2)),
+      widthRelativeToMeanValuePct: widthRelToVal,
+      interpretation: widthRelToVal !== null
+        ? widthRelToVal > 50
+          ? "Intervals are wide relative to typical values — high uncertainty."
+          : widthRelToVal > 20
+            ? "Intervals are moderately wide — meaningful uncertainty band."
+            : "Intervals are relatively narrow — tighter uncertainty band."
+        : "Cannot compute relative width (no meaningful value baseline)."
+    };
+
+    const coverage = winnerEval.calibrationCoverage;
+    const dev = Math.abs(coverage - 0.80);
+    if (coverage >= 0.70 && coverage <= 0.90 && widthRelToVal !== null && widthRelToVal <= 50) {
+      calibrationSummary.sharpnessAssessment = "WELL_CALIBRATED_AND_SHARP";
+    } else if (coverage >= 0.70 && coverage <= 0.90) {
+      calibrationSummary.sharpnessAssessment = "WELL_CALIBRATED_BUT_WIDE";
+    } else if (coverage < 0.70) {
+      calibrationSummary.sharpnessAssessment = "UNDERCOVERED_NARROW";
+    } else {
+      calibrationSummary.sharpnessAssessment = "OVERCOVERED_WIDE";
+    }
+  }
 
   // Annotate each evaluation with its calibration assessment
   for (const ev of evaluations) {
@@ -596,6 +756,17 @@ function evaluateAndSelectBestModel(sortedObs, cadence, diseaseCategory = null) 
     beatsBaseline,
     isBaselineWinner,
     residualQuantile80: winnerEval.residualQuantile80 || 0,
+    ensembleDiversity: {
+      perOrigin: ensembleDiversity,
+      meanDiversity,
+      interpretation: meanDiversity > 0
+        ? meanDiversity > 20
+          ? "High model disagreement — forecasts vary significantly across candidate models."
+          : meanDiversity > 5
+            ? "Moderate model disagreement — ensemble spread is meaningful."
+            : "Low model disagreement — models largely agree."
+        : "Insufficient models for diversity assessment."
+    },
     calibrationSummary,
     validationWindow: sampledOrigins.length ? {
       trainStart: sortedObs[0].dateObj.toISOString().slice(0, 10),

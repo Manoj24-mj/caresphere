@@ -24,6 +24,13 @@ const TEMPLATE_SCHEMAS = Object.freeze({
       `CareSphere: Appointment ${referenceCode} at ${hospitalName} is now ${status}. Check portal for details.`,
     renderEmailSubject: ({ referenceCode }) => `CareSphere Appointment Update (${referenceCode})`
   },
+  OTP_LOGIN: {
+    dltRequired: true,
+    requiredFields: ["otpCode", "expiryMinutes"],
+    renderSms: ({ otpCode, expiryMinutes }) =>
+      `CareSphere: Your verification code is ${otpCode}. It expires in ${expiryMinutes} minutes. Do not share this code with anyone.`,
+    renderEmailSubject: ({ otpCode }) => `CareSphere Verification Code (${otpCode})`
+  },
   EMERGENCY_DISPATCH_ACK: {
     dltRequired: true,
     requiredFields: ["requestCode", "status"],
