@@ -47,7 +47,7 @@ CareSphere consolidates hospital availability, 6-category bed counts, doctor dir
 ## 5. Database & Prisma Status
 
 - **Schema:** Normalized PostgreSQL architecture with **29 Prisma models** and **9 enums** (`City`-keyed around active node `bengaluru` plus `5` upcoming placeholders) across `3` applied migrations (`20261118174229_init`, `20261202165023_add_user_app_preferences`, `20261205083633_add_phase15_security_privacy`).
-- **Prisma Security Advisories (`prisma@6.19.3`):** `4 high` transitive CLI advisories under `prisma` → `@prisma/config` (`deepmerge-ts <8.0.0`, `effect <=3.22.0`). Zero direct runtime package advisories; remediation requires a dedicated major Prisma upgrade on an isolated branch (`docs/PRISMA_SECURITY_ADVISORY_REMEDIATION.md`).
+- **Prisma Security Advisories (`prisma@6.19.3`):** RESOLVED via npm overrides — 0 vulnerabilities. `deepmerge-ts@8.0.2` and `effect@3.22.6` forced through `@prisma/config@6.19.3` → `prisma@6.19.3`. Zero direct runtime package advisories. No major Prisma upgrade required.
 
 ---
 

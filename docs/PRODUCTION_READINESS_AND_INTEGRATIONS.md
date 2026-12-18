@@ -56,12 +56,12 @@ Required production environment variables (see backend startup checks in `backen
   - Patient-only ownership + time-limited scoped clinician grants for Medical Vault & appointment requests
   - Staff RBAC for hospital bed, blood bank, and pharmacy inventory updates
   - Shared OTP & registration-token storage (`backend/src/services/otpService.js`): uses `RedisRespClient` (`SET EX`, `GET`, atomic `MULTI/GET/DEL/EXEC`) for OTP challenges (5 min TTL) and single-use `registrationToken` JTIs (15 min TTL) when `REDIS_URL` is configured, and fails closed (`503 OTP_STORAGE_UNAVAILABLE`) in `NODE_ENV=production` without silent fallback to process memory; non-production dev/test uses bounded in-memory storage when `REDIS_URL` is absent. Provisioning a shared TLS Redis instance (`rediss://`) remains an infrastructure requirement for production multi-instance deployments.
-- **Known dependency scan finding (`npm audit` in `backend/`):**
-  - `4 high` transitive advisories tied exclusively to the development/migration CLI dependency `prisma` (`>=6.13.0-dev.1`, devDependency `"^6.4.1"`):
-    - `prisma` -> `@prisma/config` -> `deepmerge-ts` (`<8.0.0`, `GHSA-ggr8-5vv4-36mx`, stack exhaustion)
-    - `prisma` -> `@prisma/config` -> `effect` (`<=3.22.0`, `GHSA-7589-6fvf-x4pw`, ReDoS)
+- **Resolved dependency scan finding (`npm audit` in `backend/`):**
+  - `0` vulnerabilities after remediation. Previously `4 high` transitive advisories tied exclusively to the development/migration CLI dependency `prisma` (`>=6.13.0-dev.1`, devDependency `"^6.4.1"`):
+    - `prisma` -> `@prisma/config` -> `deepmerge-ts` (`<8.0.0`, `GHSA-ggr8-5vv4-36mx`, stack exhaustion) — FIXED via override to `8.0.2`
+    - `prisma` -> `@prisma/config` -> `effect` (`<=3.22.0`, `GHSA-7589-6fvf-x4pw`, ReDoS) — FIXED via override to `3.22.6`
+  - Remediation applied via `overrides` in `backend/package.json` forcing patched versions while keeping `prisma@6.19.3` and `@prisma/client@6.19.3` unchanged. All 118 backend tests pass. `npm audit` reports 0 vulnerabilities.
   - Scope: `prisma` is a CLI/devDependency tool (`npx prisma ...`) and is not loaded at runtime by `src/server.js`. Direct Express runtime dependencies (`@prisma/client`, `express`, `helmet`, `jsonwebtoken`, `bcryptjs`, `cors`, `dotenv`, `morgan`) reported zero advisories.
-  - Remediation path: Resolving via npm requires a breaking major Prisma upgrade (`7.x`/`8.x`) alongside lockfile/client validation, so the advisories remain unresolved under the `6.x` compatibility freeze and should be scheduled as a dedicated major upgrade milestone before production launch.
 
 ---
 

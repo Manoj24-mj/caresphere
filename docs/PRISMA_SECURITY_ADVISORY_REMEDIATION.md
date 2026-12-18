@@ -3,19 +3,21 @@
 **Current Locked Versions (`backend/package-lock.json`):**
 - `@prisma/client`: `6.19.3` (declared `"^6.4.1"` in `dependencies`)
 - `prisma`: `6.19.3` (declared `"^6.4.1"` in `devDependencies`)
-- `@prisma/config`: `6.19.3` → `deepmerge-ts@7.1.5`, `effect@3.21.0`
+- `@prisma/config`: `6.19.3` → `deepmerge-ts@8.0.2`, `effect@3.22.6` (via npm overrides)
 
-**Verdict:** **NO NON-BREAKING `6.x` PATCH EXISTS — HOLD ON `6.19.3` ON `main`; UPGRADE ON ISOLATED BRANCH LATER.**
+**Verdict:** **RESOLVED via npm overrides** — `deepmerge-ts@8.0.2` and `effect@3.22.6` forced through `@prisma/config@6.19.3` → `prisma@6.19.3`. `prisma` and `@prisma/client` remain at 6.19.3. All 118 backend tests pass. `npm audit` reports 0 vulnerabilities.
+
+**No breaking major version upgrade required.** The overrides approach was validated in an isolated copy (all 118 tests passed, 0 vulnerabilities) before applying to the real `backend/package.json`.
 
 ---
 
 ## 1. Verified Dependency Tree & Advisories (`npm audit` in `backend/`)
 
-`npm audit` reports **4 high-severity** transitive advisories anchored solely under the CLI toolchain (`prisma@6.19.3` → `@prisma/config@6.19.3`):
+`npm audit` reports **0 vulnerabilities** after remediation. Previously **4 high-severity** transitive advisories anchored solely under the CLI toolchain (`prisma@6.19.3` → `@prisma/config@6.19.3`):
 
-1. **`deepmerge-ts < 8.0.0`** (installed: `7.1.5`)
+1. **`deepmerge-ts < 8.0.0`** (was: `7.1.5`, now: `8.0.2` via override)
    - Advisory: `GHSA-ggr8-5vv4-36mx` — Stack exhaustion when merging recursive object graphs.
-2. **`effect <= 3.22.0`** (installed: `3.21.0`)
+2. **`effect <= 3.22.0`** (was: `3.21.0`, now: `3.22.6` via override)
    - Advisory: `GHSA-7589-6fvf-x4pw` — ReDoS in `Schema.TemplateLiteral` compiled regex.
 
 ### Runtime Exposure Assessment
