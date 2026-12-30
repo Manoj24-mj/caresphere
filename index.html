@@ -17,6 +17,7 @@
   <script src="assets/caresphere-guide.js"></script>
   <script src="assets/caresphere-chatbot.js"></script>
   <script src="assets/caresphere-api.js"></script>
+  <script src="assets/caresphere-phone.js"></script>
   <script src="assets/predictai-core.js"></script>
   <script src="assets/predictai.js"></script>
   <script src="assets/localization.js" defer></script>
@@ -1487,7 +1488,7 @@
         {id:"dateOfBirth",label:"Date of birth",type:"date",required:true},
         {id:"age",label:"Age",type:"age"},
         {id:"gender",label:"Gender",type:"select",required:true,options:["Female","Male","Non-binary"]},
-        {id:"mobile",label:"Mobile number",type:"tel",required:true,placeholder:"+91 98765 43210",hint:"Enter a 10-digit mobile number.",maxlength:"10",pattern:"[0-9]{10}"},
+        {id:"mobile",label:"Mobile number",type:"tel",required:true,placeholder:"+91 98765 43210",hint:"Enter a 10-digit Indian mobile number, or include +91 / 91 country code.",inputmode:"tel"},
         {id:"email",label:"Email address",type:"email",required:true,placeholder:"you@example.com"},
         {id:"language",label:"Preferred language",type:"select",required:true,options:["English","Kannada","Hindi","Other supported language"]}
       ]},
@@ -1526,7 +1527,7 @@
       ],additional:[
         {id:"emergencyName",label:"Emergency contact name",type:"text",required:true},
         {id:"emergencyRelationship",label:"Relationship",type:"select",required:true,options:["Parent","Partner / spouse","Sibling","Child","Friend","Other"]},
-        {id:"emergencyPhone",label:"Emergency contact phone",type:"tel",required:true,placeholder:"+91 98765 43210",maxlength:"10",pattern:"[0-9]{10}"},
+        {id:"emergencyPhone",label:"Emergency contact phone",type:"tel",required:true,placeholder:"+91 98765 43210",hint:"10 digits, or include +91 / 91 country code.",inputmode:"tel"},
         {id:"hasInsurance",label:"Do you have health insurance?",type:"select",options:["No","Yes"]},
         {id:"insuranceProvider",label:"Insurance provider",type:"text",conditional:["hasInsurance","Yes"]},
         {id:"policyNumber",label:"Policy number",type:"text",conditional:["hasInsurance","Yes"]},
@@ -1616,7 +1617,7 @@
         {id:"department",label:"Department",type:"text"},
         {id:"bloodBankAddress",label:"Blood bank location",type:"textarea",full:true},
         {id:"operatingHours",label:"Operating hours",type:"text"},
-        {id:"emergencyPhone",label:"Emergency contact",type:"tel",maxlength:"10",pattern:"[0-9]{10}"},
+        {id:"emergencyPhone",label:"Emergency contact",type:"tel",placeholder:"+91 98765 43210",hint:"10 digits, or include +91 / 91 country code.",inputmode:"tel"},
         {id:"bloodInventory",label:"Inventory categories to manage (available only after authorization)",type:"checkboxes",options:["A+","A−","B+","B−","AB+","AB−","O+","O−"],full:true},
         ...UNIVERSAL_ACCOUNT_PASSWORD_FIELDS,
         {id:"verificationNote",type:"verification",text:"This registration only requests access. Blood stock updates remain unavailable until staff and facility authorization are verified."}
@@ -3771,7 +3772,7 @@
               </label>
               <label class="field full" for="otpMobileInput">
                 <span>Mobile number <span class="required-star" aria-hidden="true">*</span></span>
-                <input class="field-control" id="otpMobileInput" name="mobile" type="tel" required placeholder="+91 98450 12345" value="${escapeHtml(wizard.values.mobile || "")}" autocomplete="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}">
+                <input class="field-control" id="otpMobileInput" name="mobile" type="tel" required placeholder="+91 98450 12345" value="${escapeHtml(wizard.values.mobile || "")}" autocomplete="tel" inputmode="tel">
               </label>
               <label class="field full" for="otpEmailInput">
                 <span>Email Address <span class="required-star" aria-hidden="true">*</span></span>
@@ -4139,18 +4140,23 @@
       captureWizardValues();
       for (const control of form.querySelectorAll("input,select,textarea")) {
         if (control.type === "file" || control.disabled || control.closest(".conditional-fields[hidden]")) continue;
-        const invalidPhone = control.type === "tel" && control.value.trim() && !/^[0-9]{10}$/.test(control.value.trim());
+        const phoneValidation = control.type === "tel" ? window.CareSpherePhone?.normalizeIndianMobile(control.value) : null;
+        const invalidPhone = control.type === "tel" && control.value.trim() && (!phoneValidation || !phoneValidation.valid);
         const emailValidation = control.type === "email" ? normalizeAndValidateRegistrationEmail(control.value) : null;
         const pwdValidation = control.name === "password" ? evaluateRegistrationPassword(control.value) : null;
         if (control.type === "email" && emailValidation?.valid) {
           control.value = emailValidation.normalized;
           wizard.values[control.name] = emailValidation.normalized;
         }
+        if (control.type === "tel" && phoneValidation?.valid) {
+          control.value = phoneValidation.canonical;
+          wizard.values[control.name] = phoneValidation.canonical;
+        }
         if (!control.checkValidity() || invalidPhone || (emailValidation && !emailValidation.valid) || (pwdValidation && !pwdValidation.valid)) {
           error.textContent = control.validity.valueMissing ? `${control.labels?.[0]?.innerText || "This field"} is required.` :
             control.name === "password" ? (pwdValidation?.message || "Password does not meet complexity requirements.") :
             control.type === "email" ? (emailValidation?.message || "Please enter a valid email address (e.g. name@gmail.com).") :
-            control.type === "tel" ? "Please enter a valid 10-digit phone number." :
+            control.type === "tel" ? (phoneValidation?.reason || "Please enter a valid Indian mobile number.") :
             control.name.toLowerCase().includes("pin") ? "Please enter a valid 6-digit PIN code." : (control.validationMessage || "Please check this field.");
           control.reportValidity();
           return;
@@ -4708,21 +4714,31 @@
       }
     });
 
-    // Sanitize tel inputs: digits only, max 10
+    // Sanitize tel inputs: allow an optional +91 country code while preserving digits.
     document.addEventListener("input", event => {
-      if (event.target.type === "tel") {
-        const val = String(event.target.value || "").replace(/\D/g, "").slice(0, 10);
-        if (event.target.value !== val) event.target.value = val;
+      if (event.target.type !== "tel") return;
+      const raw = String(event.target.value || "");
+      if (raw.startsWith("+")) {
+        const cleaned = raw.replace(/[\s().-]/g, "").slice(0, 13);
+        if (event.target.value !== cleaned) event.target.value = cleaned;
+      } else {
+        const maxDigits = raw.startsWith("91") ? 12 : 10;
+        const digits = raw.replace(/\D/g, "").slice(0, maxDigits);
+        if (event.target.value !== digits) event.target.value = digits;
       }
     });
     document.addEventListener("paste", event => {
-      if (event.target.type === "tel") {
-        event.preventDefault();
-        const pasted = (event.clipboardData || window.clipboardData)?.getData("text") || "";
+      if (event.target.type !== "tel") return;
+      event.preventDefault();
+      const pasted = (event.clipboardData || window.clipboardData)?.getData("text") || "";
+      const normalized = window.CareSpherePhone?.normalizeIndianMobile(pasted);
+      if (normalized?.valid) {
+        event.target.value = normalized.canonical;
+      } else {
         const digits = pasted.replace(/\D/g, "").slice(0, 10);
         event.target.value = digits;
-        event.target.dispatchEvent(new Event("input", { bubbles: true }));
       }
+      event.target.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
     onboarding.addEventListener("submit", async event => {
@@ -4731,7 +4747,9 @@
         const form = event.target;
         const formData = new FormData(form);
         const fullName = String(formData.get("fullName") ?? wizard.values.fullName ?? "").trim();
-        const mobile = String(formData.get("mobile") || "").trim();
+        const rawMobile = String(formData.get("mobile") || "").trim();
+        const phoneValidation = window.CareSpherePhone?.normalizeIndianMobile(rawMobile);
+        const mobile = phoneValidation?.valid ? phoneValidation.canonical : rawMobile;
         const emailValidation = normalizeAndValidateRegistrationEmail(formData.get("email") ?? wizard.values.email ?? "");
         const errEl = document.getElementById("formError");
         const btn = document.getElementById("wizardOtpRequestBtn");
@@ -4743,6 +4761,11 @@
         }
         if (!mobile) {
           if (errEl) errEl.textContent = "Mobile number is required.";
+          document.getElementById("otpMobileInput")?.focus();
+          return;
+        }
+        if (!phoneValidation?.valid) {
+          if (errEl) errEl.textContent = phoneValidation?.reason || "Please enter a valid Indian mobile number.";
           document.getElementById("otpMobileInput")?.focus();
           return;
         }
@@ -7922,7 +7945,7 @@
           ${mode === "email-otp" && emailOtp ? `
           <form id="modalEmailOtpVerifyForm" data-challenge-id="${escapeHtml(emailOtp.challengeId || "")}" data-prefill-identifier="${escapeHtml(prefillIdentifier)}" novalidate>
             <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#1E3A8A;line-height:1.5;">
-              <div><strong>Email Verification Sent:</strong> Code delivered to <strong>${escapeHtml(emailOtp.maskedEmail || "your registered email")}</strong>.</div>
+              <div><strong>Email Verification Sent:</strong> Code delivered to <strong>${escapeHtml(emailOtp.email || emailOtp.maskedEmail || "your registered email")}</strong>.</div>
               <div style="font-size:12px;color:#1D4ED8;margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span>Single-use security verification</span>
                 <span>Expires in <strong id="emailOtpExpiryCountdown">${formatOtpSecondsMmSs(Number(emailOtp.expiresInSeconds || 300))}</strong></span>

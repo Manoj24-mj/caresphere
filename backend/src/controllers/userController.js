@@ -1,6 +1,7 @@
 const { success, error } = require("../utils/response");
 const userRepository = require("../repositories/userRepository");
 const { recordAudit } = require("../middleware/audit");
+const { normalizeIndianMobile } = require("../../../assets/caresphere-phone.js");
 
 const ALLOWED_LANGUAGES = new Set(["en", "kn", "hi"]);
 const ALLOWED_THEMES = new Set(["system", "light", "dark"]);
@@ -8,7 +9,6 @@ const ALLOWED_FONT_SIZES = new Set(["small", "default", "large"]);
 const ALLOWED_DENSITIES = new Set(["comfortable", "compact"]);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PIN_REGEX = /^[0-9]{6}$/;
-const MOBILE_REGEX = /^\+?[0-9\s-]{8,16}$/;
 const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[A-Za-z])(?=.*[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,128}$/;
 
 function formatSafeUserResponse(user) {
@@ -56,11 +56,11 @@ function validateAndSanitizeProfileUpdates(body) {
 
   if (payload.mobile !== undefined) {
     const trimmed = String(payload.mobile).trim();
-    const digits = trimmed.replace(/\D/g, "");
-    if (!MOBILE_REGEX.test(trimmed) || digits.length < 8 || digits.length > 15) {
-      return { validationError: "Please provide a valid phone number." };
+    const norm = normalizeIndianMobile(trimmed);
+    if (!norm.valid) {
+      return { validationError: "Please provide a valid 10-digit Indian mobile number (starting with 6-9), optionally with +91 or 91 country code." };
     }
-    updates.mobile = trimmed;
+    updates.mobile = norm.canonical;
     updatedFields.push("mobile");
   }
 

@@ -87,6 +87,12 @@ async function register(req, res, next) {
       return error(res, "Missing required fields: mobile, password, fullName, address are required.", 400);
     }
 
+    const mobileNorm = otpService.normalizeMobileNumber(mobile);
+    if (!mobileNorm.valid) {
+      return error(res, mobileNorm.reason, 400, { code: "INVALID_MOBILE" });
+    }
+    const normalizedMobile = mobileNorm.canonical;
+
     if (confirmPassword !== undefined && confirmPassword !== password) {
       return error(res, "Password and Confirm Password do not match.", 400, { code: "PASSWORD_MISMATCH" });
     }
@@ -105,7 +111,7 @@ async function register(req, res, next) {
       return error(res, emailCheck.reason, emailCheck.statusCode, { code: emailCheck.code });
     }
 
-    const existing = await userRepository.findDuplicateUser({ mobile, email: emailCheck.normalized });
+    const existing = await userRepository.findDuplicateUser({ mobile: normalizedMobile, email: emailCheck.normalized });
     if (existing) {
       const existingEmail = existing.email ? String(existing.email).trim().toLowerCase() : null;
       const emailConflict = Boolean(existingEmail && emailCheck.normalized && existingEmail === emailCheck.normalized);
@@ -124,7 +130,7 @@ async function register(req, res, next) {
 
     const newUser = await userRepository.createPatientAccount({
       email: emailCheck.normalized,
-      mobile,
+      mobile: normalizedMobile,
       passwordHash,
       role: enforcedRole,
       cityId,
@@ -177,11 +183,16 @@ async function login(req, res, next) {
       });
     }
 
-    const targetEmail = String(user.email || "").trim().toLowerCase();
-    if (!targetEmail || !targetEmail.includes("@")) {
-      return error(res, "A registered email address is required for Email OTP sign-in.", 400, {
-        code: "EMAIL_NOT_REGISTERED"
+    const emailCheck = userRepository.normalizeAndValidateEmail(user.email, { required: false });
+    const targetEmail = emailCheck.valid ? emailCheck.normalized : "";
+
+    if (!targetEmail) {
+      const authPayload = buildAuthResponsePayload(user);
+      await recordAudit(userRecord.id, "USER_LOGIN", "USER", userRecord.id, req, {
+        role: canonicalRole,
+        channel: "PASSWORD_NO_EMAIL"
       });
+      return success(res, authPayload, "Login successful.");
     }
 
     const { emailOtpService, emailService } = resolveEmailAuthServices(req);
@@ -223,6 +234,7 @@ async function login(req, res, next) {
       {
         requiresOtp: true,
         emailOtpRequired: true,
+        email: targetEmail,
         challengeId: challenge.challengeId,
         maskedEmail: challenge.maskedEmail,
         expiresInSeconds: challenge.expiresInSeconds,

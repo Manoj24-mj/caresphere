@@ -23,44 +23,23 @@ class OtpStorageUnavailableError extends Error {
   }
 }
 
+const { normalizeIndianMobile, buildMobileCandidates, maskedIndianMobile } = require("../../../assets/caresphere-phone.js");
+
 function normalizeMobileNumber(raw) {
-  if (!raw || typeof raw !== "string") {
-    return { valid: false, reason: "Mobile number is required." };
-  }
-  const trimmed = raw.trim();
-  const compact = trimmed.replace(/[\s()-]/g, "");
-  const digits = compact.replace(/^\+/, "");
-
-  if (!/^\d{10,15}$/.test(digits)) {
-    return { valid: false, reason: "Enter a valid mobile number (10 digits or E.164 format)." };
+  const normalized = normalizeIndianMobile(raw);
+  if (!normalized.valid) {
+    return { valid: false, reason: normalized.reason };
   }
 
-  let canonical = compact.startsWith("+") ? compact : `+${digits}`;
-  let tenDigits = digits.length === 10 ? digits : null;
-  if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
-    canonical = `+91${digits}`;
-    tenDigits = digits;
-  } else if (digits.length === 12 && digits.startsWith("91") && /^[6-9]\d{9}$/.test(digits.slice(2))) {
-    canonical = `+${digits}`;
-    tenDigits = digits.slice(2);
-  }
-
-  const candidateSet = new Set([trimmed, compact, canonical, digits]);
-  if (tenDigits) {
-    candidateSet.add(tenDigits);
-    candidateSet.add(`+91 ${tenDigits.slice(0, 5)} ${tenDigits.slice(5)}`);
-    candidateSet.add(`+91-${tenDigits}`);
-  }
-
-  const masked = canonical.length >= 4
-    ? `${"*".repeat(Math.max(2, canonical.length - 4))}${canonical.slice(-4)}`
-    : "****";
+  const candidates = buildMobileCandidates(normalized.canonical);
 
   return {
     valid: true,
-    canonical,
-    candidates: Array.from(candidateSet),
-    masked
+    canonical: normalized.canonical,
+    tenDigits: normalized.tenDigits,
+    digits: normalized.digits,
+    candidates,
+    masked: maskedIndianMobile(normalized.canonical)
   };
 }
 

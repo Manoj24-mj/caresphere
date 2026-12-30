@@ -250,6 +250,39 @@ test("AUTH: Rejects registration when required fields are missing", async () => 
   assert.equal(json.success, false);
 });
 
+test("AUTH: Password-only login works for accounts without email", async () => {
+  const mobile = `+9198${String(Date.now()).slice(-8)}`;
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: "No Email Patient",
+      mobile,
+      password: "SecurePassword123!",
+      address: "12, Koramangala 4th Block, Bengaluru",
+      pinCode: "560034",
+      cityId: "bengaluru",
+      role: "PATIENT"
+    })
+  });
+  assert.equal(regRes.status, 201);
+  const regJson = await regRes.json();
+  createdUserIds.push(regJson.data.user.id);
+  assert.equal(regJson.data.user.email, null);
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: mobile, password: "SecurePassword123!" })
+  });
+  assert.equal(loginRes.status, 200);
+  const loginJson = await loginRes.json();
+  assert.equal(loginJson.success, true);
+  assert.ok(loginJson.data.token);
+  assert.equal(loginJson.data.requiresOtp, undefined);
+  assert.equal(loginJson.data.user.email, null);
+});
+
 test("AUTH & PRIVATE VAULT: Full patient registration, authentication, and vault security flow", async () => {
   // 1. Register new patient
   const mobile = `+91 99999 ${Math.floor(10000 + Math.random() * 90000)}`;
@@ -1184,7 +1217,8 @@ test("PHASE 13 PROFILE & SETTINGS: Authenticated profile management, validation,
   const mePayload = (await meRes.json()).data;
   assert.equal(mePayload.id, patA.user.id);
   assert.equal(mePayload.email, emailA);
-  assert.equal(mePayload.mobile, mobileA);
+  // Mobile is normalized to E.164 (+91XXXXXXXXXX) on registration.
+  assert.equal(mePayload.mobile, `+9196333${randA}`);
   assert.equal(mePayload.role, "PATIENT");
   assert.ok(mePayload.createdAt);
   assert.equal(mePayload.passwordHash, undefined);
